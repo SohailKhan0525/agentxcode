@@ -1,0 +1,24 @@
+name: CI
+on:
+  push:
+    branches: [main, "rebuild/**"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    name: Unit tests and packaging
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Test
+        run: npm run check
+      - name: Check package contents
+        run: npm pack --dry-run

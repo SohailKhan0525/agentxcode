@@ -1,53 +1,39 @@
-<p align="center">
-  <img src="agentx_icon.png" alt="AgentX Code logo" width="128" />
-</p>
-<h1 align="center">AgentX Code</h1>
-<p align="center">The open source AI coding agent.</p>
-<p align="center">
-  <a href="https://www.npmjs.com/package/@agent-qofeno/agentx-cli"><img alt="npm" src="https://img.shields.io/npm/v/@agent-qofeno/agentx-cli?style=flat-square" /></a>
-  <a href="https://github.com/SohailKhan0525/agentxcode/actions/workflows/publish.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/SohailKhan0525/agentxcode/publish.yml?style=flat-square&branch=dev" /></a>
-</p>
+# AGENTX CODE
 
----
+**An open-source, local-first, multi-engine coding CLI.** No mandatory AgentX cloud, hosted database, proprietary models, telemetry service, or paid infrastructure.
 
-### Installation
+> **Status: experimental clean-room rebuild.** This branch is NOT a completed source merge of OpenCode, Kilo Code, and Codex. It is an independently implemented zero-dependency integration launcher. External engines must be installed separately. Do not publish over the current stable npm package yet.
 
-```bash
-# Package managers
-npm i -g @agent-qofeno/agentx-cli@latest        # or bun/pnpm/yarn
+## Requirements
+
+Node.js 22+, and at least one separately installed engine if you want AI coding: [OpenCode](https://github.com/anomalyco/opencode), [Kilo Code](https://github.com/Kilo-Org/kilocode), or [Codex](https://github.com/openai/codex). Provider access and costs are managed by the chosen engine; this project does not redistribute models.
+
+## Development
+
+```sh
+npm test
+node bin/agentx.mjs doctor
+node bin/agentx.mjs backend list
+node bin/agentx.mjs backend use codex
+node bin/agentx.mjs run "Explain the project structure"
+node bin/agentx.mjs memory set project.style "prefer small modules"
+node bin/agentx.mjs memory search modules
+node bin/agentx.mjs memory forget project.style
 ```
 
-To run:
-```bash
-agentx
-```
+The planned package name is `@agent-qofeno/agentx-cli`. This rebuild uses the npm prerelease version `4.0.0-beta.0`, which has **not** been published.
 
-#### Installation Directory
+## Security boundaries
 
-The default fallback installation directory is:
-`$HOME/.agentxcode/bin`
+- No shell expansion when starting third-party engines.
+- No remote network activity in AGENTX diagnostics or memory.
+- Local memory defaults to `~/.agentx-code`, uses private file permissions on supported Unix systems, has a 500-record/1-MiB cap, and is opt-in.
+- No autonomous model training, auto-upload, or secret collection. Do not store credentials in plaintext memory.
+- **Not a sandbox:** once an external engine starts, its tools and configured permissions govern what it can do. Don't run it on untrusted code without a separate OS/container sandbox.
+- Dependencies are intentionally zero for the integration launcher. The separately installed engines have their own supply chains.
 
-### Agents
+See [THIRD_PARTY.md](THIRD_PARTY.md), [ROADMAP.md](ROADMAP.md), and [SECURITY.md](SECURITY.md).
 
-AgentX Code includes two built-in agents you can switch between with the `Tab` key.
+## Contributors
 
-- **build** - Default, full-access agent for development work
-- **plan** - Read-only agent for analysis and code exploration
-  - Denies file edits by default
-  - Asks permission before running bash commands
-  - Ideal for exploring unfamiliar codebases or planning changes
-
-Also included is a **general** subagent for complex searches and multistep tasks.
-This is used internally and can be invoked using `@general` in messages.
-
-### Documentation
-
-For configuration and options, explore the codebase guides and examples in this repository.
-
-### Contributing
-
-If you're interested in contributing to AgentX Code, please read our [contributing docs](./CONTRIBUTING.md) before submitting a pull request.
-
----
-
-**Connect** [X.com](https://x.com/qofeno) | [GitHub](https://github.com/qofeno) | [Repository](https://github.com/SohailKhan0525/agentxcode)
+Please open issues or pull requests and include tests. Licensing is MIT for this newly written code. Any later imported code must retain its original notices and license obligations.
