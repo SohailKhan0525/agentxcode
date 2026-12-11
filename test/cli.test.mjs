@@ -80,7 +80,10 @@ for (const [engine, subcommand] of [["opencode", "run"], ["kilo", "run"], ["code
     const prompt = ["a prompt with spaces", "--", "--backend", "not-an-agentx-option"]
     const r = f.invoke("run", "--backend", engine, ...prompt)
     assert.equal(r.status, 19, r.stderr)
-    assert.deepEqual(JSON.parse(r.stdout), { args: prompt, cwd: await fs.realpath(f.dir) })
+    const reported = JSON.parse(r.stdout)
+    assert.deepEqual(reported.args, prompt)
+    // Windows may print the 8.3 spelling of the same working directory.
+    assert.equal(await fs.realpath(reported.cwd), await fs.realpath(f.dir))
   })
 }
 
