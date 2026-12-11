@@ -44,7 +44,7 @@ npm run source:build -- codex
 npm run smoke:engines -- --source opencode kilo codex
 ```
 
-The OpenCode build is CLI-only. Kilo runs its native CLI build, including the companion files it produces. For Codex, the build targets the CLI binary and does not create OpenAI’s full distribution bundle. The scripts leave artifacts in the engine checkouts and record paths under `.agentx-builds/`. To run the smoke check against installed releases instead, omit `--source`. The **Pinned engine builds** GitHub workflow builds and checks each engine independently on Linux.
+The OpenCode build is CLI-only. Kilo runs its native CLI build, including the companion files it produces. For Codex, the build targets the CLI binary and does not create OpenAI’s full distribution bundle. The scripts leave artifacts in the engine checkouts and record paths under `.agentx-builds/`. To run the smoke check against installed releases instead, omit `--source`. The **Pinned engine builds** GitHub workflow checks each engine on Linux and uses a debug build without debug symbols for Codex. Local Codex builds default to release. Add `--debug` after `codex` to use the quicker profile.
 
 ## Local data
 

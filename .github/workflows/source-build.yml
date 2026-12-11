@@ -62,7 +62,14 @@ jobs:
           ENGINE: ${{ matrix.engine }}
           CARGO_BUILD_JOBS: 2
           CARGO_NET_GIT_FETCH_WITH_CLI: "true"
-        run: npm run source:build -- "$ENGINE"
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_DEV_INCREMENTAL: "false"
+        run: |
+          if [ "$ENGINE" = codex ]; then
+            npm run source:build -- codex --debug
+          else
+            npm run source:build -- "$ENGINE"
+          fi
       - name: Verify the local binary is selected and works
         env:
           ENGINE: ${{ matrix.engine }}
