@@ -1,0 +1,9 @@
+[submodule "opencode"]
+	path = upstreams/opencode
+	url = https://github.com/anomalyco/opencode.git
+[submodule "kilo"]
+	path = upstreams/kilo
+	url = https://github.com/Kilo-Org/kilocode.git
+[submodule "codex"]
+	path = upstreams/codex
+	url = https://github.com/openai/codex.git

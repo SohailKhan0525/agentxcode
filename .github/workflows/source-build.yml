@@ -1,0 +1,69 @@
+name: Pinned engine builds
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .gitmodules
+      - src/engines.json
+      - scripts/source.mjs
+      - .github/workflows/source-build.yml
+permissions:
+  contents: read
+jobs:
+  source:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [opencode, kilo, codex]
+    name: Source build (${{ matrix.engine }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Check out the pinned engine
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          git submodule update --init --depth 1 -- "upstreams/$ENGINE"
+          npm run source:verify -- "$ENGINE"
+      - name: Set up Bun
+        if: matrix.engine != 'codex'
+        run: npm install -g bun@1.4.4
+      - name: Set up Zig for Kilo
+        if: matrix.engine == 'kilo'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/agentx-zig"
+          cd "$RUNNER_TEMP/agentx-zig"
+          curl -fLsS --retry 2 https://ziglang.org/download/index.json -o index.json
+          node -e '
+            const {tarball, shasum} = require("./index.json")["0.15.2"]["x86_64-linux"];
+            if (new URL(tarball).origin !== "https://ziglang.org" || !/^[0-9a-f]{64}$/.test(shasum)) process.exit(1);
+            console.log(tarball);
+            console.log(shasum + "  zig.tar.xz");
+          ' > download-info
+          curl -fLsS --retry 2 "$(sed -n '1p' download-info)" -o zig.tar.xz
+          tail -n 1 download-info | sha256sum -c -
+          tar -xJf zig.tar.xz --strip-components=1
+          echo "$PWD" >> "$GITHUB_PATH"
+      - name: Set up system dependencies for Codex
+        if: matrix.engine == 'codex'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libcap-dev libasound2-dev
+      - name: Build from the pinned source
+        env:
+          ENGINE: ${{ matrix.engine }}
+          CARGO_BUILD_JOBS: 2
+          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+        run: npm run source:build -- "$ENGINE"
+      - name: Verify the local binary is selected and works
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: npm run smoke:engines -- --source "$ENGINE"

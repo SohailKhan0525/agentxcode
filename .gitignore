@@ -1,0 +1,11 @@
+node_modules/
+.npm/
+coverage/
+.agentx-code/
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
+.agentx-builds/
+*.tgz

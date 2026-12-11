@@ -1,0 +1,52 @@
+{
+  "name": "@agent-qofeno/agentx-cli",
+  "version": "4.0.0-beta.0",
+  "description": "AgentX Code, a local-first CLI for OpenCode, Kilo Code and Codex",
+  "type": "module",
+  "license": "MIT",
+  "private": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "agentx": "./bin/agentx.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY.md",
+    "SECURITY.md"
+  ],
+  "scripts": {
+    "test": "node --test test/cli.test.mjs",
+    "check": "node --check bin/agentx.mjs && node --check src/main.mjs && node --check scripts/source.mjs && npm test",
+    "prepack": "npm test",
+    "source:verify": "node scripts/source.mjs verify",
+    "source:build": "node scripts/source.mjs build",
+    "smoke:engines": "node scripts/smoke.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SohailKhan0525/agentxcode.git"
+  },
+  "homepage": "https://github.com/SohailKhan0525/agentxcode",
+  "bugs": {
+    "url": "https://github.com/SohailKhan0525/agentxcode/issues"
+  },
+  "keywords": [
+    "agentx",
+    "coding-agent",
+    "cli",
+    "opencode",
+    "kilo",
+    "codex",
+    "local-first",
+    "open-source"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "tag": "beta"
+  }
+}

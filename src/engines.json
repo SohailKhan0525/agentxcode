@@ -1,0 +1,26 @@
+{
+  "opencode": {
+    "label": "OpenCode",
+    "repository": "https://github.com/anomalyco/opencode",
+    "revision": "cc35bb8ac4bd6388cfee178ea862c886a1624678",
+    "license": "MIT",
+    "package": "opencode-ai",
+    "run": "run"
+  },
+  "kilo": {
+    "label": "Kilo Code",
+    "repository": "https://github.com/Kilo-Org/kilocode",
+    "revision": "5654743291391ea598ddffc0d66152ada5e5716e",
+    "license": "MIT",
+    "package": "@kilocode/cli",
+    "run": "run"
+  },
+  "codex": {
+    "label": "Codex",
+    "repository": "https://github.com/openai/codex",
+    "revision": "21755a23f606fef727e26e85eb0b5382b0802630",
+    "license": "Apache-2.0",
+    "package": "@openai/codex",
+    "run": "exec"
+  }
+}
