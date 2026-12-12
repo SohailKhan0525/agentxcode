@@ -77,3 +77,20 @@ jobs:
             exit 1
           fi
           npm publish "$AGENTX_TARBALL" --tag beta --access public --provenance --ignore-scripts
+      - name: Check public beta installation
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          [[ "$version" == *-beta.* ]] || exit 0
+          for delay in 0 10 20 30 60; do
+            sleep "$delay"
+            if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then exit 0; fi
+            check="$RUNNER_TEMP/registry-$delay"
+            if npm install --prefix "$check" --cache "$check/cache" --ignore-scripts --no-fund --no-audit @agent-qofeno/agentx-cli@beta &&
+              [ "$("$check/node_modules/.bin/agentx" --version)" = "$version" ]; then
+              "$check/node_modules/.bin/agentx" doctor --json
+              exit 0
+            fi
+          done
+          echo "Public beta install does not match $version"
+          exit 1
