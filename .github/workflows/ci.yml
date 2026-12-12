@@ -26,3 +26,55 @@ jobs:
       - run: node scripts/source.mjs pins
       - run: npm run check
       - run: npm pack --dry-run
+  publish-beta:
+    name: Publish or verify npm beta
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: unit
+    runs-on: ubuntu-latest
+    concurrency:
+      group: agentx-npm-beta
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Prepare and smoke-test npm tarball
+        run: |
+          set -euo pipefail
+          npm pack --pack-destination "$RUNNER_TEMP"
+          tarball="$(find "$RUNNER_TEMP" -maxdepth 1 -name 'agent-qofeno-agentx-cli-*.tgz' -type f)"
+          test -f "$tarball"
+          npm install --prefix "$RUNNER_TEMP/agentx-smoke" --ignore-scripts --no-fund --no-audit "$tarball"
+          test "$("$RUNNER_TEMP/agentx-smoke/node_modules/.bin/agentx" --version)" = "$(node -p 'require("./package.json").version')"
+          printf 'AGENTX_TARBALL=%s\n' "$tarball" >> "$GITHUB_ENV"
+      - name: Publish immutable beta version
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || secrets.NODE_AUTH_TOKEN || secrets.NPM_AUTH_TOKEN || secrets.NPM_PUBLISH_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
+            echo 'Not a beta version; skipping.'
+            exit 0
+          fi
+          if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then
+            echo 'main moved; skipping this superseded workflow.'
+            exit 0
+          fi
+          metadata="$(mktemp)"
+          if npm view "@agent-qofeno/agentx-cli@$version" version --json > "$metadata" 2>/dev/null; then
+            echo "Version $version already published."
+            exit 0
+          fi
+          if ! grep -q '"code": "E404"' "$metadata"; then
+            cat "$metadata"
+            exit 1
+          fi
+          npm publish "$AGENTX_TARBALL" --tag beta --access public --provenance --ignore-scripts

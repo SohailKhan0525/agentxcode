@@ -1,6 +1,6 @@
 {
   "name": "@agent-qofeno/agentx-cli",
-  "version": "4.0.0-beta.0",
+  "version": "4.0.0-beta.1",
   "description": "AgentX Code, a local-first CLI for OpenCode, Kilo Code and Codex",
   "type": "module",
   "license": "MIT",
@@ -20,8 +20,8 @@
     "SECURITY.md"
   ],
   "scripts": {
-    "test": "node --test test/cli.test.mjs",
-    "check": "node --check bin/agentx.mjs && node --check src/main.mjs && node --check scripts/source.mjs && npm test",
+    "test": "node --test test/cli.test.mjs test/tui.test.mjs",
+    "check": "node --check bin/agentx.mjs && node --check src/main.mjs && node --check scripts/source.mjs && node --check src/tui.mjs && npm test",
     "prepack": "npm test",
     "source:verify": "node scripts/source.mjs verify",
     "source:build": "node scripts/source.mjs build",

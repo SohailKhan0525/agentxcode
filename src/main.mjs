@@ -10,6 +10,7 @@ function help() {
   return [
     "AGENTX CODE " + version,
     "",
+    "  agentx tui [--backend opencode|kilo|codex]",
     "  agentx open [--backend opencode|kilo|codex] [engine options]",
     "  agentx run [--backend opencode|kilo|codex] [engine options] <prompt>",
     "  agentx backend list | use <name>",
@@ -62,6 +63,14 @@ async function doctor(json) {
 }
 
 export async function main([command, ...args] = []) {
+  if (command === "tui" || (!command && process.stdin.isTTY && process.stdout.isTTY && process.env.TERM !== "dumb")) {
+    if (args.length && !(args.length === 2 && args[0] === "--backend")) {
+      throw new Error("Usage: agentx tui [--backend <name>]")
+    }
+    const backend = args.length ? checkedBackend(args[1]) : await selectedBackend()
+    const { tui } = await import("./tui.mjs")
+    return tui({ backend, version })
+  }
   if (!command || ["help", "-h", "--help"].includes(command)) {
     console.log(help())
     return 0

@@ -26,6 +26,22 @@ Put `--backend <name>` immediately after `open` or `run`. Subsequent arguments a
 
 AgentX prefers an explicit absolute executable path, then a locally built engine recorded for the current source pin, then an installed engine on `PATH`. An override on Windows must point to a native `.exe`. `doctor --json` lists what AgentX can resolve without starting any engines. A resolved executable may still have its own dependencies or setup requirements.
 
+## Unified terminal workspace
+
+Run `agentx` in an interactive terminal or use `agentx tui --backend codex`. The workspace keeps all three engines one keystroke away without loading them into memory together.
+
+| Key | Action |
+| --- | --- |
+| Tab / Shift+Tab | Switch engines between jobs |
+| Enter | Run the prompt with the selected engine |
+| Up / Down | Recall this session’s prompts |
+| Page Up / Page Down | Scroll streamed output |
+| Ctrl+L | Clear the visible transcript |
+| Ctrl+C | Stop an active run, or exit when idle |
+| Ctrl+Q | Stop and exit |
+
+Use `/model <id>` to set an engine-specific model for the current session, or `/model` to clear it. AgentX passes the model and prompt as separate arguments. The TUI retains only the latest 48,000 transcript characters and 64 prompts, all in memory. It does not automatically pass earlier prompts to a new run. For native interactive engine conversations or approvals, use `agentx open`. For scripts, use `agentx run`.
+
 ## Build from source
 
 ```sh
@@ -52,6 +68,10 @@ The OpenCode build is CLI-only. Kilo runs its native CLI build, including the co
 
 ## Releases
 
-`npm pack --dry-run` previews the AgentX npm package. It contains the launcher, **not** the three engines. Pushing to GitHub does not publish to npm. The existing releases and npm dist-tags are unaffected by this branch.
+`npm pack --dry-run` previews the AgentX npm package. It contains the launcher, **not** the three engines. After the cross-platform checks pass, eligible new beta versions pushed to `main` are published under npm’s `beta` dist-tag. The `latest` dist-tag is left alone. Maintainers can use npm Trusted Publishing for `ci.yml` or a scoped `NPM_TOKEN` repository secret.
+
+```sh
+npm install -g @agent-qofeno/agentx-cli@beta
+```
 
 See [upstream sources and licenses](THIRD_PARTY.md), [security scope](SECURITY.md), and [future proposals](ROADMAP.md).
