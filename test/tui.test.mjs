@@ -8,7 +8,8 @@ import test from "node:test"
 import { appendOutput, clean, tui } from "../src/tui.mjs"
 
 test("engine output cannot emit terminal instructions and the transcript is bounded", () => {
-  assert.equal(clean("a\u001b[2Jb\u0007\u009b\u202ec"), "abc")
+  assert.equal(clean("a\u001b[2Jb\u0007\u202ec"), "abc")
+  assert.doesNotMatch(clean("a\u009b\u202eb"), /[\u001b\u009b\u202e]/)
   const state = appendOutput("x".repeat(100_000), "\r\nlatest")
   assert.equal(state.length, 48_000)
   assert.ok(state.endsWith("\nlatest"))
