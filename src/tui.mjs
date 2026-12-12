@@ -1,13 +1,14 @@
-import { spawn } from "node:child_process"
+import { commands } from "./tools.mjs"
+import { Session } from "./session.mjs"
 import { emitKeypressEvents } from "node:readline"
 import { stripVTControlCharacters } from "node:util"
 import path from "node:path"
-import { engines, resolveEngine } from "./engines.mjs"
+
 
 const limit = 48_000
 const promptLimit = 8_000
 const historyLimit = 64
-const names = Object.keys(engines)
+
 const esc = "\u001b["
 const enterScreen = esc + "?1049h" + esc + "?25l" + esc + "?2004h"
 const leaveScreen = esc + "?2004l" + esc + "?25h" + esc + "?1049l"
@@ -54,33 +55,26 @@ function outputRows(value, columns) {
   return rows
 }
 
-export async function tui({ backend, version, input = process.stdin, output = process.stdout }) {
+export async function tui({ version, input = process.stdin, output = process.stdout }) {
   if (!input.isTTY || !output.isTTY || process.env.TERM === "dumb") {
     throw new Error("AgentX TUI needs a terminal. Use 'agentx run' for scripts.")
   }
   let active = null, text = "", scroll = 0, draft = "", cursor = 0
   let historyIndex = 0, resize = true, scheduled, ending = false, blocked = false, pasting = false
   let state = "Ready", exitCode = 0
-  const models = new Map()
-  let cachedText, cachedCols, cachedRows
+  const session = new Session()
+  let cachedText, cachedCols, cachedRows, previous = [], paste = ""
   const history = []
-  const availability = new Map()
+
   const wasRaw = Boolean(input.isRaw)
   const color = !Object.hasOwn(process.env, "NO_COLOR")
-  const accent = (s) => color ? esc + "1;36m" + s + esc + "0m" : s
-  const dim = (s) => color ? esc + "90m" + s + esc + "0m" : s
-  const engineBadge = () => names.map((id) => {
-    const label = engines[id].label
-    return id === backend ? "[" + label + "]" : label
-  }).join("  ")
+  const colors = { reef:[81,117,158], ember:[215,209,222], iris:[183,141,219] }
+  const paint = (s,i) => color ? esc + "1;38;5;" + colors[session.theme][i] + "m" + s + esc + "0m" : s
+  const accent = s => paint(s,0)
+  let tick = 0
+  const suggestions = () => /^\/\w*$/.test(draft) ? Object.keys(commands).filter(k=>k.startsWith(draft.slice(1))) : []
 
-  function inspect(id) {
-    try { availability.set(id, resolveEngine(id) ? "available" : "not installed") }
-    catch { availability.set(id, "invalid executable override") }
-  }
-  function status() {
-    return engines[backend].label + " · " + (availability.get(backend) ?? "not checked") + "   " + state + (models.has(backend) ? "   model: " + models.get(backend) : "")
-  }
+  const dim = (s) => color ? esc + "90m" + s + esc + "0m" : s
   function draw() {
     scheduled = undefined
     if (ending || blocked) return
@@ -93,12 +87,20 @@ export async function tui({ backend, version, input = process.stdin, output = pr
     const rows = cachedRows
     scroll = Math.min(scroll, Math.max(0, rows.length - area))
     const end = rows.length - scroll
-    const visible = text ? rows.slice(Math.max(0, end - area), end) : [
-      "One workspace. Three coding engines.",
-      "Choose an engine with Tab, then type a task.",
-      "Prompts stay in this session’s history until you exit.",
-      "Use /model <id> to override the model for this engine.",
-    ].slice(0, area).map((s) => dim(clip(s, cols)))
+    const hints = suggestions()
+    const visible = hints.length ? hints.slice(0,area).map((k,i) => paint(clip("  /"+k.padEnd(10)+commands[k],cols),i?1:2))
+      : text ? rows.slice(Math.max(0, end - area), end).map(line =>
+        line.startsWith("› ") ? accent(line) : line.startsWith("+ ") ? paint(line,2) : line.startsWith("- ") ? paint(line,1) : line)
+      : [
+        "", "   ◢◤  AGENTX     /     WORKSPACE", "",
+        "   What are we building?", "",
+        "   01   /files          Explore this project locally",
+        "   02   /plan           Talk through a change",
+        "   03   /edit           Preview a replacement",
+        "   04   /diff           Review before applying", "",
+        "   Ctrl+P  Commands     Tab  Complete     Esc  Dismiss",
+        session.config.local || session.config.key ? "   /ask and /edit send the selected file to the model." : "   Local tools ready · Set AGENTX_API_KEY for chat",
+      ].slice(0, area).map((s,i) => paint(clip(s, cols),i%3))
     while (visible.length < area) visible.push("")
     const chars = Array.from(draft)
     let left = cursor, room = Math.max(0, cols - 5)
@@ -110,17 +112,22 @@ export async function tui({ backend, version, input = process.stdin, output = pr
     const rule = "─".repeat(cols)
     const lines = [
       accent(clip(" AGENTX  /  " + clean(path.basename(process.cwd())) + "   " + version, cols)),
-      clip(" " + engineBadge(), cols),
+      paint(clip(" " + session.mode.toUpperCase() + "   ·   " + clean(session.config.model) + "   ·   " + new URL(session.config.url).hostname, cols),1),
       dim(rule),
       ...visible,
       dim(rule),
-      clip(" " + status() + (scroll ? "  •  scrolled" : ""), cols),
+      paint(clip(" " + (active && session.motion ? "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[tick%10] + " " : "◆ ") + state + "   " + session.history.length/2 + "/8 turns" + (session.pending ? "   Pending: " + clean(session.pending.original.name) : "") + (scroll ? "  •  scrolled" : ""), cols),2),
       height >= 7 ? accent("› ") + before + esc + "7m" + caret + esc + "0m" + after : "",
-      dim(clip(" Tab Engine   ↑↓ History   PgUp/PgDn Scroll   Ctrl+L Clear   Ctrl+C Stop   Ctrl+Q Quit", cols)),
+      dim(clip(" ^P Menu   ↑↓ History   PgUp/PgDn Scroll   Ctrl+L Clear   Ctrl+C Stop   Ctrl+Q Quit", cols)),
     ]
-    const frame = (resize ? esc + "2J" : "") + esc + "H" + lines.slice(0, height).join(esc + "K\r\n") + esc + "K"
+    const next = height < 7 ? [dim("Resize".slice(0,cols))] : lines.slice(0, height)
+    let frame = resize ? esc + "2J" : ""
+    for (const [index, line] of next.entries()) {
+      if (resize || previous[index] !== line) frame += esc + (index + 1) + ";1H" + line + esc + "K"
+    }
+    previous = next
     resize = false
-    blocked = !output.write(frame)
+    if (frame) blocked = !output.write(frame)
   }
   function queue() {
     if (!ending && !blocked && !scheduled) scheduled = setTimeout(draw, 32)
@@ -129,70 +136,37 @@ export async function tui({ backend, version, input = process.stdin, output = pr
   const onResize = () => { resize = true; queue() }
 
   function stop() {
-    if (!active || active.stopping) return
-    const job = active
-    job.stopping = true
+    active?.abort()
     state = "Stopping"
-    const signal = (name) => {
-      try {
-        if (process.platform === "win32") job.child.kill(name)
-        else if (job.child.pid) process.kill(-job.child.pid, name)
-      } catch {}
-    }
-    signal("SIGTERM")
-    job.timer = setTimeout(() => signal("SIGKILL"), 2000)
-    job.timer.unref()
     queue()
   }
-  function submit() {
+  async function submit() {
     const prompt = draft.trim()
     if (!prompt || active) return
     draft = ""; cursor = 0; scroll = 0
-    if (prompt === "/model" || prompt.startsWith("/model ")) {
-      const model = prompt.slice(6).trim()
-      if (!model) { models.delete(backend); state = "Default model restored" }
-      else if (/^[\w./:@+-]{1,160}$/.test(model) && !model.startsWith("-")) {
-        models.set(backend, model); state = "Model override set"
-      } else state = "Invalid model ID"
-      queue()
-      return
-    }
-    if (history.at(-1) !== prompt) history.push(prompt)
+    if (prompt === "/clear") { text = ""; queue(); return }
+    if (prompt === "/new") { history.length = 0; text = "" }
+    const privateCommand = prompt.startsWith("/memory")
+    if (!privateCommand && history.at(-1) !== prompt) history.push(prompt)
     if (history.length > historyLimit) history.shift()
     historyIndex = history.length
-    const selected = backend
-    text = appendOutput(text, "\n› " + engines[selected].label + "  " + prompt + "\n")
+    const job = active = new AbortController()
+    const write = chunk => { text = appendOutput(text, String(chunk)); queue() }
+    const animation = session.motion && setInterval(() => { tick++; queue() }, 100)
+    state = "Working…"
+    write("\n› " + (privateCommand ? "/memory" : prompt) + "\n")
     try {
-      const binary = resolveEngine(selected)
-      if (!binary) throw new Error("Install " + engines[selected].package + " or run 'agentx doctor'.")
-      const model = models.get(selected)
-      const child = spawn(binary.command, [...binary.args, engines[selected].run, ...(model ? ["--model", model] : []), "--", prompt], {
-        shell: false,
-        detached: process.platform !== "win32",
-        stdio: ["ignore", "pipe", "pipe"],
-        env: { ...process.env, NO_COLOR: "1" },
-      })
-      const job = { child, started: performance.now(), stopping: false, timer: undefined }
-      active = job
-      state = "Running…"
-      for (const stream of [child.stdout, child.stderr]) {
-        stream.setEncoding("utf8")
-        stream.on("data", (chunk) => { text = appendOutput(text, chunk); queue() })
-      }
-      child.once("error", (error) => { text = appendOutput(text, "\n" + error.message + "\n") })
-      child.once("close", (code, signal) => {
-        clearTimeout(job.timer)
-        active = null
-        state = (job.stopping ? "Stopped" : signal || (code === 0 ? "Done" : "Exit " + (code ?? "error")))
-          + " · " + ((performance.now() - job.started) / 1000).toFixed(1) + "s"
-        if (ending) finish(exitCode)
-        else queue()
-      })
+      await session.run(prompt, write, job.signal)
+      state = "Done"
     } catch (error) {
-      text = appendOutput(text, error.message + "\n")
-      state = "Could not start engine"
+      state = job.signal.aborted ? "Stopped" : "Failed"
+      if (!job.signal.aborted) write(error.message)
+    } finally {
+      clearInterval(animation)
+      active = null
+      if (ending) finish(exitCode)
+      else queue()
     }
-    queue()
   }
 
   let finish
@@ -206,6 +180,10 @@ export async function tui({ backend, version, input = process.stdin, output = pr
   }
   const terminate = () => quit(143)
   function keypress(value, key = {}) {
+    if (pasting && key.name !== "paste-end") {
+      if (value && paste.length < promptLimit) paste += value.slice(0, promptLimit - paste.length)
+      return
+    }
     const chars = [...draft]
     const insert = (value) => {
       const safe = clean(String(value)).replace(/[\n\t]/g, " ").slice(0, Math.max(0, promptLimit - draft.length))
@@ -214,16 +192,16 @@ export async function tui({ backend, version, input = process.stdin, output = pr
       draft = chars.join("")
     }
     if (key.name === "paste-start") { pasting = true; return }
-    if (key.name === "paste-end") { pasting = false; queue(); return }
-    if (pasting) { if (value) insert(value); queue(); return }
+    if (key.name === "paste-end") { pasting = false; insert(paste); paste = ""; queue(); return }
     if (key.ctrl && key.name === "c") { if (active) stop(); else quit(); return }
     if (key.ctrl && key.name === "q") { quit(); return }
-    if (key.ctrl && key.name === "l") { text = ""; scroll = 0 }
-    else if (key.name === "tab" && !active) {
-      backend = names[(names.indexOf(backend) + (key.shift ? names.length - 1 : 1)) % names.length]
-      inspect(backend)
-      state = "Ready"
-    } else if (key.name === "return" || key.name === "enter") submit()
+    if (key.ctrl && key.name === "p") { draft = "/"; cursor = 1 }
+    else if (key.name === "escape") { draft = ""; cursor = 0 }
+    else if (key.name === "tab" && suggestions().length) {
+      draft = "/" + suggestions()[0] + " "; cursor = draft.length
+    }
+    else if (key.ctrl && key.name === "l") { text = ""; scroll = 0 }
+    else if (key.name === "return" || key.name === "enter") submit()
     else if (key.name === "pageup") scroll += Math.max(1, (output.rows || 24) - 8)
     else if (key.name === "pagedown") scroll = Math.max(0, scroll - Math.max(1, (output.rows || 24) - 8))
     else if (key.name === "left") cursor = Math.max(0, cursor - 1)
@@ -239,7 +217,6 @@ export async function tui({ backend, version, input = process.stdin, output = pr
     queue()
   }
   try {
-    inspect(backend)
     emitKeypressEvents(input)
     input.setRawMode(true)
     input.on("keypress", keypress)

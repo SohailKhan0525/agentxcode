@@ -45,13 +45,13 @@ export async function writeState(name, value) {
   }
 }
 
-export async function memoryCommand([action, key, ...rest]) {
+export async function memoryCommand([action, key, ...rest], log = console.log) {
   const valid = ["set", "get", "list", "search", "forget", "clear", "stats", "prune"]
   if (!valid.includes(action)) throw new Error("Usage: agentx memory set|get|list|search|forget|clear|stats|prune")
   if (action === "clear") {
     if (key !== "--yes" || rest.length) throw new Error("Usage: agentx memory clear --yes (irreversible)")
     await writeState("memory.json", {})
-    console.log("All AgentX memory entries deleted")
+    log("All AgentX memory entries deleted")
     return 0
   }
   const stored = await readState("memory.json", {})
@@ -74,28 +74,28 @@ export async function memoryCommand([action, key, ...rest]) {
     }
     records[key] = { value, updatedAt: new Date().toISOString() }
     await writeState("memory.json", records)
-    console.log("Saved locally")
+    log("Saved locally")
   }
   if (action === "get") {
     if (!Object.hasOwn(records, key)) return 2
-    console.log(records[key].value)
+    log(records[key].value)
   }
   if (action === "forget") {
     if (!Object.hasOwn(records, key)) return 2
     delete records[key]
     await writeState("memory.json", records)
-    console.log("Memory entry deleted")
+    log("Memory entry deleted")
   }
-  if (action === "list") Object.keys(records).sort().forEach((name) => console.log(name))
+  if (action === "list") Object.keys(records).sort().forEach((name) => log(name))
   if (action === "search") {
     if (!key) throw new Error("Search term required")
     const term = [key, ...rest].join(" ").toLowerCase()
     for (const name of Object.keys(records).sort()) {
-      if (name.toLowerCase().includes(term) || records[name].value.toLowerCase().includes(term)) console.log(name)
+      if (name.toLowerCase().includes(term) || records[name].value.toLowerCase().includes(term)) log(name)
     }
   }
   if (action === "stats") {
-    console.log(JSON.stringify({ entries: Object.keys(records).length, bytes: Buffer.byteLength(JSON.stringify(records, null, 2) + "\n"), maxRecords, maxBytes }, null, 2))
+    log(JSON.stringify({ entries: Object.keys(records).length, bytes: Buffer.byteLength(JSON.stringify(records, null, 2) + "\n"), maxRecords, maxBytes }, null, 2))
   }
   if (action === "prune") {
     const days = Number(key ?? "90")
@@ -108,7 +108,7 @@ export async function memoryCommand([action, key, ...rest]) {
       count++
     }
     if (count) await writeState("memory.json", records)
-    console.log("Pruned " + count + " entries")
+    log("Pruned " + count + " entries")
   }
   return 0
 }

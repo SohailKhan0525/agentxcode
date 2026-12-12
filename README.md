@@ -1,77 +1,54 @@
 # AgentX Code
 
-AgentX is one terminal entry point for OpenCode, Kilo Code, and OpenAI Codex. It runs a single engine per command, in your current directory, with that engine’s own configuration, account, and permissions. AgentX has no required service or account of its own.
+One terminal workspace for planning, asking questions and reviewing changes. AgentX runs in a single Node.js process with no external CLI installs, no engine selection and no npm runtime dependencies.
 
-This is the v4 beta source project. It includes the three upstream source trees as pinned Git submodules. They remain separately buildable engines, with their own runtimes and licenses.
+## Start
 
-## Run it
-
-Use Node.js 22 or later. Install at least one of the engine packages listed below, then run AgentX from the project directory you want the engine to work on. During development, use the absolute path to this checkout’s `bin/agentx.mjs`, or run `npm link` from this checkout.
-
-```sh
-agentx doctor
-agentx backend use opencode
-agentx open
-agentx run --backend kilo "Explain this repository"
-agentx run --backend codex "Summarize the latest changes"
-```
-
-Put `--backend <name>` immediately after `open` or `run`. Subsequent arguments are passed unchanged to the engine. AgentX maps `run` to `opencode run`, `kilo run`, or `codex exec`. Model access and any associated costs are determined by the selected engine and provider.
-
-| Engine | Published CLI package | Explicit binary override |
-| --- | --- | --- |
-| OpenCode | `opencode-ai` | `AGENTX_OPENCODE_BIN` |
-| Kilo Code | `@kilocode/cli` | `AGENTX_KILO_BIN` |
-| Codex | `@openai/codex` | `AGENTX_CODEX_BIN` |
-
-AgentX prefers an explicit absolute executable path, then a locally built engine recorded for the current source pin, then an installed engine on `PATH`. An override on Windows must point to a native `.exe`. `doctor --json` lists what AgentX can resolve without starting any engines. A resolved executable may still have its own dependencies or setup requirements.
-
-## Unified terminal workspace
-
-Run `agentx` in an interactive terminal or use `agentx tui --backend codex`. The workspace keeps all three engines one keystroke away without loading them into memory together.
-
-| Key | Action |
-| --- | --- |
-| Tab / Shift+Tab | Switch engines between jobs |
-| Enter | Run the prompt with the selected engine |
-| Up / Down | Recall this session’s prompts |
-| Page Up / Page Down | Scroll streamed output |
-| Ctrl+L | Clear the visible transcript |
-| Ctrl+C | Stop an active run, or exit when idle |
-| Ctrl+Q | Stop and exit |
-
-Use `/model <id>` to set an engine-specific model for the current session, or `/model` to clear it. AgentX passes the model and prompt as separate arguments. The TUI retains only the latest 48,000 transcript characters and 64 prompts, all in memory. It does not automatically pass earlier prompts to a new run. For native interactive engine conversations or approvals, use `agentx open`. For scripts, use `agentx run`.
-
-## Build from source
-
-```sh
-git clone --branch main --recurse-submodules https://github.com/SohailKhan0525/agentxcode.git
-cd agentxcode
-npm run source:verify
-npm run check
-```
-
-Initialize submodules in an existing checkout with `git submodule update --init --recursive`. Each engine has separate build prerequisites and may download dependencies. OpenCode and Kilo use Bun 1.4.4. Kilo’s Linux build also needs Zig to build its bundled Bubblewrap helper. Codex uses the Rust toolchain in its source checkout and needs native build tools such as a C compiler and pkg-config. On a machine with limited disk or memory, build one engine at a time.
-
-```sh
-npm run source:build -- opencode
-npm run source:build -- kilo
-npm run source:build -- codex
-npm run smoke:engines -- --source opencode kilo codex
-```
-
-The OpenCode build is CLI-only. Kilo runs its native CLI build, including the companion files it produces. For Codex, the build targets the CLI binary and does not create OpenAI’s full distribution bundle. The scripts leave artifacts in the engine checkouts and record paths under `.agentx-builds/`. To run the smoke check against installed releases instead, omit `--source`. The **Pinned engine builds** GitHub workflow checks each engine on Linux and uses a debug build without debug symbols for Codex. Local Codex builds default to release. Add `--debug` after `codex` to use the quicker profile.
-
-## Local data
-
-`agentx memory set project.style "prefer small modules"` stores a plaintext record in `~/.agentx-code` or in the directory set by `AGENTX_HOME`. AgentX does not give stored records to engines. Use `agentx memory forget project.style` to remove a record or `agentx memory clear --yes` to reset the store. Do not store credentials there.
-
-## Releases
-
-`npm pack --dry-run` previews the AgentX npm package. It contains the launcher, **not** the three engines. After the cross-platform checks pass, eligible new beta versions pushed to `main` are published under npm’s `beta` dist-tag. The `latest` dist-tag is left alone. Maintainers can use npm Trusted Publishing for `ci.yml` or a scoped `NPM_TOKEN` repository secret.
+Use Node 22 or newer in an interactive terminal.
 
 ```sh
 npm install -g @agent-qofeno/agentx-cli@beta
+agentx
 ```
 
-See [upstream sources and licenses](THIRD_PARTY.md), [security scope](SECURITY.md), and [future proposals](ROADMAP.md).
+Try **Ctrl+P**, type `fi`, then press Tab and Enter to list project files. Type a slash prefix to filter commands. Esc clears the draft. Use PgUp/PgDn for scrollback, Ctrl+C to stop a request and Ctrl+Q to exit. Both `agentx open` and `agentx tui` open this same screen. The former backend commands and flags have been removed.
+
+### Connect a model
+
+Set OPENAI_API_KEY in your environment for the default OpenAI endpoint. AGENTX_MODEL defaults to gpt-4.1-mini. For another streaming Chat Completions provider set AGENTX_BASE_URL (include the API version path), AGENTX_MODEL and AGENTX_API_KEY. Loopback HTTP can run without a key. Example for an already running local server in a POSIX shell:
+
+```sh
+AGENTX_BASE_URL=http://127.0.0.1:1234/v1 AGENTX_MODEL=local-model agentx
+```
+
+Replace local-model with the server's model ID. Run `agentx doctor --json` to check configuration offline or `agentx run "Explain atomic writes"` to stream a single answer. Local commands work without a provider.
+
+## Review a change
+
+1. Inspect a file with `/read src/main.mjs`.
+2. Use `/plan` and `/ask src/main.mjs | How can we simplify the CLI?`.
+3. Switch to `/code` and enter `/edit src/main.mjs | Improve the help text`.
+4. Inspect `/diff`. Save with `/apply` or discard with `/drop`. Use `/revert` to reverse the last save in this session if the file still matches.
+
+Edits replace a single existing UTF-8 file up to 16 KiB. The comparison shows the changed span between common leading and trailing lines. Starting another model request discards the preview. Run project tests yourself after edits.
+
+## Command guide
+
+| Workflow | Commands |
+| --- | --- |
+| Local navigation | /files [filter], /grep text, /outline path, /lines 3-12 path, /stats path, /hash path |
+| Conversation | /timeline, /find text, /last, /context, /undo, /redo, /trim N (keep last N turns) |
+| Explore an alternative | /fork N (keep first N turns), /back (restore one original branch) |
+| Local checkpoints | /save name, /sessions, /resume name, /delete name |
+| Tasks | /todo text, /tasks, /done N |
+| Local notes | /memory set key value, /memory list, /memory search term, /memory get key, /memory forget key, /memory stats |
+| Display | /theme reef, /theme iris, /theme ember, /motion off, /motion on, /clear, /status, /help |
+| Reset | /new clears active context, tasks and undo state. /model ID resets context and switches model. |
+
+The transcript holds 48,000 characters. Model context retains up to eight complete exchanges and 32,000 characters. /clear only clears the screen. Local search scans up to 500 entries and displays up to 80 matches, skipping hidden and common build folders. /outline uses simple declaration patterns. Commands run on demand. Only changed terminal rows redraw and the activity indicator sleeps when idle. Set NO_COLOR or AGENTX_REDUCED_MOTION=1 to customize rendering.
+
+## Privacy and development
+
+Ordinary prompts and retained context go to the selected model. Only /ask and /edit attach a file. /ask content can persist in subsequent turns and saved checkpoints. Save only trusted data. Checkpoints are plaintext, scoped by working directory, and overwrite the same name. Local notes are shared across projects. See [security](SECURITY.md).
+
+Run `npm run check` and `npm pack --dry-run`. CI tests Node 22 and 24 on Ubuntu, Windows and macOS. This standalone beta implements selected workflows from the three projects. See [roadmap](ROADMAP.md) for gaps.

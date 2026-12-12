@@ -1,7 +1,7 @@
 {
   "name": "@agent-qofeno/agentx-cli",
-  "version": "4.0.0-beta.1",
-  "description": "AgentX Code, a local-first CLI for OpenCode, Kilo Code and Codex",
+  "version": "4.0.0-beta.2",
+  "description": "AgentX Code, a standalone terminal coding assistant",
   "type": "module",
   "license": "MIT",
   "private": false,
@@ -21,11 +21,8 @@
   ],
   "scripts": {
     "test": "node --test test/cli.test.mjs test/tui.test.mjs",
-    "check": "node --check bin/agentx.mjs && node --check src/main.mjs && node --check scripts/source.mjs && node --check src/tui.mjs && npm test",
-    "prepack": "npm test",
-    "source:verify": "node scripts/source.mjs verify",
-    "source:build": "node scripts/source.mjs build",
-    "smoke:engines": "node scripts/smoke.mjs"
+    "check": "node --check bin/agentx.mjs && npm test",
+    "prepack": "npm test"
   },
   "repository": {
     "type": "git",
@@ -39,11 +36,8 @@
     "agentx",
     "coding-agent",
     "cli",
-    "opencode",
-    "kilo",
-    "codex",
-    "local-first",
-    "open-source"
+    "tui",
+    "terminal"
   ],
   "publishConfig": {
     "access": "public",
