@@ -196,6 +196,8 @@ const SLASH_ELSEWHERE: &[&str] = &["restart", "update", "highlights", "redo", "t
 fn slash_names_and_aliases_match_the_typescript_sources() {
     let tui = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tui/src");
     let mut expected: Vec<String> = typescript_slashes(&tui);
+    // AgentXCode exposes context usage directly from a native session.
+    expected.push("session.context /context []".into());
     expected.sort();
     let setup = Setup::new();
     let mut actual: Vec<String> = setup
