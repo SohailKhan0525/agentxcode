@@ -8,17 +8,18 @@ use std::path::PathBuf;
 use tokio::sync::{mpsc, oneshot};
 
 mod stream;
-mod tools;
+pub(crate) mod tools;
 mod wire;
 
 #[cfg(test)]
 mod tests;
 
 pub enum Event {
+    AccessChanged,
     Text(String),
     Reasoning(String),
     ToolRequest { id: String, name: String, input: Value, approval: oneshot::Sender<bool> },
-    ToolResult { id: String, output: String, error: bool },
+    ToolResult { id: String, output: String, error: bool, change: Option<crate::session::Change> },
     Usage { input: u64, output: u64 },
 }
 
@@ -49,10 +50,11 @@ pub async fn run(
         if endpoint.base_url != crate::plan::API || endpoint.protocol != "responses" || !endpoint.headers.is_empty() {
             return Err("ChatGPT plan connections require the OpenAI Responses endpoint.".into());
         }
-        endpoint.api_key = Some(crate::chatgpt::access_token(data).await?);
+        endpoint.api_key = Some(crate::plan::authorize(data, &endpoint.model).await?);
     }
     let request = request(&crate::client()?, &endpoint)?;
-    let tools = tools::definitions(&agent);
+    let mut tools = tools::definitions(&agent);
+    let mut mcp = crate::mcp::Tools::discover(&directory, &agent, &mut tools).await;
     let mut body = wire::start(&endpoint, history, &tools)?;
     for step in 0..MAX_STEPS {
         let mut response = tokio::select! {
@@ -71,6 +73,10 @@ pub async fn run(
         }
         let status = response.status();
         if !status.is_success() {
+            if matches!(status.as_u16(), 401 | 403 | 404) {
+                crate::providers::reject(&endpoint, status.as_u16());
+                emit(&events, Event::AccessChanged).await?;
+            }
             let hint = match status.as_u16() {
                 301..=308 => "Set the final API endpoint directly. Redirects are disabled.",
                 401 | 403 => "Check your credentials with /connect.",
@@ -103,7 +109,11 @@ pub async fn run(
             let Some(def) = tools.iter().find(|d| d["name"] == call.name && body["tools"].is_array()) else {
                 return Err("Model requested an unavailable tool. No pending tools were run.".into());
             };
-            tools::validate(def, &call.input)?;
+            if call.name.starts_with("mcp__") {
+                crate::mcp::validate(def, &call.input)?;
+            } else {
+                tools::validate(def, &call.input)?;
+            }
         }
         let mut results = Vec::new();
         for call in &reply.calls {
@@ -122,15 +132,22 @@ pub async fn run(
                 _ = events.closed() => return Err(CANCELLED.into()),
                 decision = decision => decision.unwrap_or(false),
             };
-            let result = if granted {
-                tools::execute(directory.clone(), call.name.clone(), call.input.clone()).await
+            let mut change = None;
+            let result = if granted && call.name.starts_with("mcp__") {
+                mcp.execute(&call.name, &call.input).await
+            } else if granted {
+                tools::tracked(directory.clone(), call.name.clone(), call.input.clone()).await.map(|(output, edit)| {
+                    change = edit;
+                    output
+                })
             } else {
                 Err("Permission denied by the user.".into())
             };
             let error = result.is_err();
             let mut output = result.unwrap_or_else(|message| message);
             output.retain(|c| !c.is_control() || matches!(c, '\n' | '\t'));
-            emit(&events, Event::ToolResult { id: call.id.clone(), output: output.clone(), error }).await?;
+            protect_output(&endpoint, &mut output);
+            emit(&events, Event::ToolResult { id: call.id.clone(), output: output.clone(), error, change }).await?;
             if !granted {
                 return Err("Permission denied. Stopped without running the requested tool.".into());
             }
@@ -146,6 +163,22 @@ pub async fn run(
         }
     }
     Err("Reached the tool step limit.".into())
+}
+
+// A tool can read an application log, a source file or a command's stderr.
+// Omit the entire result on a match: partial redaction could leave fragments
+// of a multi-line private key or a second occurrence in the same result.
+fn protect_output(endpoint: &Endpoint, output: &mut String) {
+    let matches_value = |v: &String| v.len() >= 8 && output.contains(v.as_str());
+    let header_secret = endpoint.headers.iter().any(|(name, value)| {
+        let lower = name.to_ascii_lowercase();
+        ["authorization", "cookie", "key", "token", "secret"].iter().any(|part| lower.contains(part))
+            && matches_value(value)
+    });
+    if endpoint.api_key.as_ref().is_some_and(matches_value) || header_secret || crate::session::contains_secret(output)
+    {
+        *output = "Tool output withheld locally because it may contain credentials. Do not request the secret.".into();
+    }
 }
 
 fn request(client: &reqwest::Client, endpoint: &Endpoint) -> Result<reqwest::RequestBuilder> {

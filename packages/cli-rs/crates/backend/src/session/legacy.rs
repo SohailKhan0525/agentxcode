@@ -80,7 +80,7 @@ fn decode(mut body: Value, location: Value) -> Result<Session> {
             return Err("Invalid imported message".into());
         }
     }
-    Ok(Session { info, seq: messages.len() as u64 + 1, messages, inbox: vec![] })
+    Ok(Session { info, seq: messages.len() as u64 + 1, messages, ..Default::default() })
 }
 
 fn model(v: &Value) -> bool {

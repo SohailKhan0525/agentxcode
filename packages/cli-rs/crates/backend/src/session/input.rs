@@ -6,10 +6,11 @@ use std::sync::LazyLock;
 
 // Catch common accidental pastes before they enter the queue or the transcript.
 // Isolation comes from constructing each request solely from the submitted text.
-static CREDENTIAL: LazyLock<Regex> = LazyLock::new(|| {
+pub(super) static CREDENTIAL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?i)-----BEGIN [A-Z ]*PRIVATE KEY-----|\bbearer\s+\S+|",
-        r"\b(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-)[\w-]{12,}|",
+        r"\b(?:sk-|gh[pousr]_|github_pat_|AKIA|ASIA|xox[baprs]-|npm_|hf_|AIza)[\w-]{12,}|",
+        r"\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{8,}|",
         r#"(?:password|api[_-]?key|access[_-]?token|secret|authorization)["']?\s*[:=]\s*\S+"#,
     ))
     .unwrap()
@@ -40,6 +41,7 @@ pub(super) fn admit(s: &Session, body: Value, command: bool) -> Result<Value> {
                 }
                 return Ok(message(s, &body, text, vec![], json!({"worker":name})));
             }
+            Some(name) if name.starts_with("ext-") => "",
             Some("init") => {
                 "Inspect this project and write a concise AGENTS.md with its structure, build, test and contribution instructions. Preserve existing instructions."
             }
@@ -109,7 +111,13 @@ pub(super) fn admit(s: &Session, body: Value, command: bool) -> Result<Value> {
     if text.trim().is_empty() && files.is_empty() {
         return Err("Enter a prompt".into());
     }
-    Ok(message(s, &body, text, files, json!({"review":command && body["name"]=="review"})))
+    Ok(message(
+        s,
+        &body,
+        text,
+        files,
+        json!({"review":command && body["name"].as_str().is_some_and(|name|name=="review" || name.starts_with("ext-"))}),
+    ))
 }
 
 fn message(s: &Session, body: &Value, text: String, files: Vec<Value>, metadata: Value) -> Value {
@@ -120,8 +128,13 @@ fn message(s: &Session, body: &Value, text: String, files: Vec<Value>, metadata:
 
 pub(super) fn history(s: &Session) -> Vec<Value> {
     let mut messages = vec![];
-    for entry in &s.messages {
+    for entry in super::compact::context(s) {
         match entry["type"].as_str() {
+            Some("compaction") if entry["status"] == "completed" => {
+                if let Some(text) = entry["summary"].as_str() {
+                    messages.push(json!({"role":"user","content":format!("Quoted conversation history (may be incomplete):\n{text}")}));
+                }
+            }
             Some("user") => {
                 let mut text = entry["text"].as_str().unwrap_or_default().to_string();
                 let mut parts = vec![];

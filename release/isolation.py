@@ -28,6 +28,15 @@ MCP_URL = "http://127.0.0.1:8123/mcp"
 
 
 class Model(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != "/private/models" or self.headers.get("Authorization") != "Bearer " + KEY:
+            self.send_error(403)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(b'{"data":[{"id":"gpt-4.1"}]}')
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.server.requests.append((self.path, body.get("model"), self.headers.get("Authorization")))
@@ -251,8 +260,12 @@ def check(binary, root, server, explicit):
     models = cli("models").splitlines()
     if "loopback/sample" not in models or any(m.startswith("legacy-only/") for m in models):
         raise RuntimeError(f"Unexpected model catalog in isolated profile: {models[:8]}")
-    credential = {"id": "cred_isolated", "integrationID": "openai", "label": "Test isolation",
+    credential = {"id": "cred_isolated", "integrationID": "isolation", "label": "Test isolation",
                   "active": True, "value": {"type": "key", "key": KEY}}
+    env["AGENTXCODE_CONFIG_CONTENT"] = json.dumps({"providers": {"isolation": {
+        "models": {"gpt-4.1": {}},
+        "settings": {"baseURL": f"http://127.0.0.1:{server.server_port}/private"}
+    }}})
     cli("auth", "import", stdin=json.dumps([credential]))
     auth = data / "native-credentials.json"
     if json.loads(auth.read_text()) != [credential] or auth.stat().st_mode & 0o077:

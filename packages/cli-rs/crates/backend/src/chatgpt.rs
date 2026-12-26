@@ -161,7 +161,11 @@ pub fn begin_new(data: &Path, redirect_uri: &str) -> Result<Attempt> {
 }
 
 fn authorize(data: &Path, redirect_uri: &str, new_account: bool) -> Result<Attempt> {
-    let port = Url::parse(redirect_uri).ok().and_then(|url| url.port()).filter(|p| *p > 0);
+    let port = redirect_uri
+        .strip_prefix("http://127.0.0.1:")
+        .and_then(|uri| uri.strip_suffix("/auth/callback"))
+        .and_then(|p| p.parse::<u16>().ok())
+        .filter(|p| *p > 0);
     if !port.is_some_and(|port| redirect_uri == format!("http://127.0.0.1:{port}/auth/callback")) {
         return Err("Expected a private ChatGPT callback on 127.0.0.1".into());
     }
@@ -175,7 +179,7 @@ fn authorize(data: &Path, redirect_uri: &str, new_account: bool) -> Result<Attem
     let state = random()?;
     let nonce = random()?;
     let verifier = random()?;
-    let mut url = Url::parse(AUTHORIZE).expect("fixed authorization endpoint");
+    let mut url = AUTHORIZE.parse::<Url>().expect("fixed authorization endpoint");
     {
         let mut params = url.query_pairs_mut();
         params
@@ -294,6 +298,12 @@ pub fn connected(data: &Path) -> bool {
 
 pub fn registration(data: &Path) -> Option<String> {
     Some(store::current(data).ok()??.account?.client_id)
+}
+
+pub(crate) fn plan_binding(data: &Path) -> Option<(String, String)> {
+    let account = store::current(data).ok()??.account?;
+    account.session?;
+    Some((account.client_id, account.subject))
 }
 
 pub fn account_label(data: &Path) -> Option<String> {

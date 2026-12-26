@@ -20,6 +20,10 @@ fn form(url: &str, fields: &[(&str, &str)]) -> Result<RequestBuilder> {
         .body(encoded))
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Backend credentials must never follow redirects, including same-host redirects"
+)]
 async fn send(request: RequestBuilder) -> Result<(StatusCode, Vec<u8>)> {
     let mut response = request.timeout(Duration::from_secs(12)).send().await.map_err(|_| OFFLINE)?;
     let status = response.status();
@@ -75,6 +79,10 @@ fn parse(status: StatusCode, body: &[u8]) -> Result<Option<Grant>> {
     Err(format!("ChatGPT authorization failed (HTTP {}). Try again later.", status.as_u16()))
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Backend credentials must never follow redirects, including same-host redirects"
+)]
 pub(super) async fn revoke(client_id: &str, refresh: &str) -> bool {
     for delay in [0, 300, 900] {
         if delay != 0 {

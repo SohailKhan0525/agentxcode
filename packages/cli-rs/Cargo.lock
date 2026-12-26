@@ -10,7 +10,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "agentxcode-server"
-version = "5.1.0"
+version = "5.2.0"
 dependencies = [
  "base64",
  "bytes",
@@ -26,10 +26,12 @@ dependencies = [
  "regex",
  "reqwest",
  "ring",
+ "rustix",
  "rustls",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-tungstenite",
  "tokio-util",
  "url",
  "webpki-root-certs",

@@ -118,10 +118,8 @@ impl Source {
             .as_str()
             .and_then(|raw| if raw.len() == 7 { Date::parse(&format!("{raw}-01")) } else { Date::parse(raw) })
             .map_or(0, |date| date.days() * 86_400_000);
-        let status = match model["status"].as_str() {
-            Some(status @ ("deprecated" | "beta" | "alpha")) => status,
-            _ => "active",
-        };
+        let status =
+            model["status"].as_str().filter(|s| matches!(*s, "deprecated" | "beta" | "alpha")).unwrap_or("active");
         let mut info = json!({
              "id":id,"modelID":actual,"providerID":self.id,
              "name":model["name"].as_str().unwrap_or(id),
@@ -139,7 +137,17 @@ impl Source {
         if let Some(limit) = model["limit"]["input"].as_i64().filter(|n| *n > 0) {
             info["limit"]["input"] = json!(limit);
         }
-        Some(Model { info, base_url, protocol: protocol.into() })
+        // A built-in provider may be pointed at another origin in trusted
+        // config. Do not send saved or ambient vendor keys to that origin.
+        let redirected = self.catalog.is_some()
+            && options["canonical"].as_str().is_none_or(|canonical| canonical == self.id)
+            && options["settings"].get("baseURL").is_some()
+            && model["baseURL"]
+                .as_str()
+                .and_then(|s| expand(s, self.trusted))
+                .and_then(|s| endpoint(&s))
+                .is_none_or(|original| original.origin() != url.origin());
+        Some(Model { info, base_url, protocol: protocol.into(), redirected })
     }
 }
 

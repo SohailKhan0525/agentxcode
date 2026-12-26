@@ -87,7 +87,7 @@ pub async fn dispatch(app: &Arc<App>, method: &str, path: &str, q: &Query, body:
     let parts = path.trim_start_matches('/').split('/').collect::<Vec<_>>();
     match (method, parts.as_slice()) {
         ("GET", ["api", "info"]) => Ok(
-            json!({"version":VERSION,"pid":std::process::id(),"hostname":"localhost","urls":[app.url],"paths":{"tmp":app.paths.tmp},"capabilities":{"persistentPty":false}}),
+            json!({"version":VERSION,"pid":std::process::id(),"hostname":"localhost","urls":[app.url],"paths":{"tmp":app.paths.tmp},"capabilities":{"persistentPty":crate::terminal::enabled()}}),
         ),
         ("GET", ["api", "location"]) => Ok(json!({"directory":dir,"project":project(dir)})),
         ("GET", ["api", "project"]) => {
@@ -101,9 +101,7 @@ pub async fn dispatch(app: &Arc<App>, method: &str, path: &str, q: &Query, body:
         ("GET", ["api", "agent", key]) => {
             located(agents().into_iter().find(|a| a["id"] == *key).ok_or("Unknown agent")?)
         }
-        ("GET", ["api", "plugin"]) => located(
-            json!([{"id":"agentxcode.providers","source":{"type":"builtin"},"features":{"server":true},"state":{"status":"active"}}]),
-        ),
+        ("GET", ["api", "plugin"]) => located(crate::plugins::list(&app.paths.config)),
         ("GET", ["api", "skill"]) => located(crate::skills::list(dir)?),
         ("GET", ["api", "command"]) => {
             let mut entries = vec![
@@ -112,7 +110,12 @@ pub async fn dispatch(app: &Arc<App>, method: &str, path: &str, q: &Query, body:
                 json!({"name":"subagent","description":"2 separately billed requests to plan and review your text only"}),
                 json!({"name":"swarm","description":"3 separately billed requests to compare plans, risks and tests for your text only"}),
             ];
-            entries.extend(crate::skills::commands(dir)?);
+            entries.extend(crate::plugins::commands(&app.paths.config));
+            entries.extend(
+                crate::skills::commands(dir)?
+                    .into_iter()
+                    .filter(|c| !c["name"].as_str().is_some_and(|name| name.starts_with("ext-"))),
+            );
             located(Value::Array(entries))
         }
         ("GET", ["api", "fs", op @ ("list" | "find")]) => located(files(dir, q, *op == "find")?),
@@ -128,9 +131,22 @@ pub async fn dispatch(app: &Arc<App>, method: &str, path: &str, q: &Query, body:
             }
             located(json!({"branch":branch}))
         }
+        #[cfg(unix)]
+        (_, ["api", "experimental", "session", _, "terminal", ..] | ["api", "experimental", "persistent-pty", ..]) => {
+            crate::terminal::route(app, method, &parts, &body)
+        }
         ("GET", ["api", "permission", "request"]) => located(app.sessions.pending(None, Some(&location))),
-        ("GET", ["api", "permission", "saved"] | ["api", "experimental", "job"]) => Ok(json!({"data":[]})),
-        ("GET", ["api", "form" | "reference" | "mcp" | "shell"]) => located(json!([])),
+        ("GET", ["api", "permission", "saved"]) => Ok(json!({"data":[]})),
+        (_, ["api", "experimental", "job", ..] | ["api", "shell", ..]) | ("POST", ["api", "session", _, "shell"]) => {
+            crate::jobs::route(app, method, &parts, q, &body, dir)
+        }
+        ("GET", ["api", "mcp"]) => located(crate::mcp::list(dir).await?),
+        ("POST", ["api", "experimental", "mcp", name, op @ ("connect" | "disconnect")]) => {
+            let result = crate::mcp::toggle(dir, name, *op == "connect").await?;
+            app.changed("mcp.status.changed", &location, json!({"server":name}));
+            Ok(result)
+        }
+        ("GET", ["api", "form" | "reference"]) => located(json!([])),
         ("GET", ["api", "mcp", "resource"]) => located(json!({"resources":[],"templates":[]})),
         ("GET", ["api", "experimental", "migration", "v1"]) => Ok(json!({"status":"completed"})),
         ("POST", ["api", "location", "reload"]) => {
@@ -153,16 +169,27 @@ pub async fn dispatch(app: &Arc<App>, method: &str, path: &str, q: &Query, body:
             result.map(|()| Value::Null)
         }
         (_, ["api", "model" | "provider" | "integration" | "credential", ..]) => {
-            if method == "GET" && path == "/api/model" {
-                crate::plan::refresh_if_needed(&app.paths.data).await;
-            }
-            let v = Providers::load(dir, &app.paths.data)?.handle(method, path, &body, &location)?;
+            let providers = if method == "GET" && matches!(path, "/api/model" | "/api/model/default") {
+                Providers::verified(dir, &app.paths.data).await?
+            } else {
+                Providers::load(dir, &app.paths.data)?
+            };
+            let v = providers.handle(method, path, &body, &location)?;
             if method != "GET" {
                 for event in ["integration.updated", "provider.updated", "model.updated"] {
                     app.changed(event, &location, json!({}));
                 }
             }
             Ok(v)
+        }
+        ("POST", ["api", "session", sid, "command"])
+            if body["name"].as_str().is_some_and(|n| n.starts_with("ext-")) =>
+        {
+            app.sessions.directory(sid)?;
+            let text = crate::plugins::expand(&app.paths.config, &body).await?;
+            let mut request = body;
+            request["text"] = json!(text);
+            crate::session::route(app, method, &[sid, "command"], q, request, location).await
         }
         (_, ["api", "session", rest @ ..]) | (_, ["api", "experimental", "session", rest @ ..]) => {
             crate::session::route(app, method, rest, q, body, location).await

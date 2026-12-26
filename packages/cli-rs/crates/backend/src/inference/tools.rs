@@ -3,6 +3,7 @@
 //! Shell is a separate opt-in capability and runs with the user's OS permissions.
 
 use super::Result;
+use crate::session::Change;
 use opencode_local::paths::Paths;
 use regex::{Regex, RegexBuilder};
 use serde_json::{Value, json};
@@ -117,16 +118,25 @@ pub(super) fn validate(def: &Value, input: &Value) -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 pub(super) async fn execute(directory: PathBuf, name: String, input: Value) -> Result<String> {
+    tracked(directory, name, input).await.map(|(output, _)| output)
+}
+
+pub(super) async fn tracked(directory: PathBuf, name: String, input: Value) -> Result<(String, Option<Change>)> {
     if name == "shell" {
         if !shell_enabled() {
             return Err("Shell execution is disabled.".into());
         }
-        return shell(&directory, input["command"].as_str().ok_or(INVALID)?).await;
+        return shell(&directory, input["command"].as_str().ok_or(INVALID)?).await.map(|text| (text, None));
     }
-    tokio::task::spawn_blocking(move || files(&directory, &name, &input))
-        .await
-        .map_err(|_| "File operation interrupted.")?
+    tokio::task::spawn_blocking(move || {
+        let mut change = None;
+        let output = apply(&directory, &name, &input, &mut change)?;
+        Ok((output, change))
+    })
+    .await
+    .map_err(|_| "File operation interrupted.")?
 }
 
 fn accessible(name: &str) -> bool {
@@ -254,7 +264,26 @@ fn resolve(root: &Path, path: &str, create: bool, private: &PrivatePaths) -> Res
     Ok(target)
 }
 
+#[cfg(test)]
 fn files(directory: &Path, name: &str, input: &Value) -> Result<String> {
+    apply(directory, name, input, &mut None)
+}
+
+// Replay only through the same private-path, symlink and hard-link guards as the original write.
+pub(crate) fn snapshot_target(directory: &Path, path: &str) -> Result<PathBuf> {
+    let root = directory.canonicalize().map_err(|_| BLOCKED)?;
+    let private = PrivatePaths::new();
+    if root.ancestors().any(|base| base.file_name().is_some() && !private.permits(base)) {
+        return Err(BLOCKED.into());
+    }
+    let target = resolve(&root, path, true, &private)?;
+    if target == root {
+        return Err(BLOCKED.into());
+    }
+    Ok(target)
+}
+
+fn apply(directory: &Path, name: &str, input: &Value, change: &mut Option<Change>) -> Result<String> {
     let root = directory.canonicalize().map_err(|_| BLOCKED)?;
     let path = match input.get("path") {
         None if matches!(name, "list" | "glob" | "grep") => ".",
@@ -307,13 +336,14 @@ fn files(directory: &Path, name: &str, input: &Value) -> Result<String> {
             {
                 return Err("Expected a writable project text file up to 1 MiB.".into());
             }
+            let before = match fs::symlink_metadata(&target) {
+                Ok(_) => Some(read(&target)?),
+                Err(e) if name == "write" && e.kind() == std::io::ErrorKind::NotFound => None,
+                _ => return Err(BLOCKED.into()),
+            };
             let content = if name == "edit" {
-                edited(&read(&target)?, input)?
+                edited(before.as_deref().ok_or(BLOCKED)?, input)?
             } else {
-                if target.exists() {
-                    // Never overwrite an existing binary with generated text.
-                    read(&target)?;
-                }
                 input["content"].as_str().ok_or(INVALID)?.to_owned()
             };
             if content.len() > FILE_LIMIT || content.contains('\0') {
@@ -330,7 +360,11 @@ fn files(directory: &Path, name: &str, input: &Value) -> Result<String> {
             let temp = target.with_file_name(format!(".agentx-{:016x}.tmp", rand::random::<u64>()));
             opencode_util::busy::replace(&target, &temp, &options, content.as_bytes())
                 .map_err(|_| "Could not write the project file.")?;
-            Ok(format!("Wrote {} bytes to {path}.", content.len()))
+            let output = format!("Wrote {} bytes to {path}.", content.len());
+            if before.as_deref() != Some(&content) {
+                *change = Some(Change::new(root, path.to_owned(), before, content));
+            }
+            Ok(output)
         }
         _ => Err(INVALID.into()),
     }

@@ -1,7 +1,9 @@
 //! Provider registration, key selection, and the catalog endpoints consumed by
-//! the unmodified Rust client. No startup network traffic or full catalog parse.
+//! the Rust client. Verify authenticated model access before display and use.
 mod config;
 mod credentials;
+mod discovery;
+pub(crate) use discovery::reject;
 mod models;
 #[cfg(test)]
 mod tests;
@@ -54,13 +56,19 @@ struct Model {
     info: Value,
     base_url: String,
     protocol: String,
+    redirected: bool,
 }
 
 pub struct Providers {
     sources: BTreeMap<String, Source>,
     credentials: Store,
     preferred: Option<Value>,
+    plan_enabled: bool,
     data_dir: PathBuf,
+}
+
+pub(crate) fn mcp_config(dir: &Path) -> Result<Value, String> {
+    Ok(Config::load(dir)?.user["mcp"].clone())
 }
 
 /// Only publish preferences that the TUI consumes. In particular, a provider
@@ -129,6 +137,7 @@ impl Providers {
             let env = if trusted {
                 match options["env"].as_array() {
                     Some(keys) => keys.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+                    None if canonical != id => Vec::new(),
                     None => catalog
                         .map(|c| c.env.iter().filter(|key| credential_variable(key)).cloned().collect())
                         .unwrap_or_default(),
@@ -141,10 +150,27 @@ impl Providers {
                 Source { id: id.clone(), name: name.into(), env, trusted, options: options.clone(), catalog },
             );
         }
-        if sources.contains_key("openai")
-            && let Some(options) = plan::options(data_dir)
+        let plan_enabled = sources.contains_key("openai")
+            && [&config.user, &config.project].into_iter().all(|doc| {
+                !doc["disabled_providers"].as_array().is_some_and(|ids| ids.iter().any(|id| id == plan::ID))
+            });
+        let mut providers = Self {
+            plan_enabled,
+            sources,
+            credentials: Store::new(data_dir),
+            preferred: config.preferred(),
+            data_dir: data_dir.to_owned(),
+        };
+        providers.sync_plan();
+        providers
+    }
+
+    fn sync_plan(&mut self) {
+        self.sources.remove(plan::ID);
+        if self.plan_enabled
+            && let Some(options) = plan::options(&self.data_dir)
         {
-            sources.insert(
+            self.sources.insert(
                 plan::ID.to_owned(),
                 Source {
                     id: plan::ID.to_owned(),
@@ -156,12 +182,6 @@ impl Providers {
                 },
             );
         }
-        Self {
-            sources,
-            credentials: Store::new(data_dir),
-            preferred: config.preferred(),
-            data_dir: data_dir.to_owned(),
-        }
     }
 
     fn integration(&self, source: &Source, accounts: &[Account]) -> Value {
@@ -172,7 +192,7 @@ impl Providers {
         item
     }
 
-    pub fn handle(&mut self, method: &str, path: &str, body: &Value, location: &Value) -> Result<Value, String> {
+    pub fn handle(&self, method: &str, path: &str, body: &Value, location: &Value) -> Result<Value, String> {
         let route = path.trim_matches('/').split('/').collect::<Vec<_>>();
         let data = match (method, route.as_slice()) {
             ("GET", ["api", "credential"]) => return Ok(json!({"data":self.credentials.read()?})),
@@ -228,7 +248,7 @@ impl Providers {
         let mut models = Vec::new();
         let accounts = self.credentials.read()?;
         for source in self.sources.values().filter(|source| source.enabled(&accounts)) {
-            models.extend(source.models()?);
+            models.extend(source.available(&accounts)?);
         }
         Ok(models)
     }
@@ -240,14 +260,26 @@ impl Providers {
             && let Some(id) = preferred["id"].as_str()
             && source.enabled(&accounts)
             && let Some(row) = source.lookup(id)?
+            && source.allowed(&row, &accounts)
         {
             return Ok(Some(row.info));
+        }
+        // Never silently reroute a configured but unavailable default to
+        // a different API account or to a subscription.
+        if self.preferred.is_some() {
+            return Ok(None);
+        }
+        // A ChatGPT connection never implicitly opts the user into API billing.
+        // On plan lookup failure, require an explicit model selection.
+        if self.plan_enabled && crate::chatgpt::connected(&self.data_dir) {
+            let Some(source) = self.sources.get(plan::ID) else { return Ok(None) };
+            return Ok(source.available(&accounts)?.into_iter().next().map(|model| model.info));
         }
         // One provider at a time so resolving the default doesn't retain a
         // catalog for every environment key present on this device.
         let mut best: Option<Value> = None;
         for source in self.sources.values().filter(|s| s.enabled(&accounts)) {
-            for model in source.models()? {
+            for model in source.available(&accounts)? {
                 if model.info["status"] != "deprecated"
                     && best
                         .as_ref()
@@ -291,13 +323,12 @@ impl Providers {
             .filter(|s| s.enabled(&accounts))
             .ok_or("Provider unavailable. Connect it with /connect or check the provider settings.")?;
         let row = source.lookup(id)?.ok_or("Model unavailable. Choose a supported model with /models.")?;
-        let opts = &source.options["models"][id];
-        let mut headers = BTreeMap::new();
-        for headers_obj in [&source.options["headers"], &source.options["settings"]["headers"], &opts["headers"]] {
-            for (key, value) in headers_obj.as_object().into_iter().flatten() {
-                let value = setting(value, source.trusted).ok_or("Missing provider header setting")?;
-                headers.insert(key.to_ascii_lowercase(), value);
-            }
+        let mut target = source.target(&row, &accounts)?;
+        if !source.permitted(&row, &target, &accounts) {
+            return Err("Model is not verified for this connection. Check /connect and reopen /models.".into());
+        }
+        if provider == plan::ID {
+            target.plan_data = Some(self.data_dir.clone());
         }
         let variant = selected["variant"].as_str().filter(|v| *v != "default").map(str::to_owned);
         if let Some(v) = &variant
@@ -305,20 +336,73 @@ impl Providers {
         {
             return Err("Unsupported model variant. Choose another variant with /models.".into());
         }
-        let api_key = setting(&opts["settings"]["apiKey"], source.trusted).or_else(|| source.key(&accounts));
-        Ok(Endpoint {
-            base_url: row.base_url,
-            api_key,
-            plan_data: (provider == plan::ID).then(|| self.data_dir.clone()),
-            protocol: row.protocol,
-            model: row.info["modelID"].as_str().unwrap_or(id).into(),
-            headers,
-            variant,
-        })
+        target.variant = variant;
+        Ok(target)
     }
 }
 
 impl Source {
+    fn available(&self, accounts: &[Account]) -> Result<Vec<Model>, String> {
+        Ok(self.models()?.into_iter().filter(|row| self.allowed(row, accounts)).collect())
+    }
+
+    fn allowed(&self, row: &Model, accounts: &[Account]) -> bool {
+        self.target(row, accounts).is_ok_and(|target| self.permitted(row, &target, accounts))
+    }
+
+    fn target(&self, row: &Model, accounts: &[Account]) -> Result<Endpoint, String> {
+        let id = row.info["id"].as_str().ok_or("Missing model ID")?;
+        let opts = &self.options["models"][id];
+        let provider = &self.options["settings"];
+        // Per-model routes and keys are new authorization boundaries. Never
+        // inherit the active account or private headers when changing one.
+        let model_route = opts["settings"].get("baseURL").is_some()
+            || (opts.get("baseURL").is_some() && provider.get("baseURL").is_none());
+        let independent = model_route || opts["settings"].get("apiKey").is_some();
+        let explicit_key = |value: &Value| setting(value, self.trusted).ok_or("Missing model or provider API key");
+        let api_key = if independent {
+            if let Some(key) = opts["settings"].get("apiKey") {
+                Some(explicit_key(key)?)
+            } else if self.key(accounts).is_some() {
+                return Err("A separate model destination requires its own explicit API key.".into());
+            } else {
+                None
+            }
+        } else if row.redirected {
+            if let Some(key) = provider.get("apiKey") {
+                Some(explicit_key(key)?)
+            } else if self.key(accounts).is_some() {
+                return Err("Use an explicit key or a separate provider for a different API host.".into());
+            } else {
+                None
+            }
+        } else {
+            self.key(accounts)
+        };
+        let mut headers = BTreeMap::new();
+        let headers_for =
+            [&self.options["headers"], &provider["headers"], &opts["headers"], &opts["settings"]["headers"]];
+        for headers_obj in &headers_for[if independent { 2 } else { 0 }..] {
+            for (key, value) in headers_obj.as_object().into_iter().flatten() {
+                let value = setting(value, self.trusted).ok_or("Missing provider header setting")?;
+                let key = key.to_ascii_lowercase();
+                if api_key.is_some() && matches!(key.as_str(), "authorization" | "x-api-key" | "x-goog-api-key") {
+                    return Err("Remove conflicting authentication headers.".into());
+                }
+                headers.insert(key, value);
+            }
+        }
+        Ok(Endpoint {
+            base_url: row.base_url.clone(),
+            api_key,
+            plan_data: None,
+            protocol: row.protocol.clone(),
+            model: row.info["modelID"].as_str().unwrap_or(id).into(),
+            headers,
+            variant: None,
+        })
+    }
+
     fn env_key(&self) -> Option<(&str, String)> {
         self.env.iter().find_map(|name| variable(name).map(|value| (name.as_str(), value)))
     }

@@ -32,8 +32,25 @@ const run = async (...args) => {
 }
 
 let calls = 0
+let probes = 0
+let denied = 0
 let continuation = false
 const server = createServer(async (request, response) => {
+  if (request.method === "GET" && request.url === "/private/models") {
+    probes++
+    const auth = request.headers.authorization
+    if (auth === "Bearer revoked-fixture") return response.writeHead(403).end("Fixture refusal")
+    const id = auth === "Bearer first-fixture" ? "basic" : auth === "Bearer second-fixture" ? "plus" : undefined
+    if (!id) return response.writeHead(401).end()
+    return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+      data: [{ id }, { id: "unknown-to-client" }, { id: "disabled", enabled: false }],
+    }))
+  }
+  if (request.url.startsWith("/private/")) {
+    denied++
+    return response.writeHead(403).end()
+  }
+  assert.equal(request.headers.authorization, undefined, "local fixture must not receive account credentials")
   if (request.method !== "POST" || request.url !== "/v1/chat/completions") return response.writeHead(404).end()
   const chunks = []
   for await (const chunk of request) chunks.push(chunk)
@@ -89,6 +106,29 @@ try {
   await run("--standalone", "session", "import", "conversation.json")
   assert.equal((await sessions())[0].id, first.id)
   assert.equal(calls, 2)
+  // Credentials live only in the trusted profile. The project also contains
+  // a standalone, keyless loopback provider, which must remain independent.
+  const restricted = async key => {
+    env.AGENTXCODE_CONFIG_CONTENT = JSON.stringify({ providers: { restricted: {
+      name: "Limited account", package: "aisdk:@ai-sdk/openai-compatible",
+      settings: { apiKey: key, baseURL: "http://127.0.0.1:" + server.address().port + "/private" },
+      models: { basic: {}, plus: {}, disabled: {} },
+    } } })
+    const models = await run("--standalone", "models")
+    assert.ok(!models.includes(key))
+    assert.match(models, /^loopback\/sample\r?$/m)
+    return models.split(/\r?\n/).filter(s => s.startsWith("restricted/"))
+  }
+  assert.deepEqual(await restricted("first-fixture"), ["restricted/basic"])
+  assert.deepEqual(await restricted("second-fixture"), ["restricted/plus"])
+  await assert.rejects(run("--standalone", "run", "-m", "restricted/basic", "Never send this"), error => {
+    assert.doesNotMatch(error.stderr, /second-fixture/)
+    return true
+  })
+  assert.deepEqual(await restricted("revoked-fixture"), [])
+  assert.equal(denied, 0, "a model outside account access must be rejected before inference")
+  assert.ok(probes >= 3)
+  console.log("Scoped model discovery, key rotation, direct-model refusal and revocation passed")
   console.log("The installed AgentXCode client and companion passed discovery and streaming on", process.platform, process.arch)
 } finally {
   server.close()

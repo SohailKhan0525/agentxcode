@@ -48,6 +48,7 @@ impl Output {
     }
     fn process(&mut self, s: &mut Session, app: &App, event: Event) {
         match event {
+            Event::AccessChanged => app.changed("model.updated", &s.info["location"], json!({})),
             Event::Text(t) => self.delta(s, app, "text", t),
             Event::Reasoning(t) => self.delta(s, app, "reasoning", t),
             Event::Usage { input, output } => {
@@ -84,7 +85,10 @@ impl Output {
                 app.changed("permission.asked", &s.info["location"], request);
                 self.content.push(json!({"type":"tool","id":call,"name":name,"state":{"status":"running","input":input},"time":{"created":now()}}));
             }
-            Event::ToolResult { id: call, output, error } => {
+            Event::ToolResult { id: call, output, error, change } => {
+                if let Some(change) = change {
+                    s.history.record(s.messages.len(), change);
+                }
                 let Some(part) = self.content.iter_mut().rev().find(|p| p["id"] == call) else { return };
                 let content = json!([{"type":"text","text":output}]);
                 part["time"]["completed"] = json!(now());
@@ -112,6 +116,10 @@ pub(super) async fn run(
     incoming: &mut mpsc::Receiver<super::Delivery>,
 ) -> Result<()> {
     let item = s.inbox.remove(0);
+    if item["type"] == "compaction" {
+        return super::compact::run(s, app, &item, "manual");
+    }
+    super::compact::automatic(s, app)?;
     let mut user = item["payload"].clone();
     user["type"] = json!("user");
     user["id"] = item["id"].clone();
@@ -163,7 +171,7 @@ pub(super) async fn run(
             }
             msg=rx.recv()=>match msg{
                 Some(event)=>{
-                    if time["firstToken"].is_null(){
+                    if !matches!(event,Event::AccessChanged) && time["firstToken"].is_null(){
                         time["firstToken"]=json!(now());
                         s.emit(app,"step.first-token",json!({"assistantMessageID":mid}));
                     }

@@ -1,10 +1,10 @@
-# AgentXCode 5.1.0 Rust preview
+# AgentXCode 5.2.0
 
 This workspace builds two executables. `agentxcode` runs the Rust terminal interface with OpenTUI for rendering, input and animation. [`agentxcode-server`](crates/backend/src) runs the local Rust backend for sessions, providers and tools. The two communicate over authenticated loopback HTTP. The default service runs without Bun. The npm installer and launcher use Node.js.
 
 ## Start a session
 
-See the [installation guide](../../release/npm/README.md) for the preview package, desktop builds and Android Termux targets. From your project directory, run `agentxcode --standalone` to close the service when you exit. For repeated use, run `agentxcode` and stop the background service with `agentxcode service stop` when finished.
+See the [installation guide](../../release/npm/README.md) for the npm package, desktop builds and Android Termux targets. From your project directory, run `agentxcode --standalone` to close the service when you exit. For repeated use, run `agentxcode` and stop the background service with `agentxcode service stop` when finished.
 
 1. Open `/connect` and choose **OpenAI → Continue with ChatGPT**, enter your provider's API key, or set its supported environment variable before starting the service.
 2. Choose a model with `/models`. The bundled catalog excludes OpenCode Zen and Go. The available list can be empty until you connect a provider or configure an endpoint.
@@ -35,7 +35,7 @@ agentxcode models
 agentxcode run -m loopback/sample "Hello"
 ```
 
-Listing a model checks configuration. Sending a prompt tests connectivity. If the server refuses the connection, check its listening address and port. The backend requires HTTPS for remote endpoints and allows HTTP on loopback. Model weights are separate.
+Listing an explicitly configured, keyless loopback model checks its configuration. Sending a prompt tests connectivity. If the server refuses the connection, check its listening address and port. The backend requires HTTPS for remote endpoints and allows HTTP on loopback. Model weights are separate.
 
 ## Configuration and isolation
 
@@ -78,11 +78,19 @@ agentxcode session list
 agentxcode session export SESSION_ID > conversation.json
 ```
 
-After installing the preview, run `agentxcode session import conversation.json`. Import preserves completed history, rejects duplicate session IDs and discards pending work and approvals. Keep exports private. The `--sanitize` export option removes message content and identifying metadata for diagnostics.
+After installing 5.2, run `agentxcode session import conversation.json`. Import preserves completed history, rejects duplicate session IDs and discards pending work and approvals. Keep exports private. The `--sanitize` export option removes message content and identifying metadata for diagnostics.
 
-## Preview limitations
+## Model access and local tools
 
-Some commands in the existing TUI require backend features still missing in this preview. These include general third-party OAuth, MCP servers, third-party server plugins, persistent terminals, background jobs and automatic file rollback. Use Git to restore file edits. The [plugin](docs/plugins.md) and [architecture](docs/architecture.md) guides cover the broader upstream implementation.
+The service checks authenticated listings for connected keys against supported chat models. ChatGPT has a separate, account-bound listing. Successful results are cached for up to two minutes. Changing keys uses a different cache. An unavailable configured default does not switch providers. With no selection, a connected plan takes precedence over API keys. Quotas, per-model restrictions and billing can still change after discovery. For a nonstandard gateway without discovery, set `settings.discovery` to `false` only in a trusted user provider with an explicit model list. Those entries are manual and unverified. Built-in OpenAI, Anthropic, Google and OpenRouter endpoints require discovery.
+
+- Use `/compact` for a local digest of older turns, or opt in with `AGENTXCODE_AUTO_COMPACT_BYTES=65536`. Original messages remain in local history.
+- `/undo` and `/redo` cover approved built-in writes and edits while snapshots are retained. Keep backups for external changes, including shell and MCP operations.
+- To use a local MCP server, set `mcp.servers.example` in user settings to `{"type":"local","enabled":true,"command":["/absolute/path/to/server"]}`. Discovery runs the program. Tool calls require approval.
+- `AGENTXCODE_ALLOW_JOBS=1` enables user commands. `AGENTXCODE_TERMINAL=1` enables persistent session terminals on Unix. Start a fresh service after changing these settings.
+- `/voice` drafts text from a trusted executable at `AGENTXCODE_VOICE_COMMAND`. Set an absolute path. Review the text before sending.
+
+The [user guide](../../README.md) describes the native plugin protocol and limits. The broader [upstream plugin guide](docs/plugins.md) also covers features outside this backend, such as JavaScript server hooks. General third-party OAuth, remote MCP and Windows terminal panes remain unavailable.
 
 ## Build and test
 

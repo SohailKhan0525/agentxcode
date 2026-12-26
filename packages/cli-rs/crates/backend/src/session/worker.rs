@@ -102,7 +102,7 @@ async fn collect(mut rx: mpsc::Receiver<Event>, events: &mpsc::Sender<Event>) ->
                 }
                 answer.push_str(&text);
             }
-            usage @ Event::Usage { .. } => events.send(usage).await.map_err(|_| CANCELLED)?,
+            usage @ (Event::Usage { .. } | Event::AccessChanged) => events.send(usage).await.map_err(|_| CANCELLED)?,
             Event::Reasoning(_) => {}
             // Never forward a permission request to the session. Dropping
             // the sender also denies the tool if an adapter requests one.

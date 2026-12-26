@@ -37,8 +37,8 @@ export PATH="$PREFIX/bin:/system/bin" TMPDIR="$PREFIX/tmp" TERM=xterm-256color
 if [[ -f "$PREFIX/lib/libtermux-exec.so" ]]; then export LD_PRELOAD="$PREFIX/lib/libtermux-exec.so"; fi
 cd "$HOME"
 test "$(bin/agentxcode.js --version)" = "agentxcode v$(cat native/opencode.version)"
-OPENAI_API_KEY=offline-catalog-check bin/agentxcode.js --standalone models </dev/null > offline-catalog
-grep -q '^openai/' offline-catalog
+AGENTXCODE_CONFIG_CONTENT='{"providers":{"localtest":{"name":"Offline test","settings":{"baseURL":"http://127.0.0.1:4321/v1"},"models":{"sample":{}}}}}' bin/agentxcode.js --standalone models </dev/null > offline-catalog
+grep -q '^localtest/sample$' offline-catalog
 echo "Termux app user, native launcher, Rust backend and offline model catalog passed"
 BASH
 

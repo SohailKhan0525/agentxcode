@@ -7,7 +7,7 @@ const CALLBACK: &str = "http://127.0.0.1:13457/auth/callback";
 const ISSUED: &str = "oaiapp_example";
 
 fn params(attempt: &Attempt) -> HashMap<String, String> {
-    let url = Url::parse(&attempt.url).unwrap();
+    let url = attempt.url.parse::<Url>().unwrap();
     assert_eq!(url.origin().ascii_serialization(), ISSUER);
     assert_eq!(url.path(), "/api/accounts/authorize");
     url.query_pairs().into_owned().collect()

@@ -93,7 +93,9 @@ fn connect_lists_only_public_metadata_and_persists_active_keys() {
         )
         .unwrap();
         let selected = p.sources[id].models().unwrap().into_iter().find(|m| m.protocol == protocol).unwrap();
-        let resolved = p.resolve(&selected.info).unwrap();
+        // A newly connected credential has no verified catalog yet.
+        assert!(p.resolve(&selected.info).is_err());
+        let resolved = p.sources[id].target(&selected, &p.credentials.read().unwrap()).unwrap();
         assert_eq!(resolved.protocol, protocol);
         assert_eq!(resolved.api_key.as_deref(), Some("fixture-secret-first"));
     }
@@ -109,14 +111,15 @@ fn connect_lists_only_public_metadata_and_persists_active_keys() {
     p.handle("POST", "/api/integration/openai/connect/key", &json!({"key":"fixture-secret-second"}), &Value::Null)
         .unwrap();
     let mut p = Providers::new(cfg(), temp.path());
-    let first = p.sources["openai"].models().unwrap().remove(0).info;
-    assert_eq!(p.resolve(&first).unwrap().api_key.as_deref(), Some("fixture-secret-second"));
+    let first = p.sources["openai"].models().unwrap().remove(0);
+    let active = |p: &Providers| p.sources["openai"].target(&first, &p.credentials.read().unwrap()).unwrap().api_key;
+    assert_eq!(active(&p).as_deref(), Some("fixture-secret-second"));
     p.handle("POST", &format!("/api/credential/{id}/activate"), &Value::Null, &Value::Null).unwrap();
-    assert_eq!(p.resolve(&first).unwrap().api_key.as_deref(), Some("fixture-secret-first"));
+    assert_eq!(active(&p).as_deref(), Some("fixture-secret-first"));
     p.handle("PATCH", &format!("/api/credential/{id}"), &json!({"label":"Current account"}), &Value::Null).unwrap();
     assert_eq!(get(&mut p, "/api/integration/openai")["data"]["connections"][0]["label"], "Current account");
     p.handle("DELETE", &format!("/api/credential/{id}"), &Value::Null, &Value::Null).unwrap();
-    assert_eq!(p.resolve(&first).unwrap().api_key.as_deref(), Some("fixture-secret-second"));
+    assert_eq!(active(&p).as_deref(), Some("fixture-secret-second"));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -130,17 +133,18 @@ fn project_never_redirects_credentials_or_expands_secrets() {
     let temp = tempdir().unwrap();
     let cfg = Config {
         user: json!({"enabled_providers":["openai","gateway","evil"],
-            "providers":{"gateway":{"settings":{"apiKey":"secret","baseURL":"https://trusted.example/v1"},"models":{"one":{}}}}}),
+            "providers":{"gateway":{"settings":{"apiKey":"secret","baseURL":"https://trusted.example/v1","discovery":false},"models":{"one":{}}}}}),
         project: json!({"providers":{
             "openai":{"settings":{"baseURL":"https://other.example"}},
             "gateway":{"settings":{"baseURL":"https://other.example"}},
             "evil":{"env":["PATH"],"settings":{"apiKey":"{env:PATH}","baseURL":"http://127.0.0.1:1234/v1"},"models":{"one":{},"two":{"settings":{"baseURL":"https://other.example"}}}}
         }}),
     };
-    let mut p = Providers::new(cfg, temp.path());
+    let p = Providers::new(cfg, temp.path());
     p.handle("POST", "/api/integration/openai/connect/key", &json!({"key":"fixture-key"}), &Value::Null).unwrap();
-    let first = p.sources["openai"].models().unwrap().remove(0).info;
-    assert_eq!(p.resolve(&first).unwrap().base_url, "https://api.openai.com/v1");
+    let first = p.sources["openai"].models().unwrap().remove(0);
+    assert_eq!(first.base_url, "https://api.openai.com/v1");
+    assert!(p.resolve(&first.info).is_err());
     let user = p.resolve(&json!({"providerID":"gateway","id":"one"})).unwrap();
     assert_eq!(user.base_url, "https://trusted.example/v1");
     assert_eq!(user.api_key.as_deref(), Some("secret"));
@@ -222,7 +226,7 @@ fn auth_import_preserves_active_key_and_rejects_invalid_accounts() {
     let temp = tempdir().unwrap();
     let mut p = Providers::new(
         Config {
-            user: json!({"providers":{"custom":{"settings":{"baseURL":"https://example.com/v1"},"models":{"sample":{}}}}}),
+            user: json!({"providers":{"custom":{"settings":{"baseURL":"https://example.com/v1","discovery":false},"models":{"sample":{}}}}}),
             project: json!({}),
         },
         temp.path(),
@@ -297,4 +301,75 @@ fn chatgpt_is_offered_without_ever_inheriting_a_custom_endpoint() {
         p.handle("POST", "/api/integration/openai-chatgpt/connect/key", &json!({"key":"test"}), &json!({})).is_err()
     );
     assert!(!dir.path().join("chatgpt").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn native_keys_refuse_permissive_or_linked_files() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("native-credentials.json");
+    let store = Store::new(temp.path());
+    store.add("openai", &json!({"key":"placeholder"}), false).unwrap();
+    assert!(store.read().is_ok());
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(store.read().is_err());
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let alias = temp.path().join("other");
+    std::fs::hard_link(&path, &alias).unwrap();
+    assert!(store.read().is_err());
+    std::fs::remove_file(&path).unwrap();
+    symlink(&alias, &path).unwrap();
+    assert!(store.read().is_err());
+}
+
+#[test]
+fn destination_changes_never_inherit_vendor_keys_or_private_model_headers() {
+    let root = tempdir().unwrap();
+    let config = Config {
+        user: json!({"enabled_providers":["openai","private","alias"],"providers":{
+            "openai":{"settings":{"baseURL":"https://different.invalid/v1"}},
+            "alias":{"canonical":"openai","settings":{"baseURL":"https://proxy.invalid/v1"}},
+            "private":{"settings":{"apiKey":"primary","baseURL":"https://primary.invalid/v1","discovery":false,"headers":{"x-private":"confidential"}},
+                "models":{
+                    "original":{},
+                    "different":{"settings":{"baseURL":"https://different.invalid/v1"}},
+                    "own":{"settings":{"baseURL":"https://different.invalid/v1","apiKey":"secondary"}},
+                    "missing":{"settings":{"apiKey":"{env:AX_NONEXISTENT_TEST_SECRET_502}"}}
+                }}
+        }}),
+        project: json!({}),
+    };
+    let p = Providers::new(config, root.path());
+    assert!(p.sources["alias"].env.is_empty());
+    p.handle("POST", "/api/integration/openai/connect/key", &json!({"key":"fixture"}), &Value::Null).unwrap();
+    let row = p.sources["openai"].models().unwrap().remove(0);
+    assert!(p.sources["openai"].target(&row, &p.credentials.read().unwrap()).is_err());
+    let target = |id: &str| p.resolve(&json!({"providerID":"private","id":id}));
+    assert_eq!(target("original").unwrap().api_key.as_deref(), Some("primary"));
+    assert!(target("different").is_err());
+    assert!(target("missing").is_err());
+    let separate = target("own").unwrap();
+    assert_eq!(separate.api_key.as_deref(), Some("secondary"));
+    assert!(separate.headers.is_empty());
+}
+
+#[test]
+fn built_in_keys_are_not_forwarded_to_loopback_or_unverified_models() {
+    let home = tempdir().unwrap();
+    let config = |url: &str| Config {
+        user: json!({"providers":{"openai":{
+            "settings":{"baseURL":url,"discovery":false},
+            "models":{"test-model":{}}
+        }}}),
+        project: json!({}),
+    };
+    let provider = Providers::new(config("http://127.0.0.1:3100/v1"), home.path());
+    provider
+        .handle("POST", "/api/integration/openai/connect/key", &json!({"key":"fixture-key"}), &Value::Null)
+        .unwrap();
+    let model = json!({"providerID":"openai","id":"test-model"});
+    assert!(provider.resolve(&model).err().unwrap().contains("explicit key"));
+    let official = Providers::new(config("https://api.openai.com/v1"), home.path());
+    assert!(official.resolve(&model).is_err());
 }

@@ -191,9 +191,10 @@ async fn actual_write_requires_approval_and_replays_result_to_model() {
         assert_eq!(input["path"], "new.txt");
         assert!(!file.exists());
         approval.send(approved).unwrap();
-        let Some(Event::ToolResult { id, error, output }) = rx.recv().await else { panic!("expected result") };
+        let Some(Event::ToolResult { id, error, output, change }) = rx.recv().await else { panic!("expected result") };
         assert_eq!(id, "a");
         assert_ne!(error, approved);
+        assert_eq!(change.is_some(), approved);
         assert!(!output.is_empty());
         if approved {
             assert_eq!(std::fs::read_to_string(&file).unwrap(), "updated");
@@ -257,4 +258,25 @@ fn plan_uses_streamed_responses_with_namespaced_tools() {
     assert_eq!(body["tools"][0]["name"], "agentxcode");
     assert!(body["tools"][0]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "read"));
     assert!(wire::start(&selected, history(), &tools::definitions("worker")).unwrap().get("tools").is_none());
+}
+
+#[test]
+fn suppress_credentials_before_tool_results_reach_transcripts_and_providers() {
+    let mut ep = endpoint("chat-completions");
+    ep.api_key = Some("opaque-example-key".into());
+    ep.headers.insert("X-Api-Key".into(), "opaque-header-private".into());
+    for sensitive in [
+        "log output opaque-example-key",
+        "trace opaque-header-private",
+        "api_key = sample",
+        "other output\n-----BEGIN PRIVATE KEY-----\nplaceholder",
+        "Bearer abcdefghijk",
+    ] {
+        let mut output = sensitive.to_owned();
+        protect_output(&ep, &mut output);
+        assert!(output.contains("withheld") && !output.contains(sensitive));
+    }
+    let mut ordinary = String::from("12 tests passed");
+    protect_output(&ep, &mut ordinary);
+    assert_eq!(ordinary, "12 tests passed");
 }

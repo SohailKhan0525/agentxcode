@@ -16,10 +16,18 @@ use std::{
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
+mod changes;
+mod compact;
 mod execute;
+pub(crate) use changes::Change;
 mod input;
+pub(crate) fn contains_secret(text: &str) -> bool {
+    input::CREDENTIAL.is_match(text)
+}
 mod legacy;
+mod shell;
 mod stats;
+pub(crate) use shell::shell_event;
 
 #[derive(Default, Serialize, Deserialize)]
 struct Session {
@@ -28,6 +36,8 @@ struct Session {
     seq: u64,
     #[serde(default)]
     inbox: Vec<Value>,
+    #[serde(default, skip_serializing_if = "changes::History::empty")]
+    history: changes::History,
 }
 
 struct Permission {
@@ -85,6 +95,9 @@ impl Sessions {
             return Err("Invalid session file".into());
         }
         Ok(s)
+    }
+    pub fn directory(&self, sid: &str) -> Result<PathBuf> {
+        Ok(self.read(sid)?.dir().to_owned())
     }
     fn writer(&self, sid: &str) -> Result<fs::File> {
         if !valid(sid) {
@@ -186,6 +199,9 @@ impl Session {
         Ok(())
     }
     fn deliver(&mut self, app: &App, method: &str, key: &str, body: Value) -> Result<Value> {
+        if method == "POST" && key == "compact" {
+            return compact::request(self, app, &body, true);
+        }
         if method == "POST" {
             let item = input::admit(self, body, key == "command")?;
             if !self.messages.iter().chain(&self.inbox).any(|v| v["id"] == item["id"]) {
@@ -219,9 +235,12 @@ impl Session {
         let path = app.sessions.dir.join(format!("{}.json", self.sid()));
         write_private(&path, self).map_err(|e| e.to_string())
     }
-    fn emit(&mut self, app: &App, name: &str, mut payload: Value) {
+    fn emit(&mut self, app: &App, name: &str, payload: Value) {
+        self.emit_id(app, id("evt"), name, payload);
+    }
+    fn emit_id(&mut self, app: &App, event_id: String, name: &str, mut payload: Value) {
         payload["sessionID"] = self.info["id"].clone();
-        let mut event = json!({"id":id("evt"),"type":format!("session.{name}"),"location":self.info["location"],"created":now(),"data":payload});
+        let mut event = json!({"id":event_id,"type":format!("session.{name}"),"location":self.info["location"],"created":now(),"data":payload});
         if !name.ends_with(".delta") && name != "usage.updated" {
             self.seq += 1;
             event["durable"] = json!({"aggregateID":self.sid(),"seq":self.seq,"version":1});
@@ -236,6 +255,7 @@ impl Session {
         if let Some(index) = self.revert_index() {
             let boundary = self.messages[index]["id"].clone();
             self.messages.truncate(index);
+            self.history.truncate(index);
             self.info.as_object_mut().unwrap().remove("revert");
             self.emit(app, "revert.committed", json!({"to":boundary}));
         }
@@ -255,11 +275,7 @@ fn create(app: &App, body: &Value, location: Value, mut messages: Vec<Value>) ->
             info[key] = body[key].clone()
         }
     }
-    if info["model"].is_null()
-        && let Some(m) = Providers::load(dir, &app.paths.data)?.default_model()
-    {
-        info["model"] = m
-    }
+    // Resolve an unspecified model only after verifying the current account at dispatch.
     if let Some(before) = body["before"].as_str() {
         let index = messages.iter().position(|m| m["id"] == before).ok_or("Unknown message")?;
         messages.truncate(index);
@@ -315,6 +331,9 @@ pub async fn route(
         // or forward inherited credentials into untrusted model-requested subprocesses.
         ("PUT", ["environment"]) => return Ok(Value::Null),
         ("POST", ["view"]) if running.is_some() => return Ok(Value::Null),
+        ("POST", ["model"]) if running.is_some() && sessions.read(sid)?.info["model"] == body["model"] => {
+            return Ok(Value::Null);
+        }
         ("POST", ["wait"]) => {
             if let Some(r) = running {
                 r.done.cancelled().await
@@ -325,7 +344,8 @@ pub async fn route(
             if let Some(r) = &running {
                 r.stop.cancel()
             }
-            return Ok(json!({"interrupted":running.is_some()}));
+            let stopped = crate::jobs::interrupt(sid);
+            return Ok(json!({"interrupted":running.is_some() || stopped}));
         }
         ("GET", ["permission"]) => return data(sessions.pending(Some(sid), None)),
         ("GET", ["permission", pid]) => {
@@ -352,7 +372,7 @@ pub async fn route(
         _ => {}
     }
     let key = match (method, rest) {
-        ("POST", [k @ ("prompt" | "command")]) => Some(*k),
+        ("POST", [k @ ("prompt" | "command" | "compact")]) => Some(*k),
         ("DELETE" | "PATCH", ["inbox", k]) => Some(*k),
         _ => None,
     };
@@ -361,6 +381,13 @@ pub async fn route(
         let delivery = Delivery { method: method.into(), key: key.into(), body, reply: tx };
         r.queue.send(delivery).await.map_err(|_| "Session is ending. Retry your message.")?;
         return rx.await.map_err(|_| "Session is ending. Retry your message.")?;
+    }
+    if method != "GET" && crate::jobs::busy(sid) {
+        match (method, rest) {
+            ("POST", ["view"]) => return Ok(Value::Null),
+            ("DELETE", []) => {}
+            _ => return Err("A shell command is running. Wait for it or interrupt it first.".into()),
+        }
     }
     let writer = if method == "GET" || rest == ["fork"] { None } else { Some(sessions.writer(sid)?) };
     let mut s = sessions.read(sid)?;
@@ -376,10 +403,12 @@ pub async fn route(
         ("GET", ["message", mid]) => {
             return data(s.messages.into_iter().find(|m| m["id"] == *mid).ok_or("Unknown message")?);
         }
-        ("GET", ["context"]) => return data(json!(s.messages)),
+        ("GET", ["context"]) => return data(json!(compact::context(&s))),
+        ("POST", ["compact"]) => return compact::request(&mut s, app, &body, false),
         ("GET", ["inbox"]) => return data(json!(s.inbox)),
         ("PATCH" | "DELETE", ["inbox", key]) => return s.deliver(app, method, key, body),
-        ("GET", ["form" | "diff"]) => return data(json!([])),
+        ("GET", ["form"]) => return data(json!([])),
+        ("GET", ["diff"]) => return s.diff(q),
         ("POST", ["fork"]) => {
             let mut copy = s.info;
             copy.as_object_mut().unwrap().remove("id");
@@ -390,6 +419,8 @@ pub async fn route(
         }
         ("DELETE", []) => {
             fs::remove_file(sessions.dir.join(format!("{sid}.json"))).map_err(|e| e.to_string())?;
+            crate::terminal::end_session(sid);
+            crate::jobs::end_session(sid);
             s.emit(app, "deleted", json!({"projectID":s.info["projectID"]}));
             return Ok(Value::Null);
         }
@@ -419,7 +450,7 @@ pub async fn route(
             s.emit(app, "agent.selected", body)
         }
         ("POST", ["model"]) => {
-            Providers::load(s.dir(), &app.paths.data)?.resolve(&body["model"])?;
+            Providers::verified(s.dir(), &app.paths.data).await?.resolve(&body["model"])?;
             if s.info["model"] == body["model"] {
                 return Ok(Value::Null);
             }
@@ -431,30 +462,20 @@ pub async fn route(
             s.emit(app, "viewed", body);
             return s.store(app).map(|_| Value::Null);
         }
-        ("POST", ["revert", "stage"]) => {
-            if body["files"] == true {
-                return Err("File rollback is unavailable. Use Git to restore edits.".into());
-            }
-            let revert = json!({"messageID":body["messageID"]});
-            s.info["revert"] = revert.clone();
-            s.revert_index().ok_or("Unknown message")?;
-            s.emit(app, "revert.staged", json!({"revert":revert}));
-            s.store(app)?;
-            return data(revert);
-        }
-        ("DELETE", ["revert"]) => {
-            s.info.as_object_mut().unwrap().remove("revert");
-            s.emit(app, "revert.cleared", json!({}));
-        }
+        ("POST", ["revert", "stage"]) => return s.revert(app, Some(&body)),
+        ("DELETE", ["revert"]) => return s.revert(app, None),
         ("POST", ["revert", "commit"]) => s.commit_revert(app),
         ("POST", ["prompt" | "command"]) => {
+            if !s.inbox.is_empty() {
+                return Err("Review and remove orphaned queued messages before submitting new work.".into());
+            }
             let command = rest == ["command"];
             let input = input::admit(&s, body, command)?;
             let mid = input["id"].as_str().unwrap();
             if s.messages.iter().any(|m| m["id"] == mid) || s.inbox.iter().any(|m| m["id"] == mid) {
                 return if command { Ok(Value::Null) } else { data(input) };
             }
-            let providers = Providers::load(s.dir(), &app.paths.data)?;
+            let providers = Providers::verified(s.dir(), &app.paths.data).await?;
             if s.info["model"].is_null() {
                 s.info["model"] = providers
                     .default_model()
@@ -469,7 +490,31 @@ pub async fn route(
             let ctx = app.clone();
             tokio::spawn(async move {
                 let owner = s.sid().to_string();
+                let registration = endpoint.plan_data.as_deref().and_then(crate::chatgpt::registration);
+                let mut first = true;
                 while !s.inbox.is_empty() && !task.stop.is_cancelled() {
+                    // A connection may have changed while another request was running.
+                    // Never silently send queued work on another key or subscription.
+                    if !first && s.inbox[0]["type"] != "compaction" {
+                        let next = tokio::select! {
+                            _ = task.stop.cancelled() => break,
+                            next = Providers::verified(s.dir(), &ctx.paths.data) => next,
+                        };
+                        if !next.and_then(|p| p.resolve(&s.info["model"])).is_ok_and(|next| {
+                            next.base_url == endpoint.base_url
+                                && next.protocol == endpoint.protocol
+                                && next.model == endpoint.model
+                                && next.api_key == endpoint.api_key
+                                && next.headers == endpoint.headers
+                                && next.plan_data == endpoint.plan_data
+                                && next.plan_data.as_deref().and_then(crate::chatgpt::registration) == registration
+                        }) {
+                            let error = json!({"type":"GenerationError","message":"Connection changed or no longer available. Review queued messages and choose a model with /models."});
+                            s.emit(&ctx, "execution.failed", json!({"error":error}));
+                            break;
+                        }
+                    }
+                    first = false;
                     if let Err(message) = execute::run(&ctx, &mut s, endpoint.clone(), &task.stop, &mut incoming).await
                     {
                         s.emit(&ctx, "execution.failed", json!({"error":{"type":"StorageError","message":message}}));

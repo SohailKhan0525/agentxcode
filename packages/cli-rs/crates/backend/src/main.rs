@@ -1,9 +1,16 @@
 mod chatgpt;
 mod inference;
+mod jobs;
+mod mcp;
 mod plan;
+mod plugins;
 mod providers;
 mod signin;
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Backend credentials must never follow redirects, including same-host redirects"
+)]
 fn client() -> Result<reqwest::Client, String> {
     use std::time::Duration;
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -25,7 +32,16 @@ mod routes;
 mod service;
 mod session;
 mod skills;
+mod terminal;
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn run_service() -> Result<(), Box<dyn std::error::Error>> {
     service::serve().await
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(unix)]
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--agentxcode-pty-child") {
+        return Err(terminal::run_child().into());
+    }
+    run_service()
 }

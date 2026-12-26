@@ -107,9 +107,17 @@ impl App {
     }
 
     async fn request(self: Arc<Self>, req: Request<Incoming>) -> Reply {
-        if req.headers().contains_key("origin")
-            || req.headers().get("authorization").map(|v| v.as_bytes()) != Some(self.auth.as_bytes())
+        if req.headers().contains_key("origin") {
+            return reply(401, json!({"message":"Browser origins are not accepted"}));
+        }
+        #[cfg(unix)]
+        if req.method() == "GET"
+            && req.uri().path().starts_with("/api/experimental/persistent-pty/")
+            && req.uri().path().ends_with("/connect")
         {
+            return crate::terminal::connect(req);
+        }
+        if req.headers().get("authorization").map(|v| v.as_bytes()) != Some(self.auth.as_bytes()) {
             return reply(401, json!({"message":"Authentication required"}));
         }
         let (parts, body) = req.into_parts();
@@ -259,6 +267,7 @@ pub async fn serve() -> std::result::Result<(), Box<dyn std::error::Error>> {
                         async move { Ok::<_, Infallible>(app.request(req).await) }
                     }),
                 )
+                .with_upgrades()
                 .await;
         });
     }

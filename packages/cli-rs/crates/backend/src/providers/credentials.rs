@@ -1,7 +1,7 @@
 //! This store is distinct from the legacy SQLite store. Only authenticated
 //! credential endpoints expose key values (needed by `auth export`).
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -47,14 +47,39 @@ impl Store {
     }
 
     pub fn read(&self) -> Result<Vec<Account>, String> {
-        if self.file.is_symlink() {
-            return Err("Refusing to use a linked credentials file".into());
+        const PRIVATE: &str =
+            "Refusing an insecure AgentXCode credentials file. Use private permissions and remove links.";
+        const LIMIT: u64 = 8 * 1024 * 1024;
+        let check = |meta: &fs::Metadata| -> Result<(), String> {
+            if !meta.is_file() || meta.len() > LIMIT {
+                return Err(PRIVATE.into());
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if meta.mode() & 0o077 != 0 || meta.nlink() != 1 {
+                    return Err(PRIVATE.into());
+                }
+            }
+            #[cfg(windows)]
+            if std::os::windows::fs::MetadataExt::file_attributes(meta) & 0x400 != 0 {
+                return Err(PRIVATE.into());
+            }
+            Ok(())
+        };
+        match self.file.symlink_metadata() {
+            Ok(metadata) => check(&metadata)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(_) => return Err(PRIVATE.into()),
         }
-        match fs::read(&self.file) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "Invalid AgentXCode credentials file".into()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
-            Err(e) => Err(format!("Cannot open AgentXCode credentials file ({})", e.kind())),
+        let file = fs::File::open(&self.file).map_err(|_| PRIVATE)?;
+        check(&file.metadata().map_err(|_| PRIVATE)?)?;
+        let mut bytes = Vec::new();
+        file.take(LIMIT + 1).read_to_end(&mut bytes).map_err(|_| PRIVATE)?;
+        if bytes.len() as u64 > LIMIT {
+            return Err(PRIVATE.into());
         }
+        serde_json::from_slice(&bytes).map_err(|_| "Invalid AgentXCode credentials file".into())
     }
 
     fn change(&self, f: impl FnOnce(&mut Vec<Account>) -> Result<Value, String>) -> Result<Value, String> {
@@ -70,6 +95,9 @@ impl Store {
         std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
         let temp = dir.join(format!(".credentials-{}.tmp", id::v4()));
         let bytes = serde_json::to_vec(&accounts).map_err(|_| "Cannot encode credentials")?;
+        if bytes.len() > 8 * 1024 * 1024 {
+            return Err("AgentXCode credentials file is full".into());
+        }
         busy::replace(&self.file, &temp, &opts, &bytes).map_err(|_| "Cannot save credentials")?;
         Ok(reply)
     }

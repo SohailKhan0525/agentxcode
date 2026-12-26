@@ -66,11 +66,11 @@ jobs:
           echo 'preload=["./untrusted.ts"]' > bunfig.toml
           echo 'throw new Error("loaded project preload")' > untrusted.ts
           "$AGENTXCODE_SERVER_BIN" --version | grep agentxcode
-          export OPENAI_API_KEY="offline-catalog-test"
+          export AGENTXCODE_CONFIG_CONTENT='{"providers":{"localtest":{"name":"Offline test","settings":{"baseURL":"http://127.0.0.1:4321/v1"},"models":{"sample":{}}}}}'
           timeout 90 "$binary" --standalone models > models.txt
           if grep -E '^opencode(-go|-zen)?/' models.txt; then exit 1; fi
           wc -l models.txt
-          grep -q '^openai/' models.txt
+          grep -q '^localtest/sample$' models.txt
       - name: Stream an answer from an isolated loopback provider
         run: timeout 90 bun run script/check-agentxcode.ts
       - name: Run native terminal, CLI, storage and service tests
