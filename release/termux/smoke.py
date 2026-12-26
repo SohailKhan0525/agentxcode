@@ -88,7 +88,7 @@ def device(assets, project, port):
         adb("shell", "-T", "rm -rf " + remote)
 
 
-def check_terminal(command, env, project):
+def check_terminal(command, env, project, *, via_linker=False):
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 28, 40, 0, 0))
 
@@ -114,7 +114,7 @@ def check_terminal(command, env, project):
         raise RuntimeError(f"Expected {words!r}, received {bytes(buf[-2000:])!r}")
 
     try:
-        with subprocess.Popen(command(["--standalone"], tty=True), cwd=project, env=env,
+        with subprocess.Popen(command(["--standalone"], tty=True, via_linker=via_linker), cwd=project, env=env,
                               stdin=slave, stdout=slave, stderr=slave) as child:
             try:
                 receive(b"###   #### #####", b"####  ###  ####", b"Ask anything")
@@ -171,7 +171,9 @@ def check(assets, project, model):
             sessions = cli("--standalone", "session", "list", "--format", "json", via_linker=True)
             if json.loads(sessions) != []:
                 raise RuntimeError("Expected an empty Android test profile")
-            print("Android linker64 launch, doctor and standalone session listing passed", flush=True)
+            cli("service", "stop", via_linker=True)
+            check_terminal(command, env, project, via_linker=True)
+            print("Android linker64 launch, doctor, service stop, TUI and session listing passed", flush=True)
         models = cli("--standalone", "models").splitlines()
         if "loopback/sample" not in models or any(re.match(r"^opencode(-zen|-go)?/", m) for m in models):
             raise RuntimeError(f"Unexpected provider list: {models[:5]}")

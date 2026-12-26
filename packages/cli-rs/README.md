@@ -1,6 +1,8 @@
-# AgentXCode 5.2.0
+# AgentXCode 5.3.0
 
 This workspace builds two executables. `agentxcode` runs the Rust terminal interface with OpenTUI for rendering, input and animation. [`agentxcode-server`](crates/backend/src) runs the local Rust backend for sessions, providers and tools. The two communicate over authenticated loopback HTTP. The default service runs without Bun. The npm installer and launcher use Node.js.
+
+Run `agentxcode doctor` or `agentxcode doctor --json` for a local security report. See [security checks and limits](../../release/npm/README.md#check-your-setup).
 
 ## Start a session
 

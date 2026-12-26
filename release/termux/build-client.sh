@@ -31,7 +31,7 @@ rustc --edition=2024 --target "$target" --crate-type lib --emit=obj -C panic=abo
   ../../release/termux/renderer.rs -o "$RUNNER_TEMP/renderer.o"
 key=${target//-/_}
 export "CARGO_TARGET_${key^^}_LINKER=$linker"
-export "CARGO_TARGET_${key^^}_RUSTFLAGS=-C link-arg=$RUNNER_TEMP/renderer.o -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--error-limit=0"
+export "CARGO_TARGET_${key^^}_RUSTFLAGS=-C link-arg=$RUNNER_TEMP/renderer.o -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--error-limit=0,--wrap=memfd_create,--wrap=statx,--wrap=copy_file_range -C link-arg=-ldl"
 export "CC_$key=$linker" "AR_$key=$bin/llvm-ar"
 # Cargo's links override keeps the dependency source and lockfile intact.
 config="$RUNNER_TEMP/android-$cpu.toml"
@@ -51,6 +51,8 @@ exe="target/$target/release/agentxcode"
   $1 == "LOAD" { loads++; if ($NF != "0x4000" && $NF != "0x10000") bad = 1 }
   END { exit (!android || !loads || bad) }'
 "$bin/llvm-readelf" -dW "$exe" | grep NEEDED
+"$bin/llvm-readelf" -lW "$exe" | grep -E 'TLS|interpreter'
+"$bin/llvm-readelf" --version-info "$exe" | tail -25
 node ../../release/compress.mjs "$exe" "agentxcode-$PLATFORM"
 bun run script/notices.ts "$target" target/notices
 cp ../../LICENSE target/notices/

@@ -560,7 +560,7 @@ pub async fn route(
 mod storage_tests {
     use super::*;
     #[test]
-    fn active_credentials_guard_queued_work_without_entering_session_storage() {
+    fn saved_credentials_guard_queued_work_without_entering_session_storage() {
         use base64::{Engine, engine::general_purpose::STANDARD};
         let dir = opencode_util::temp::tempdir().unwrap();
         let root = dir.path();
@@ -570,7 +570,9 @@ mod storage_tests {
         }}});
         fs::write(root.join("agentxcode.json"), config.to_string()).unwrap();
         let account = json!([{"id":"test","integrationID":"another","label":"test","active":true,
-            "value":{"type":"key","key":"opaque-credential"}}]);
+            "value":{"type":"key","key":"opaque-credential"}},
+            {"id":"old","integrationID":"another","label":"old","active":false,
+            "value":{"type":"key","key":"opaque-previous"}}]);
         write_private(&root.join("native-credentials.json"), &account).unwrap();
         let plan = root.join("chatgpt");
         fs::create_dir(&plan).unwrap();
@@ -592,7 +594,7 @@ mod storage_tests {
             guard: ep.guard,
             ..Default::default()
         };
-        for key in ["opaque-credential", "opaque-identity", "opaque-access", "opaque-refresh"] {
+        for key in ["opaque-credential", "opaque-previous", "opaque-identity", "opaque-access", "opaque-refresh"] {
             let uri = format!("data:text/plain;base64,{}", STANDARD.encode(key));
             for body in [json!({"text":key}), json!({"files":[{"uri":uri}],"delivery":"queue"})] {
                 let item = input::admit(&session, body, false).unwrap();

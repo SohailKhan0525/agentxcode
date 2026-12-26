@@ -129,6 +129,19 @@ try {
     assert.doesNotMatch(error.stderr, /second-fixture/)
     return true
   })
+  // An unrelated account's credential in the body must not reach a keyless
+  // provider or get appended to the existing conversation.
+  const beforeReport = probes
+  const reportWithKey = await run("doctor", "--json")
+  assert.doesNotMatch(reportWithKey, /second-fixture/)
+  assert.equal(probes, beforeReport, "the local report must not contact providers")
+  await assert.rejects(run("--standalone", "run", "--session", first.id, "Private second-fixture"), error => {
+    assert.doesNotMatch(error.stdout + error.stderr, /second-fixture/)
+    return true
+  })
+  assert.equal(calls, 2, "credential-bearing prompt reached inference")
+  assert.doesNotMatch(await run("--standalone", "session", "export", first.id), /second-fixture/)
+  console.log("Local report and cross-provider credential protection passed")
   assert.deepEqual(await restricted("revoked-fixture"), [])
   assert.equal(denied, 0, "a model outside account access must be rejected before inference")
   assert.ok(probes >= 3)

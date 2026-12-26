@@ -116,4 +116,4 @@ jobs:
           arch: x86_64
           script: |
             python3 release/termux/smoke.py --adb assets
-            bash release/termux/check-termux.sh assets || echo "::warning::Termux app diagnostic did not complete. See the emulator log."
+            bash release/termux/check-termux.sh assets

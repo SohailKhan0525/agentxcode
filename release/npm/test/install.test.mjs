@@ -54,9 +54,11 @@ async function workspace(t, platform = target, installed = false) {
   for (const name of ["LICENSE", "README.md"]) {
     await writeFile(join(pkg, name), "package fixture")
   }
+  const content = platform.startsWith("android-")
+    ? [elf(platform), elf(platform)]
+    : [Buffer.from(fixture), Buffer.from("verified companion")]
   for (const [index, { filename }] of releases.assets(platform).entries()) {
-    const content = platform.startsWith("android-") ? elf(platform) : index === 0 ? fixture : "verified companion"
-    await writeFile(join(assets, filename), brotliCompressSync(content))
+    await writeFile(join(assets, filename), brotliCompressSync(content[index]))
   }
   const env = { ...process.env, AGENTXCODE_ASSET_DIR: assets, npm_config_cache: join(temp, "cache") }
   const run = (command, args, cwd = pkg) => {
@@ -74,7 +76,7 @@ async function workspace(t, platform = target, installed = false) {
   const install = () => node("bin/install.js")
   const result = manifest()
   assert.equal(result.status, 0, result.stderr)
-  return { temp, assets, pkg, manifest, install, run, node }
+  return { temp, assets, pkg, manifest, install, run, node, content }
 }
 
 test("every supported target resolves to the exact client and sibling server", () => {
@@ -178,7 +180,7 @@ test("Android keeps a source entry intact and refuses unexpected links in instal
 })
 
 test("manifest pins the compressed assets and a rebuild keeps the sibling version file", async (t) => {
-  const { pkg, assets, install } = await workspace(t)
+  const { pkg, assets, install, content } = await workspace(t)
   const sums = JSON.parse(await readFile(join(pkg, "checksums.json")))
   for (const file of files) {
     const expected = createHash("sha256").update(await readFile(join(assets, file.filename))).digest("hex")
@@ -188,22 +190,22 @@ test("manifest pins the compressed assets and a rebuild keeps the sibling versio
     const result = install()
     assert.equal(result.status, 0, result.stderr)
     const native = join(pkg, "native")
-    assert.equal(await readFile(join(native, files[0].executable), "utf8"), fixture)
-    assert.equal(await readFile(join(native, files[1].executable), "utf8"), "verified companion")
+    assert.deepEqual(await readFile(join(native, files[0].executable)), content[0])
+    assert.deepEqual(await readFile(join(native, files[1].executable)), content[1])
     assert.equal(await readFile(join(native, "opencode.version"), "utf8"), JSON.parse(await readFile(join(pkg, "package.json"))).version + "\n")
     assert.deepEqual((await readdir(pkg)).filter((name) => name.startsWith(".agentxcode-")), [])
   }
 })
 
 test("a corrupted server cannot replace either previously installed binary", async (t) => {
-  const { assets, pkg, install } = await workspace(t)
+  const { assets, pkg, install, content } = await workspace(t)
   assert.equal(install().status, 0)
   await writeFile(join(assets, files[1].filename), "not a valid brotli stream")
   const result = install()
   assert.equal(result.status, 1)
   assert.match(result.stderr, /SHA-256 mismatch for agentxcode-server-/)
-  assert.equal(await readFile(join(pkg, "native", files[0].executable), "utf8"), fixture)
-  assert.equal(await readFile(join(pkg, "native", files[1].executable), "utf8"), "verified companion")
+  assert.deepEqual(await readFile(join(pkg, "native", files[0].executable)), content[0])
+  assert.deepEqual(await readFile(join(pkg, "native", files[1].executable)), content[1])
   assert.deepEqual((await readdir(pkg)).filter((name) => name.startsWith(".agentxcode-")), [])
 })
 
@@ -269,6 +271,10 @@ test("offline npm tarball installs and forwards the working directory, arguments
   const prefix = join(temp, "installed")
   const install = run("npm", ["install", "--global", "--offline", "--no-audit", "--no-fund", "--ignore-scripts=false", "--prefix", prefix, join(pkg, tar.filename)])
   assert.equal(install.status, 0, install.stderr)
+  if (process.platform === "android") {
+    assert.deepEqual(await readFile(join(prefix, "bin", "agentxcode")), elf(target))
+    return
+  }
   const args = ["--help", "space in argument", "$HOME", "; exit 2"]
   const result = run(join(prefix, "bin", "agentxcode"), args, temp)
   assert.equal(result.status, 17, result.stderr)

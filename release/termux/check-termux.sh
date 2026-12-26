@@ -109,6 +109,7 @@ check_cli() {
   local version sessions
   version=$("$@" --version </dev/null)
   test "$version" = "$expected"
+  "$@" service stop </dev/null
   "$@" doctor --json </dev/null | node -e '
     try {
       const report = JSON.parse(require("node:fs").readFileSync(0, "utf8"))

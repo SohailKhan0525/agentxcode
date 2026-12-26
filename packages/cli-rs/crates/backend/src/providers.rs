@@ -352,8 +352,14 @@ impl Providers {
         target.variant = variant;
         // Avoid leaking a second connection's key when the user switches providers.
         let mut guard = crate::inference::Guard::for_endpoint(&target);
-        for account in accounts.iter().filter(|a| a.active) {
+        // A saved key may still work after a different account is selected.
+        for account in &accounts {
             guard.add(account.key());
+        }
+        for name in ["OPENCODE_PASSWORD", "OPENCODE_SERVER_PASSWORD"] {
+            if let Ok(value) = std::env::var(name) {
+                guard.add(&value);
+            }
         }
         for source in self.sources.values().filter(|s| s.trusted) {
             if let Some(key) = source.key(&accounts) {
