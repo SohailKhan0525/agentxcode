@@ -101,7 +101,7 @@ jobs:
           node scripts/verify.mjs --all
           npm pack
           version=$(node -p 'require("./package.json").version')
-          ball="agentxcode-$version.tgz"
+          ball="qofeno-labs-agentxcode-$version.tgz"
           npm install --offline --prefix "$RUNNER_TEMP/smoke" --ignore-scripts --no-fund --no-audit "./$ball"
           test "$("$RUNNER_TEMP/smoke/node_modules/.bin/agentxcode" --version)" = "$version"
           "$RUNNER_TEMP/smoke/node_modules/.bin/agentxcode" doctor --json
@@ -110,7 +110,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: agentxcode-npm
-          path: agentxcode-*.tgz
+          path: qofeno-labs-agentxcode-*.tgz
           if-no-files-found: error
           retention-days: 14
       - name: Publish the tested package
@@ -125,7 +125,7 @@ jobs:
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           expected="sha512-$(openssl dgst -sha512 -binary "$TARBALL" | openssl base64 -A)"
-          if existing=$(npm view "agentxcode@$VERSION" dist.integrity 2>/dev/null); then
+          if existing=$(npm view "@qofeno-labs/agentxcode@$VERSION" dist.integrity 2>/dev/null); then
             test "$existing" = "$expected"
           else
             npm publish "./$TARBALL" --access public --tag latest --provenance --ignore-scripts
@@ -133,8 +133,8 @@ jobs:
           for pause in 0 5 15 30 60; do
             sleep "$pause"
             dir="$RUNNER_TEMP/public-$pause"
-            if [ "$(npm view agentxcode@latest dist.integrity --cache "$dir/cache")" = "$expected" ] &&
-              npm install --prefix "$dir" --cache "$dir/cache" --ignore-scripts --no-fund --no-audit agentxcode@latest &&
+            if [ "$(npm view @qofeno-labs/agentxcode@latest dist.integrity --cache "$dir/cache")" = "$expected" ] &&
+              npm install --prefix "$dir" --cache "$dir/cache" --ignore-scripts --no-fund --no-audit @qofeno-labs/agentxcode@latest &&
               [ "$("$dir/node_modules/.bin/agentxcode" --version)" = "$VERSION" ]; then
               "$dir/node_modules/.bin/agentxcode" doctor --json
               exit 0

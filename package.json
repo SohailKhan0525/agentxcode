@@ -1,5 +1,5 @@
 {
-  "name": "agentxcode",
+  "name": "@qofeno-labs/agentxcode",
   "version": "1.0.0",
   "description": "Local terminal coding assistant with streaming chat, project search and reviewed multi-file changes",
   "type": "module",

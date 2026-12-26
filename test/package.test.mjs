@@ -29,7 +29,7 @@ function fixture(t) {
 
 test("npm launcher resolves the native build outside the package directory", t => {
   const { invoke } = fixture(t)
-  assert.equal(pkg.name, "agentxcode")
+  assert.equal(pkg.name, "@qofeno-labs/agentxcode")
   assert.equal(invoke(["--version"]), pkg.version)
   const info = JSON.parse(invoke(["doctor", "--json"]))
   assert.equal(info.version, pkg.version)

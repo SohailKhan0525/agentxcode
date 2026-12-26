@@ -17,4 +17,4 @@ for (const name of builds) {
 if (process.argv.includes("--all")) assert.deepEqual(builds, targets.sort())
 const version = execFileSync(process.execPath, ["bin/agentxcode.mjs", "--version"], { encoding: "utf8" })
 assert.equal(version.trim(), pkg.version)
-assert.equal(pkg.name, "agentxcode")
+assert.equal(pkg.name, "@qofeno-labs/agentxcode")

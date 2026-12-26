@@ -7,7 +7,7 @@ A Rust coding assistant for your terminal. Explore a project, ask a local model 
 Install with Node.js 22 or newer. The npm release bundles native executables for **Linux, macOS and Windows** on **x64 and ARM64**. The launcher uses the binary in the package. There is no install script or runtime binary download.
 
 ```sh
-npm install -g agentxcode
+npm install -g @qofeno-labs/agentxcode
 cd your-project
 agentxcode
 ```
