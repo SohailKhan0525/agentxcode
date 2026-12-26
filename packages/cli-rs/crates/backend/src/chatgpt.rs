@@ -287,6 +287,16 @@ pub async fn complete(data: &Path, attempt: Attempt, query: &HashMap<String, Str
     if enabled { Ok(()) } else { Err(NO_PLAN.into()) }
 }
 
+pub(crate) fn protect_tokens(data: &Path, guard: &mut crate::inference::Guard) {
+    if let Some(session) = store::current(data).ok().flatten().and_then(|p| p.account?.session) {
+        guard.add(&session.access_token);
+        guard.add(&session.id_token);
+        if let Some(token) = session.refresh_token {
+            guard.add(&token);
+        }
+    }
+}
+
 pub fn connected(data: &Path) -> bool {
     store::current(data)
         .ok()

@@ -102,8 +102,25 @@ for file in agentxcode agentxcode-server opencode.version; do
   cmp "../native/$file" "$native/$file"
 done
 cli=node_modules/.bin/agentxcode
-test "$(realpath "$cli")" = "$(realpath "$native/agentxcode")"
-test "$("$cli" --version)" = "agentxcode v$(cat ../native/opencode.version)"
-test "$("$cli" --standalone session list --format json </dev/null)" = '[]'
-echo "Termux npm offline install, binary comparison, native launcher and session listing passed"
+real_client=$(realpath "$cli")
+test "$real_client" = "$(realpath "$native/agentxcode")"
+expected="agentxcode v$(cat ../native/opencode.version)"
+check_cli() {
+  local version sessions
+  version=$("$@" --version </dev/null)
+  test "$version" = "$expected"
+  "$@" doctor --json </dev/null | node -e '
+    try {
+      const report = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
+      if (!report.checks.some(check => check.id === "api_keys")) process.exit(1)
+    } catch { process.exit(1) }
+  '
+  sessions=$("$@" --standalone session list --format json </dev/null)
+  test "$sessions" = '[]'
+}
+check_cli "$cli"
+# Some Termux installations invoke the Android linker explicitly. In this
+# mode /proc/self/exe points to the linker and the server is outside PATH.
+check_cli /system/bin/linker64 "$real_client"
+echo "Termux npm offline install, binary comparison, native and linker64 launch, doctor and session listing passed"
 BASH

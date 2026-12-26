@@ -29,6 +29,7 @@ pub struct Endpoint {
     pub model: String,
     pub headers: BTreeMap<String, String>,
     pub variant: Option<String>,
+    pub(crate) guard: crate::inference::Guard,
 }
 
 #[derive(Deserialize)]
@@ -65,6 +66,18 @@ pub struct Providers {
     preferred: Option<Value>,
     plan_enabled: bool,
     data_dir: PathBuf,
+}
+
+// Return flags only. The doctor must not expose provider or MCP settings.
+pub(crate) fn diagnostic_flags(dir: &Path, config_dir: &Path) -> Result<(bool, bool), String> {
+    let config = Config::load_in(dir, config_dir)?;
+    let manual = config.user["providers"]
+        .as_object()
+        .is_some_and(|entries| entries.values().any(|provider| provider["settings"]["discovery"] == false));
+    let mcp = config.user["mcp"]["servers"]
+        .as_object()
+        .is_some_and(|entries| entries.values().any(|server| server["enabled"] == true));
+    Ok((manual, mcp))
 }
 
 pub(crate) fn mcp_config(dir: &Path) -> Result<Value, String> {
@@ -337,6 +350,25 @@ impl Providers {
             return Err("Unsupported model variant. Choose another variant with /models.".into());
         }
         target.variant = variant;
+        // Avoid leaking a second connection's key when the user switches providers.
+        let mut guard = crate::inference::Guard::for_endpoint(&target);
+        for account in accounts.iter().filter(|a| a.active) {
+            guard.add(account.key());
+        }
+        for source in self.sources.values().filter(|s| s.trusted) {
+            if let Some(key) = source.key(&accounts) {
+                guard.add(&key);
+            }
+            for headers in [&source.options["headers"], &source.options["settings"]["headers"]] {
+                for (name, setting_value) in headers.as_object().into_iter().flatten() {
+                    if let Some(value) = setting(setting_value, true) {
+                        guard.add_header(name, &value);
+                    }
+                }
+            }
+        }
+        crate::chatgpt::protect_tokens(&self.data_dir, &mut guard);
+        target.guard = guard;
         Ok(target)
     }
 }
@@ -400,6 +432,7 @@ impl Source {
             model: row.info["modelID"].as_str().unwrap_or(id).into(),
             headers,
             variant: None,
+            guard: Default::default(),
         })
     }
 

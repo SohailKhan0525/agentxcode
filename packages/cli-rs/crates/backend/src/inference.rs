@@ -7,6 +7,8 @@ use serde_json::Value;
 use std::path::PathBuf;
 use tokio::sync::{mpsc, oneshot};
 
+mod privacy;
+pub(crate) use privacy::Guard;
 mod stream;
 pub(crate) mod tools;
 mod wire;
@@ -52,6 +54,8 @@ pub async fn run(
         }
         endpoint.api_key = Some(crate::plan::authorize(data, &endpoint.model).await?);
     }
+    // A plan request may have refreshed its access token since admission.
+    let guard = Guard::for_endpoint(&endpoint);
     let request = request(&crate::client()?, &endpoint)?;
     let mut tools = tools::definitions(&agent);
     let mut mcp = crate::mcp::Tools::discover(&directory, &agent, &mut tools).await;
@@ -59,7 +63,7 @@ pub async fn run(
     for step in 0..MAX_STEPS {
         let mut response = tokio::select! {
             _ = events.closed() => return Err(CANCELLED.into()),
-            response = send(&request, &body) => response?,
+            response = send(&request, &body, &guard) => response?,
         };
         // Older local servers can reject the entire tools field. Only retry a rejected
         // first request, and only when the server explicitly says tools are unsupported.
@@ -69,7 +73,7 @@ pub async fn run(
             && tools_unsupported(&mut response).await
         {
             body.as_object_mut().unwrap().remove("tools");
-            response = send(&request, &body).await?;
+            response = send(&request, &body, &guard).await?;
         }
         let status = response.status();
         if !status.is_success() {
@@ -106,6 +110,9 @@ pub async fn run(
         // Validate the complete batch before requesting any permissions. A name received
         // from the model never grants a capability that the current agent was not offered.
         for call in &reply.calls {
+            guard.check_text(&call.id)?;
+            guard.check_text(&call.name)?;
+            guard.check(&call.input)?;
             let Some(def) = tools.iter().find(|d| d["name"] == call.name && body["tools"].is_array()) else {
                 return Err("Model requested an unavailable tool. No pending tools were run.".into());
             };
@@ -146,7 +153,7 @@ pub async fn run(
             let error = result.is_err();
             let mut output = result.unwrap_or_else(|message| message);
             output.retain(|c| !c.is_control() || matches!(c, '\n' | '\t'));
-            protect_output(&endpoint, &mut output);
+            protect_output(&guard, &mut output);
             emit(&events, Event::ToolResult { id: call.id.clone(), output: output.clone(), error, change }).await?;
             if !granted {
                 return Err("Permission denied. Stopped without running the requested tool.".into());
@@ -168,15 +175,8 @@ pub async fn run(
 // A tool can read an application log, a source file or a command's stderr.
 // Omit the entire result on a match: partial redaction could leave fragments
 // of a multi-line private key or a second occurrence in the same result.
-fn protect_output(endpoint: &Endpoint, output: &mut String) {
-    let matches_value = |v: &String| v.len() >= 8 && output.contains(v.as_str());
-    let header_secret = endpoint.headers.iter().any(|(name, value)| {
-        let lower = name.to_ascii_lowercase();
-        ["authorization", "cookie", "key", "token", "secret"].iter().any(|part| lower.contains(part))
-            && matches_value(value)
-    });
-    if endpoint.api_key.as_ref().is_some_and(matches_value) || header_secret || crate::session::contains_secret(output)
-    {
+fn protect_output(guard: &Guard, output: &mut String) {
+    if guard.contains(output) || crate::session::contains_secret(output) {
         *output = "Tool output withheld locally because it may contain credentials. Do not request the secret.".into();
     }
 }
@@ -237,11 +237,12 @@ fn secret(value: &str) -> Result<HeaderValue> {
 // Unlike the CLI's redirect-following transport, inference must not send API keys,
 // custom authentication headers or prompt bodies to a newly supplied origin.
 #[allow(clippy::disallowed_methods)]
-async fn send(request: &reqwest::RequestBuilder, body: &Value) -> Result<reqwest::Response> {
+async fn send(request: &reqwest::RequestBuilder, body: &Value, guard: &Guard) -> Result<reqwest::Response> {
     let data = serde_json::to_vec(body).map_err(|_| "Could not serialize the prompt.")?;
     if data.len() > MAX_INPUT {
         return Err("Prompt too large. Reduce its size or start a new session.".into());
     }
+    guard.check(body)?;
     request
         .try_clone()
         .ok_or("Invalid provider request.")?

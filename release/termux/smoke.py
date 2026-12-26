@@ -1,4 +1,4 @@
-"""Run a 40-column terminal and a real local HTTP exchange on Android.
+"""Check Android linker startup, a 40-column terminal and a local HTTP exchange.
 
 CI uses --adb <directory of unpacked executables>. Inside Termux itself, run
 python release/termux/smoke.py with agentxcode installed on PATH.
@@ -22,6 +22,8 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+LINKER = "/system/bin/linker64"
 
 
 class Model(BaseHTTPRequestHandler):
@@ -51,7 +53,13 @@ def device(assets, project, port):
         binary = shutil.which("agentxcode")
         if not binary:
             raise RuntimeError("agentxcode must be on PATH")
-        yield lambda args, tty=False: [binary, *args]
+
+        def local_command(args, tty=False, via_linker=False):
+            if via_linker:
+                return [LINKER, os.path.realpath(binary), *args]
+            return [binary, *args]
+
+        yield local_command
         return
 
     remote = adb("shell", "-T", "mktemp -d /data/local/tmp/agentxcode.XXXXXXXX")
@@ -65,11 +73,12 @@ def device(assets, project, port):
         adb("shell", "-T", "cd " + remote + " && chmod 755 agentxcode agentxcode-server")
         adb("reverse", "--no-rebind", address, address)
 
-        def command(args, tty=False):
+        def command(args, tty=False, via_linker=False):
             prefix = f"cd {remote} && export HOME={remote} TMPDIR={remote} TERM=xterm-256color && "
             if tty:
                 prefix += "stty rows 28 cols 40 && "
-            return ["adb", "shell", "-tt" if tty else "-T", prefix + "exec " + shlex.join(["./agentxcode", *args])]
+            launch = [LINKER, remote + "/agentxcode"] if via_linker else ["./agentxcode"]
+            return ["adb", "shell", "-tt" if tty else "-T", prefix + "exec " + shlex.join([*launch, *args])]
 
         try:
             yield command
@@ -143,14 +152,26 @@ def check(assets, project, model):
         env = None  # adb itself uses the host's Android SDK profile.
 
     with device(assets, project, model.server_port) as command:
-        def cli(*args):
-            return subprocess.check_output(command(args), env=env, cwd=project, text=True,
+        def cli(*args, via_linker=False):
+            return subprocess.check_output(command(args, via_linker=via_linker), env=env, cwd=project, text=True,
                                            stdin=subprocess.DEVNULL, timeout=90).strip()
 
         version = cli("--version")
         print(version, flush=True)
         if assets and version != "agentxcode v" + (assets / "opencode.version").read_text().strip():
             raise RuntimeError("Incorrect client version on device")
+        if assets or os.path.isfile(LINKER):
+            # Exercise the Termux launch mode even on emulators that permit
+            # direct execution. Doctor and session listing need the bundled server.
+            if cli("--version", via_linker=True) != version:
+                raise RuntimeError("Incorrect version under Android linker64")
+            report = json.loads(cli("doctor", "--json", via_linker=True))
+            if not any(item["id"] == "api_keys" for item in report["checks"]):
+                raise RuntimeError("Missing credential check under Android linker64")
+            sessions = cli("--standalone", "session", "list", "--format", "json", via_linker=True)
+            if json.loads(sessions) != []:
+                raise RuntimeError("Expected an empty Android test profile")
+            print("Android linker64 launch, doctor and standalone session listing passed", flush=True)
         models = cli("--standalone", "models").splitlines()
         if "loopback/sample" not in models or any(re.match(r"^opencode(-zen|-go)?/", m) for m in models):
             raise RuntimeError(f"Unexpected provider list: {models[:5]}")

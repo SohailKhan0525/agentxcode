@@ -38,6 +38,9 @@ struct Session {
     inbox: Vec<Value>,
     #[serde(default, skip_serializing_if = "changes::History::empty")]
     history: changes::History,
+    // Shared only by the running generation and its queue, never the session file.
+    #[serde(skip)]
+    guard: crate::inference::Guard,
 }
 
 struct Permission {
@@ -204,6 +207,7 @@ impl Session {
         }
         if method == "POST" {
             let item = input::admit(self, body, key == "command")?;
+            self.guard.check(&item)?;
             if !self.messages.iter().chain(&self.inbox).any(|v| v["id"] == item["id"]) {
                 self.enqueue(app, item.clone())?;
             }
@@ -481,7 +485,9 @@ pub async fn route(
                     .default_model()
                     .ok_or("Connect a provider with /connect and choose a model with /models.")?
             }
-            let endpoint = providers.resolve(&s.info["model"])?;
+            let mut endpoint = providers.resolve(&s.info["model"])?;
+            endpoint.guard.check(&input)?;
+            s.guard = endpoint.guard.clone();
             s.commit_revert(app);
             s.enqueue(app, input.clone())?;
             let (queue, mut incoming) = mpsc::channel::<Delivery>(8);
@@ -500,7 +506,7 @@ pub async fn route(
                             _ = task.stop.cancelled() => break,
                             next = Providers::verified(s.dir(), &ctx.paths.data) => next,
                         };
-                        if !next.and_then(|p| p.resolve(&s.info["model"])).is_ok_and(|next| {
+                        let Some(next) = next.and_then(|p| p.resolve(&s.info["model"])).ok().filter(|next| {
                             next.base_url == endpoint.base_url
                                 && next.protocol == endpoint.protocol
                                 && next.model == endpoint.model
@@ -508,9 +514,20 @@ pub async fn route(
                                 && next.headers == endpoint.headers
                                 && next.plan_data == endpoint.plan_data
                                 && next.plan_data.as_deref().and_then(crate::chatgpt::registration) == registration
-                        }) {
+                        }) else {
                             let error = json!({"type":"GenerationError","message":"Connection changed or no longer available. Review queued messages and choose a model with /models."});
                             s.emit(&ctx, "execution.failed", json!({"error":error}));
+                            break;
+                        };
+                        // Other connections and account tokens can rotate between prompts.
+                        s.guard = next.guard.clone();
+                        endpoint = next;
+                        if let Err(message) = s.guard.check(&s.inbox[0]) {
+                            s.emit(
+                                &ctx,
+                                "execution.failed",
+                                json!({"error":{"type":"GenerationError","message":message}}),
+                            );
                             break;
                         }
                     }
@@ -542,6 +559,50 @@ pub async fn route(
 #[cfg(test)]
 mod storage_tests {
     use super::*;
+    #[test]
+    fn active_credentials_guard_queued_work_without_entering_session_storage() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let dir = opencode_util::temp::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join(".git")).unwrap();
+        let config = json!({"enabled_providers":["localdemo"],"providers":{"localdemo":{
+            "settings":{"baseURL":"http://127.0.0.1:4321/v1"},"models":{"sample":{}}
+        }}});
+        fs::write(root.join("agentxcode.json"), config.to_string()).unwrap();
+        let account = json!([{"id":"test","integrationID":"another","label":"test","active":true,
+            "value":{"type":"key","key":"opaque-credential"}}]);
+        write_private(&root.join("native-credentials.json"), &account).unwrap();
+        let plan = root.join("chatgpt");
+        fs::create_dir(&plan).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&plan, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let profile = json!({"revision":"r","ext_agent_host_id":"host","account":{
+            "client_id":"c","subject":"s","session":{"id_token":"opaque-identity",
+            "access_token":"opaque-access","refresh_token":"opaque-refresh",
+            "expires_at":1,"refresh_after":1,"scopes":[]}
+        }});
+        write_private(&plan.join("account.json"), &profile).unwrap();
+        let ep =
+            Providers::load(root, root).unwrap().resolve(&json!({"providerID":"localdemo","id":"sample"})).unwrap();
+        let session = Session {
+            info: json!({"id":"ses_test","location":{"directory":root}}),
+            guard: ep.guard,
+            ..Default::default()
+        };
+        for key in ["opaque-credential", "opaque-identity", "opaque-access", "opaque-refresh"] {
+            let uri = format!("data:text/plain;base64,{}", STANDARD.encode(key));
+            for body in [json!({"text":key}), json!({"files":[{"uri":uri}],"delivery":"queue"})] {
+                let item = input::admit(&session, body, false).unwrap();
+                assert!(!session.guard.check(&item).unwrap_err().contains(key));
+            }
+        }
+        let text = serde_json::to_string(&session).unwrap();
+        assert!(!text.contains("opaque-") && !text.contains("guard"));
+    }
+
     #[test]
     fn metadata_scan_skips_links_and_invalid_files() {
         let dir = opencode_util::temp::tempdir().unwrap();

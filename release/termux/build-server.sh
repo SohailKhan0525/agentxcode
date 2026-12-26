@@ -19,6 +19,7 @@ rustup target add "$target"
 # No OpenTUI archive is required by this binary.
 OPENTUI_LIB_DIR="$PWD/.opentui/unused" bun run cargo build --release --locked --target "$target" -p agentxcode-server --bin agentxcode-server
 exe="target/$target/release/agentxcode-server"
+"$bin/llvm-readelf" -h "$exe" | grep -E 'Type: +DYN'
 "$bin/llvm-readelf" -lW "$exe" | awk '
   /Requesting program interpreter: \/system\/bin\/linker64/ { android = 1 }
   $1 == "LOAD" { loads++; if ($NF != "0x4000" && $NF != "0x10000") bad = 1 }

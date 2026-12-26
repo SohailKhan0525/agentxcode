@@ -132,6 +132,12 @@ fn spawn(dir: &std::path::Path, dims: (u16, u16)) -> io::Result<(AsyncFd<File>, 
     let (master, slave) = descriptor()?;
     resize(master.get_ref(), dims)?;
     let mut command = Command::new(std::env::current_exe()?);
+    #[cfg(target_os = "android")]
+    if opencode_util::bundle::via_linker() {
+        command.arg(
+            opencode_util::bundle::executable().ok_or_else(|| io::Error::other("AgentXCode executable not found"))?,
+        );
+    }
     command.arg("--agentxcode-pty-child").current_dir(dir).env_clear();
     for key in ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "PREFIX", "USER", "LOGNAME"] {
         if let Some(v) = std::env::var_os(key) {

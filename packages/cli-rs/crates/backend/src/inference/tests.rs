@@ -14,6 +14,7 @@ fn endpoint(protocol: &str) -> Endpoint {
         protocol: protocol.into(),
         headers: Default::default(),
         variant: None,
+        guard: Default::default(),
     }
 }
 
@@ -273,10 +274,75 @@ fn suppress_credentials_before_tool_results_reach_transcripts_and_providers() {
         "Bearer abcdefghijk",
     ] {
         let mut output = sensitive.to_owned();
-        protect_output(&ep, &mut output);
+        protect_output(&Guard::for_endpoint(&ep), &mut output);
         assert!(output.contains("withheld") && !output.contains(sensitive));
     }
     let mut ordinary = String::from("12 tests passed");
-    protect_output(&ep, &mut ordinary);
+    protect_output(&Guard::for_endpoint(&ep), &mut ordinary);
     assert_eq!(ordinary, "12 tests passed");
+}
+
+#[tokio::test]
+async fn outbound_validation_blocks_pasted_keys_before_any_connection() {
+    let (listener, mut ep) = loopback("responses").await;
+    ep.guard.add(r#"another-"active\provider"#);
+    let (events, _rx) = mpsc::channel(4);
+    let messages = vec![json!({"role":"user","content":r#"check another-"active\provider please"#})];
+    let err = tokio::time::timeout(Duration::from_secs(3), run(ep, messages, ".".into(), "worker".into(), events))
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(err.contains("Blocked locally") && !err.contains("another-"));
+    assert!(tokio::time::timeout(Duration::from_millis(20), listener.accept()).await.is_err());
+}
+
+#[test]
+fn image_metadata_checked_in_every_protocol_and_during_admission() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let encoded = STANDARD.encode(b"\x89PNG\x00private-example\xff");
+    for protocol in ["chat-completions", "messages", "responses", "generate-content"] {
+        let ep = endpoint(protocol);
+        let guard = Guard::for_endpoint(&ep);
+        let data = format!("data:image/png;base64,{encoded}");
+        let messages = vec![json!({"role":"user","content":[{"type":"image_url","image_url":{"url":data}}]})];
+        let body = wire::start(&ep, messages, &[]).unwrap();
+        let err = guard.check(&body).unwrap_err();
+        assert!(err.contains("Blocked locally") && !err.contains("private-example"));
+        assert!(guard.check(&json!({"files":[{"mime":"image/png","data":encoded}]})).is_err());
+        assert!(guard.check(&wire::start(&ep, history(), &tools::definitions("build")).unwrap()).is_ok());
+    }
+}
+
+#[test]
+fn private_header_values_are_protected_without_blocking_ordinary_code() {
+    let mut ep = endpoint("chat-completions");
+    ep.headers.insert("Authorization".into(), "Bearer private-opaque-token".into());
+    ep.headers.insert("Cookie".into(), "id=private-cookie; gate=another-secret".into());
+    ep.headers.insert("User-Agent".into(), "my-example-app".into());
+    let guard = Guard::for_endpoint(&ep);
+    for sensitive in ["private-opaque-token", "private-cookie", "another-secret"] {
+        assert!(guard.check(&json!({"messages":[{"content":sensitive}]})).is_err());
+        let mut result = format!("found {sensitive}");
+        protect_output(&guard, &mut result);
+        assert!(result.contains("withheld") && !result.contains(sensitive));
+    }
+    assert!(guard.check(&json!({"content":"my-example-app api_key = os.getenv('MY_KEY')"})).is_ok());
+}
+
+#[tokio::test]
+async fn provider_credential_in_tool_input_never_reaches_approval_or_disk() {
+    let root = tempdir().unwrap();
+    let (listener, ep) = loopback("chat-completions").await;
+    let (events, mut rx) = mpsc::channel(4);
+    let server =
+        tokio::spawn(async move { fixture(&listener, "200 OK", &WRITE.replace("updated", "private-example")).await });
+    let err =
+        tokio::time::timeout(Duration::from_secs(3), run(ep, history(), root.path().into(), "build".into(), events))
+            .await
+            .unwrap()
+            .unwrap_err();
+    assert!(err.contains("Blocked locally") && !err.contains("private-example"));
+    assert!(rx.recv().await.is_none());
+    assert!(!root.path().join("new.txt").exists());
+    server.await.unwrap();
 }

@@ -10,8 +10,10 @@ function launch() {
     try {
       accessSync(binary, constants.X_OK)
     } catch {
-      throw new Error("The native installation is incomplete. Run npm rebuild -g @agent-qofeno/agentx-cli --ignore-scripts=false --foreground-scripts or reinstall with lifecycle scripts enabled.")
+      throw new Error("The native installation is incomplete. Run npm rebuild -g @agent-qofeno/agentx-cli --allow-scripts=@agent-qofeno/agentx-cli --ignore-scripts=false --foreground-scripts")
     }
+    // Source checkouts and npm link can retain an old native directory.
+    if (process.platform === "android") require("./install.js").checkAndroid(binary)
   }
   const args = process.argv.slice(2)
   if (process.platform !== "win32" && typeof process.execve === "function") {

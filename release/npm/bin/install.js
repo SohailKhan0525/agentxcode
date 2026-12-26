@@ -1,5 +1,5 @@
 const { createHash } = require("node:crypto")
-const { createReadStream, createWriteStream } = require("node:fs")
+const { closeSync, createReadStream, createWriteStream, fstatSync, openSync, readSync } = require("node:fs")
 const { chmod, lstat, mkdir, mkdtemp, readdir, readlink, rename, rm, symlink, writeFile } = require("node:fs/promises")
 const https = require("node:https")
 const { basename, dirname, join } = require("node:path")
@@ -46,6 +46,65 @@ function limit(max, hash) {
   }
 }
 
+// Inspect only the ELF headers used by our NDK builds. Never run a downloaded
+// program to test compatibility, even if the archive matches the release pin.
+function checkAndroid(path) {
+  const reject = (reason) => {
+    throw new Error(
+      "Incompatible Android " + process.arch + " " + basename(path) + " (" + reason + "). " +
+      "Check AGENTXCODE_ASSET_DIR for stale assets or reinstall with " +
+      "npm install -g --allow-scripts=@agent-qofeno/agentx-cli @agent-qofeno/agentx-cli@latest",
+    )
+  }
+  const fd = openSync(path, "r")
+  try {
+    const file = fstatSync(fd)
+    const header = Buffer.alloc(Math.min(file.size, 64 * 1024))
+    let read = 0
+    while (read < header.length) {
+      const bytes = readSync(fd, header, read, header.length - read)
+      if (!bytes) reject("truncated ELF header")
+      read += bytes
+    }
+    if (header.length < 64 || !header.subarray(0, 7).equals(Buffer.from([0x7f, 69, 76, 70, 2, 1, 1]))) {
+      reject("expected a little-endian ELF64 executable")
+    }
+    const type = header.readUInt16LE(16)
+    if (type !== 3) reject("unexpected e_type: " + type + ", expected Android PIE")
+    const machine = { arm64: 183, x64: 62 }[process.arch]
+    if (header.readUInt16LE(18) !== machine) reject("wrong CPU architecture")
+
+    const table = Number(header.readBigUInt64LE(32))
+    const count = header.readUInt16LE(56)
+    if (table < 64 || header.readUInt16LE(54) !== 56 || table + count * 56 > header.length) {
+      reject("invalid ELF program headers")
+    }
+    const loader = Buffer.from("/system/bin/linker64\0")
+    let interpreter = false
+    let executable = false
+    for (let i = 0; i < count; i++) {
+      const pos = table + i * 56
+      const kind = header.readUInt32LE(pos)
+      const offset = Number(header.readBigUInt64LE(pos + 8))
+      const size = Number(header.readBigUInt64LE(pos + 32))
+      if (kind === 1) { // PT_LOAD
+        if (offset + size > file.size) reject("truncated ELF segment")
+        if (size && (header.readUInt32LE(pos + 4) & 1)) executable = true
+      }
+      if (kind === 3) { // PT_INTERP
+        if (interpreter || size !== loader.length || !header.subarray(offset, offset + size).equals(loader)) {
+          reject("expected Android loader /system/bin/linker64")
+        }
+        interpreter = true
+      }
+    }
+    if (!interpreter) reject("missing Android loader")
+    if (!executable) reject("missing executable ELF segment")
+  } finally {
+    closeSync(fd)
+  }
+}
+
 async function install() {
   const files = assets()
   if (process.platform === "linux" && !process.report.getReport().header.glibcVersionRuntime) {
@@ -75,6 +134,7 @@ async function install() {
         limit(1024 * 1024 * 1024),
         createWriteStream(destination, { flags: "wx", mode: 0o600 }),
       )
+      if (android) checkAndroid(destination)
       await chmod(destination, android ? 0o700 : 0o755)
       await rm(archive)
     }
@@ -122,8 +182,12 @@ async function install() {
   }
 }
 
-install().catch((error) => {
-  console.error("AgentXCode installation failed. " + error.message)
-  if (["EPERM", "EBUSY"].includes(error.code)) console.error("Stop the running AgentXCode service and retry.")
-  process.exitCode = 1
-})
+if (require.main === module) {
+  install().catch((error) => {
+    console.error("AgentXCode installation failed. " + error.message)
+    if (["EPERM", "EBUSY"].includes(error.code)) console.error("Stop the running AgentXCode service and retry.")
+    process.exitCode = 1
+  })
+}
+
+module.exports = { checkAndroid }

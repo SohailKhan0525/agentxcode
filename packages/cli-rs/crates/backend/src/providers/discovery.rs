@@ -515,6 +515,7 @@ mod tests {
             headers: Default::default(),
             plan_data: None,
             variant: None,
+            guard: Default::default(),
         };
         let client = crate::client().unwrap();
         let ids = Probe::new(&target).unwrap().list(&client, target.clone()).await.unwrap();

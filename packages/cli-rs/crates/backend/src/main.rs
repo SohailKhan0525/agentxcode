@@ -1,4 +1,5 @@
 mod chatgpt;
+mod doctor;
 mod inference;
 mod jobs;
 mod mcp;
@@ -42,6 +43,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(unix)]
     if std::env::args_os().nth(1).is_some_and(|a| a == "--agentxcode-pty-child") {
         return Err(terminal::run_child().into());
+    }
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == "doctor") {
+        doctor::run();
+        return Ok(());
     }
     run_service()
 }
