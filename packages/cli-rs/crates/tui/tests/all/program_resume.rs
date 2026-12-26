@@ -18,7 +18,7 @@ use crate::support::{self, Fake, WAIT};
 #[test]
 fn a_lost_report_is_made_again_and_only_the_users_quit_clears_it() {
     let encode = |text: &str| base64::engine::general_purpose::STANDARD.encode(text);
-    let argv = ["opencode-native", "--session", "ses_a"].map(encode).join(",");
+    let argv = ["agentxcode", "--session", "ses_a"].map(encode).join(",");
     let report = format!("argv={argv}:cwd={}", encode("/start"));
     for (lost, quit) in [(false, false), (false, true), (true, false), (true, true)] {
         let app = TestApp::new(80, 24);

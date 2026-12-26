@@ -40,7 +40,7 @@ impl TsCommand {
                 let config = if windows { "--config=NUL" } else { "--config=/dev/null" };
                 return Self {
                     program: "bun".into(),
-                    args: vec!["--no-install".into(), "--no-env-file".into(), config.into(), program],
+                    args: vec!["--no-install".into(), "--no-env-file".into(), config.into(), "--smol".into(), program],
                 };
             }
             return Self::new(program);
@@ -174,8 +174,9 @@ mod tests {
         assert_eq!(server.program, "bun");
         assert_eq!(server.args[1], "--no-env-file");
         assert_eq!(server.args[2], if cfg!(windows) { "--config=NUL" } else { "--config=/dev/null" });
-        assert_eq!(server.args[3], script.as_os_str());
-        assert_eq!(server.service()[5..], ["serve", "--service"]);
+        assert_eq!(server.args[3], "--smol");
+        assert_eq!(server.args[4], script.as_os_str());
+        assert_eq!(server.service()[6..], ["serve", "--service"]);
     }
 
     #[test]

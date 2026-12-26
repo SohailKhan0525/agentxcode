@@ -7,6 +7,10 @@ export function selfCommand() {
   if (runtime !== "bun" && runtime !== "node" && runtime !== "nodejs") return [process.execPath]
   if (!entrypoint) throw new Error("Failed to resolve CLI entrypoint")
   if (runtime === "node" || runtime === "nodejs") return [process.execPath, ...nodeFlags(), entrypoint]
+  if (path.basename(entrypoint) === "agentxcode-server.ts") {
+    const config = process.platform === "win32" ? "--config=NUL" : "--config=/dev/null"
+    return [process.execPath, "--smol", "--no-install", "--no-env-file", config, entrypoint]
+  }
   return [process.execPath, entrypoint]
 }
 

@@ -367,7 +367,7 @@ describe("image and decision generation", () => {
       settings: { baseURL: "https://media.test/v1" },
     }),
     Info.make({
-      ...Info.default(Provider.ID.make("media-gateway"), ID.make("jeff-asr")),
+      ...Info.default(Provider.ID.make("media-gateway"), ID.make("whisper-1")),
       type: "transcription",
       package: "@opencode/ai/protocols/openai-transcription",
       settings: { baseURL: "https://media.test/v1" },
@@ -471,7 +471,7 @@ describe("image and decision generation", () => {
         // Answers with times even unasked, as some providers do.
         if (
           request.url === "https://media.test/v1/audio/transcriptions" &&
-          form?.get("model") === "jeff-asr"
+          form?.get("model") === "whisper-1"
         )
           return HttpClientResponse.fromWeb(
             request,
@@ -928,17 +928,17 @@ describe("image and decision generation", () => {
       requests.length = 0
       const generate = yield* Generate.Service
       const audio = { data: Buffer.from(WAV).toString("base64"), mime: "audio/wav" }
-      const plain = yield* generate.transcription({ model: ref("media-gateway", "jeff-asr"), audio })
-      const words = yield* generate.transcription({ model: ref("media-gateway", "jeff-asr"), audio, timestamps: "word" })
+      const plain = yield* generate.transcription({ model: ref("media-gateway", "whisper-1"), audio })
+      const words = yield* generate.transcription({ model: ref("media-gateway", "whisper-1"), audio, timestamps: "word" })
       const segments = yield* generate.transcription({
-        model: ref("media-gateway", "jeff-asr"),
+        model: ref("media-gateway", "whisper-1"),
         audio,
         timestamps: "segment",
       })
       expect(requests.map((request) => request.body)).toMatchObject([
-        { model: "jeff-asr" },
-        { model: "jeff-asr", response_format: "verbose_json", "timestamp_granularities[]": "word" },
-        { model: "jeff-asr", response_format: "verbose_json", "timestamp_granularities[]": "segment" },
+        { model: "whisper-1" },
+        { model: "whisper-1", response_format: "verbose_json", "timestamp_granularities[]": "word" },
+        { model: "whisper-1", response_format: "verbose_json", "timestamp_granularities[]": "segment" },
       ])
       expect(requests[0].body).not.toHaveProperty("response_format")
       // The provider sent times anyway; a plain request still answers with text only.

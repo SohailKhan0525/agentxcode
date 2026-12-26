@@ -1487,6 +1487,7 @@ describe("ModelsDev Service", () => {
       yield* kv.set(metaKey, { updatedAt: Date.now(), digest, version: "unknown", etag: "old" })
       const state = yield* Ref.make<MockState>({ ...initialState, etag: "new" })
       const layer = AppNodeBuilder.build(LayerNode.group([ModelsDev.node, Bus.node]), [
+        ModelsDev.node.replace(ModelsDev.configured({ fetch: true })),
         KV.node.replace(Layer.succeed(KV.Service, kv)),
         LayerNodePlatform.httpClient.replace(Layer.succeed(HttpClient.HttpClient, makeMockClient(state))),
       ])

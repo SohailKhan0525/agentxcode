@@ -46,6 +46,13 @@ jobs:
           grep -i agentxcode "$RUNNER_TEMP/help"
           if target/debug/agentxcode run -m opencode-go/test hello > "$RUNNER_TEMP/result" 2>&1; then exit 1; fi
           grep 'hosted model route' "$RUNNER_TEMP/result"
+      - name: Save the Linux client for interactive testing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: agentxcode-dev-linux
+          path: packages/cli-rs/target/debug/agentxcode
+          retention-days: 1
+          if-no-files-found: error
       - name: Install the local service from the frozen lockfile
         working-directory: .
         if: success() || failure()
@@ -58,7 +65,9 @@ jobs:
           mkdir -p "$HOME"
           binary="$PWD/target/debug/agentxcode"
           cd "$HOME"
-          bun --no-install --no-env-file --config=/dev/null "$AGENTXCODE_SERVER_BIN" --version
+          echo 'preload=["./untrusted.ts"]' > bunfig.toml
+          echo 'throw new Error("loaded project preload")' > untrusted.ts
+          bun --smol --no-install --no-env-file --config=/dev/null "$AGENTXCODE_SERVER_BIN" --version | grep agentxcode
           export OPENAI_API_KEY="offline-catalog-test"
           timeout 90 "$binary" --standalone models > models.txt
           if grep -E '^opencode(-go|-zen)?/' models.txt; then exit 1; fi
@@ -68,6 +77,8 @@ jobs:
         if: success() || failure()
         run: |
           unset AGENTXCODE_SERVER_BIN OPENCODE_CHANNEL
+          # Bound individual test executables, so a stuck simulated terminal does not hide the remaining results.
+          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="timeout -k 10 180"
           bun run cargo test --locked --no-fail-fast -p opencode-cli -p opencode-local -p opencode-service -p opencode-tui -p opencode-mini -p opencode-tui-ui
 
   providers:
@@ -84,7 +95,7 @@ jobs:
         run: bun install --frozen-lockfile --ignore-scripts --filter @opencode/core --filter @opencode/ai --filter @opencode/tui
       - name: Check hosted model exclusion
         working-directory: packages/core
-        run: bun test --timeout 30000 test/model-source.test.ts test/models.test.ts test/usage-limits.test.ts
+        run: bun test --smol --timeout 30000 test/model-source.test.ts test/models.test.ts test/usage-limits.test.ts test/generate.test.ts
       - name: Exercise the provider SDK
         if: success() || failure()
         working-directory: packages/ai
