@@ -52,6 +52,14 @@ pub fn run(context: &Context, cli: &Cli) -> error::Result<()> {
         Command::Auth(args) => auth::run(context, args),
         Command::Mcp(args) => mcp::run(context, args),
         Command::Plugin(args) => plugin::run(context, args),
+        Command::Doctor { json } => {
+            let command = opencode_service::ts_command::TsCommand::from_env();
+            let mut args = vec![std::ffi::OsString::from("doctor")];
+            if *json {
+                args.push("--json".into());
+            }
+            Err(opencode_service::delegate::exec(&command, args).into())
+        }
         Command::Models => models::run(context),
         Command::Stats(args) => stats::run(context, args),
         Command::Mini(args) => mini::run(context, args),

@@ -416,6 +416,9 @@ pub static ROOT: Spec = Spec::new("opencode", "OpenCode command line interface")
                     "Plugin directory to write opencode-plugin.d.ts and psychoscript.d.ts into; omit to print to stdout",
                 ))]),
         ]),
+        Spec::new("doctor", "Check local security settings and storage permissions")
+            .own()
+            .params(&[Param::Flag(boolean("json", "Print results as JSON"))]),
         Spec::new("models", "List all available models").globals(SERVER_FLAGS),
         Spec::new("stats", "Show shareable usage statistics").globals(SERVER_FLAGS).params(&[
             Param::Flag(int("days", "Show the last N days; 0 means today").check(Check::AtLeast(0))),
@@ -668,6 +671,7 @@ pub enum Command {
     Auth(AuthArgs),
     Mcp(McpArgs),
     Plugin(PluginArgs),
+    Doctor { json: bool },
     Models,
     Stats(StatsArgs),
     Mini(MiniArgs),
@@ -1104,6 +1108,7 @@ fn command(path: &[&str], v: &mut Values) -> Option<Command> {
                 _ => Some(PluginCommand::Remove),
             },
         }),
+        ["doctor"] => Command::Doctor { json: v.flag("json") },
         ["models"] => Command::Models,
         ["stats"] => Command::Stats(StatsArgs {
             days: v.int("days").map(saturate),

@@ -74,7 +74,11 @@ try {
       models: { sample: {} },
     } },
   }))
-  assert.equal(await run("--version"), "agentxcode v5.2.0")
+  assert.equal(await run("--version"), "agentxcode v5.3.0")
+  const report = JSON.parse(await run("doctor", "--json"))
+  assert.ok(["ok", "warning"].includes(report.status))
+  assert.ok(report.checks.length > 0)
+  assert.equal(report.warnings, report.checks.filter(check => check.status === "warning").length)
   assert.match(await run("upgrade", "--check"), /npm install -g @agent-qofeno\/agentx-cli@latest/)
   const listing = await run("--standalone", "models")
   assert.match(listing, /^loopback\/sample\r?$/m)

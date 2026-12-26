@@ -3,22 +3,17 @@ mod parse;
 mod tree;
 
 #[test]
-fn service_set_keeps_the_value_out_of_the_logged_arguments() {
-    let cases: [(&[&str], &[&str]); 4] = [
-        (&["service", "set", "password", "not-in-log"], &["service", "set", "password", "<redacted>"]),
-        (
-            &["service", "set", "env", "PROVIDER_KEY", "not-in-log"],
-            &["service", "set", "env", "PROVIDER_KEY", "<redacted>"],
-        ),
-        (
-            &["--server", "http://127.0.0.1:9", "service", "set", "password", "not-in-log"],
-            &["--server", "http://127.0.0.1:9", "service", "set", "password", "<redacted>"],
-        ),
-        (&["service", "get", "password"], &["service", "get", "password"]),
-    ];
-    for (args, logged) in cases {
-        let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-        assert_eq!(crate::logged_args(&args), logged);
+fn logs_only_include_known_command_names() {
+    for (args, logged) in [
+        (vec!["service", "set", "password", "not-in-log"], "service"),
+        (vec!["service", "set", "env", "PROVIDER_KEY", "not-in-log"], "service"),
+        (vec!["--server", "http://private:token@127.0.0.1", "service", "get", "password"], "agentxcode"),
+        (vec!["run", "private prompt"], "run"),
+        (vec!["mcp", "add", "fs", "--env", "API_KEY=not-in-log"], "mcp"),
+        (vec!["private-project"], "agentxcode"),
+    ] {
+        let args: Vec<String> = args.into_iter().map(String::from).collect();
+        assert_eq!(crate::logged_command(&args), logged);
     }
 }
 

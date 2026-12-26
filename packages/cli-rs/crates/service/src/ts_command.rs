@@ -46,6 +46,10 @@ impl TsCommand {
             return Self::new(program);
         }
         if let Some(bundled) = bundled {
+            #[cfg(target_os = "android")]
+            if opencode_util::bundle::via_linker() {
+                return Self { program: "/system/bin/linker64".into(), args: vec![bundled.into_os_string()] };
+            }
             return Self::new(bundled);
         }
         let found = if windows {

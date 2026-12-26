@@ -54,6 +54,11 @@ fn main() -> ExitCode {
         Outcome::Run(invocation) => invocation,
     };
     let cli = &invocation.cli;
+    let context = commands::Context { server: invocation.server.clone(), args, resume_token };
+    // The security report must work without creating log files in the profile it checks.
+    if matches!(cli.command, Some(args::Command::Doctor { .. })) {
+        return exit(commands::run(&context, cli));
+    }
     if cli.global.print_logs {
         set_print_logs();
     }
@@ -63,34 +68,31 @@ fn main() -> ExitCode {
     telemetry::install(options);
     signals::install();
     let _terminal = signals::on_shutdown("restore the terminal", prompt::restore_terminal);
-    let logged = serde_json::to_string(&logged_args(&args)).unwrap_or_default();
+    let logged = logged_command(&context.args);
     log::info!(
         version = help::VERSION,
         commit = help::COMMIT,
         channel = channel.as_str(),
         local = channel == "local",
         client = env::client().as_str(),
-        args = logged.as_str();
+        command = logged;
         "cli starting"
     );
     if let Some(server) = opencode_util::bundle::server() {
         log::info!(path = server.display().to_string().as_str(); "bundled server");
     }
-    let context = commands::Context { server: invocation.server.clone(), args, resume_token };
     let result = commands::run(&context, cli);
     if let Some(error) = result.as_ref().err().filter(|error| error.downcast_ref::<output::Exit>().is_none()) {
-        log::error!(cause = format!("{error:#}").as_str(), args = logged.as_str(); "cli process failed");
+        log::error!(cause = format!("{error:#}").as_str(), command = logged; "cli process failed");
     }
     exit(result)
 }
 
-/// `service set <key> <value>` and `service set env <name> <value>` carry secrets such as the password or a provider
-/// key; the logged arguments keep the values out. Flags and their values may come first, so the pair is found anywhere.
-fn logged_args(args: &[String]) -> Vec<&str> {
-    let set = args.windows(2).position(|pair| pair[0] == "service" && pair[1] == "set");
-    let kept =
-        set.map_or(args.len(), |set| set + if args.get(set + 2).is_some_and(|arg| arg == "env") { 4 } else { 3 });
-    args.iter().enumerate().map(|(index, arg)| if index < kept { arg.as_str() } else { "<redacted>" }).collect()
+/// Never put free-form arguments, URLs, prompt contents or credential values in startup or failure logs.
+fn logged_command(args: &[String]) -> &'static str {
+    args.first()
+        .and_then(|first| args::ROOT.commands.iter().find(|spec| spec.name == first.as_str()))
+        .map_or("agentxcode", |spec| spec.name)
 }
 
 fn exit(result: error::Result<()>) -> ExitCode {

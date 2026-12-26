@@ -19,6 +19,13 @@ pub fn run(path: &[&'static Spec], argv: &[OsString]) -> error::Result<()> {
     // Effect CLI runs the command line as if it had been typed. Running this binary again with it lets
     // everything that reads the process arguments (delegation to TypeScript, `run`'s words after `--`) see it.
     let mut process = std::process::Command::new(std::env::current_exe()?);
+    #[cfg(target_os = "android")]
+    if opencode_util::bundle::via_linker() {
+        process.arg(
+            opencode_util::bundle::executable()
+                .ok_or_else(|| std::io::Error::other("AgentXCode executable not found"))?,
+        );
+    }
     process.args(line);
     #[cfg(unix)]
     {
