@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a reproducible AGENTX defect
+about: Report a reproducible agentxcode defect
 title: "bug: "
 labels: bug
 ---

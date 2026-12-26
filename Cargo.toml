@@ -1,0 +1,33 @@
+[package]
+name = "agentxcode"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Local terminal coding assistant with reviewable changes"
+
+[dependencies]
+anyhow = "1"
+crossterm = "0.28"
+ratatui = "0.29"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+similar = "2"
+tempfile = "3"
+tokio = { version = "1", features = ["rt", "time", "net", "macros"] }
+unicode-width = "0.2"
+unicode-segmentation = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1

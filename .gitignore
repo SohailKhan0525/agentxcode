@@ -1,11 +1,12 @@
 node_modules/
 .npm/
 coverage/
-.agentx-code/
+.agentxcode/
 .env
 .env.*
 !.env.example
 .DS_Store
 *.log
-.agentx-builds/
 *.tgz
+/target/
+/native/

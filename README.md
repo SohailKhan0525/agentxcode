@@ -1,54 +1,76 @@
-# AgentX Code
+# agentxcode
 
-One terminal workspace for planning, asking questions and reviewing changes. AgentX runs in a single Node.js process with no external CLI installs, no engine selection and no npm runtime dependencies.
+A Rust coding assistant for your terminal. Explore a project, ask a local model for a plan, and inspect a unified diff before saving any change. Your files, notes and sessions stay on your machine when you use a fully local model server.
 
 ## Start
 
-Use Node 22 or newer in an interactive terminal.
+Install with Node.js 22 or newer. The npm release bundles native executables for **Linux, macOS and Windows** on **x64 and ARM64**. The launcher uses the binary in the package. There is no install script or runtime binary download.
 
 ```sh
-npm install -g @agent-qofeno/agentx-cli@beta
-agentx
+npm install -g agentxcode
+cd your-project
+agentxcode
 ```
 
-Try **Ctrl+P**, type `fi`, then press Tab and Enter to list project files. Type a slash prefix to filter commands. Esc clears the draft. Use PgUp/PgDn for scrollback, Ctrl+C to stop a request and Ctrl+Q to exit. Both `agentx open` and `agentx tui` open this same screen. The former backend commands and flags have been removed.
+**Try it offline.** Press Ctrl+P, type `fi`, then Tab and Enter to list project files. Try `/grep TODO`, `/outline src/main.rs` or `/todo check the tests`. Browsing, search, notes and checkpoints work without a model.
 
-### Connect a model
-
-Set OPENAI_API_KEY in your environment for the default OpenAI endpoint. AGENTX_MODEL defaults to gpt-4.1-mini. For another streaming Chat Completions provider set AGENTX_BASE_URL (include the API version path), AGENTX_MODEL and AGENTX_API_KEY. Loopback HTTP can run without a key. Example for an already running local server in a POSIX shell:
+**For chat and editing**, run a trusted local server with a downloaded chat model and a Chat Completions API. For example, if you already use Ollama locally, start it and load a local coding model. With a model already installed you can run `ollama run qwen2.5-coder:7b` in another terminal. Models are separate downloads and need enough memory for the chosen context.
 
 ```sh
-AGENTX_BASE_URL=http://127.0.0.1:1234/v1 AGENTX_MODEL=local-model agentx
+agentxcode doctor --json
+agentxcode models
+agentxcode run "Explain how to write a regression test"
 ```
 
-Replace local-model with the server's model ID. Run `agentx doctor --json` to check configuration offline or `agentx run "Explain atomic writes"` to stream a single answer. Local commands work without a provider.
+The default base is `http://127.0.0.1:11434/v1`. Automatic selection picks the first sorted model ID without `embed` in its name. Set `AGENTXCODE_MODEL` or use `/model ID` for a specific model, including servers without `/models`. For a different local port, set `AGENTXCODE_BASE_URL` to a loopback HTTP base including its API prefix. For example, in a POSIX shell.
+
+```sh
+AGENTXCODE_BASE_URL=http://127.0.0.1:1234/v1 AGENTXCODE_MODEL=local-model agentxcode
+```
+
+In PowerShell, use `$env:AGENTXCODE_BASE_URL = 'http://127.0.0.1:1234/v1'` and `$env:AGENTXCODE_MODEL = 'local-model'` before launching. Replace `local-model` with your server's actual ID. Only `AGENTXCODE_API_KEY` supplies an optional bearer token. `doctor` checks settings offline. `models` contacts the local server.
 
 ## Review a change
 
-1. Inspect a file with `/read src/main.mjs`.
-2. Use `/plan` and `/ask src/main.mjs | How can we simplify the CLI?`.
-3. Switch to `/code` and enter `/edit src/main.mjs | Improve the help text`.
-4. Inspect `/diff`. Save with `/apply` or discard with `/drop`. Use `/revert` to reverse the last save in this session if the file still matches.
+1. Start `agentxcode` in a project. Use `/plan` and `/ask src/main.rs | How could the help text be clearer?`
+2. Switch to `/code` and try `/edit src/main.rs, README.md | Keep the help and usage examples in sync`. For a new file try `/create NOTES.md | Write a short testing checklist`.
+3. Read `/diff`. Use `/apply` to save or `/drop` to discard the preview. `/revert` reverses the last save in this session if the files still match. Run your own tests after review.
 
-Edits replace a single existing UTF-8 file up to 16 KiB. The comparison shows the changed span between common leading and trailing lines. Starting another model request discards the preview. Run project tests yourself after edits.
+Each proposal accepts one to six comma-separated paths, up to 64 KiB combined in each direction. Use existing parent directories and UTF-8 text. The model must return the requested complete file or JSON pairs. Incomplete or malformed replies fail without saving. One-shot `run` previews disappear on exit.
 
-## Command guide
+## Work in the terminal
 
-| Workflow | Commands |
+| Goal | Commands |
 | --- | --- |
-| Local navigation | /files [filter], /grep text, /outline path, /lines 3-12 path, /stats path, /hash path |
-| Conversation | /timeline, /find text, /last, /context, /undo, /redo, /trim N (keep last N turns) |
-| Explore an alternative | /fork N (keep first N turns), /back (restore one original branch) |
-| Local checkpoints | /save name, /sessions, /resume name, /delete name |
-| Tasks | /todo text, /tasks, /done N |
-| Local notes | /memory set key value, /memory list, /memory search term, /memory get key, /memory forget key, /memory stats |
-| Display | /theme reef, /theme iris, /theme ember, /motion off, /motion on, /clear, /status, /help |
-| Reset | /new clears active context, tasks and undo state. /model ID resets context and switches model. |
+| Choose how to work | `/plan`, `/code`, `/debug`, `/review` |
+| Investigate | `/agent TASK` lets the local model make up to six project lookups. `/review PATH[, PATH]` inspects selected code. |
+| Navigate offline | `/files [filter]`, `/read PATH`, `/grep TEXT`, `/lines 3-12 PATH`, `/outline PATH`, `/stats PATH`, `/hash PATH` |
+| Manage context | `/timeline`, `/context`, `/find TEXT`, `/last`, `/undo`, `/redo`, `/trim N`, `/compact` |
+| Explore an alternative | `/fork [N]` branches the conversation and tasks in memory. `/back` restores the original. File changes are independent. |
+| Keep local checkpoints | `/save NAME`, `/sessions`, `/resume NAME`, `/delete NAME` |
+| Track work | `/todo TEXT`, `/tasks`, `/done N` |
+| Keep notes | `/memory set KEY VALUE`, `get KEY`, `list`, `search TEXT`, `forget KEY`, `stats`, `prune DAYS`, `clear --yes` after `/memory` |
+| Customize | `/theme reef`, `/theme iris`, `/theme ember`, `/motion off` or `/motion on` |
+| Inspect or reset | `/models`, `/model ID`, `/status`, `/help`, `/new`, `/clear`, `/exit` |
 
-The transcript holds 48,000 characters. Model context retains up to eight complete exchanges and 32,000 characters. /clear only clears the screen. Local search scans up to 500 entries and displays up to 80 matches, skipping hidden and common build folders. /outline uses simple declaration patterns. Commands run on demand. Only changed terminal rows redraw and the activity indicator sleeps when idle. Set NO_COLOR or AGENTX_REDUCED_MOTION=1 to customize rendering.
+Tab changes modes or completes a slash command. Ctrl+J inserts a newline. Up and Down recall prompts or select commands. PgUp and PgDn scroll. Esc dismisses the menu, clears a draft or interrupts a request. Ctrl+Q exits. Set `NO_COLOR` for a monochrome display or `AGENTXCODE_REDUCED_MOTION=1` to disable the animated busy indicator. Rendering blocks when idle and updates changed terminal cells while streaming.
 
-## Privacy and development
+Use `agentxcode run -` for a single prompt or slash command from trusted stdin. `agentxcode files`, `agentxcode grep TODO` and `agentxcode memory list` also work directly in a shell.
 
-Ordinary prompts and retained context go to the selected model. Only /ask and /edit attach a file. /ask content can persist in subsequent turns and saved checkpoints. Save only trusted data. Checkpoints are plaintext, scoped by working directory, and overwrite the same name. Local notes are shared across projects. See [security](SECURITY.md).
+## Data and limits
 
-Run `npm run check` and `npm pack --dry-run`. CI tests Node 22 and 24 on Ubuntu, Windows and macOS. This standalone beta implements selected workflows from the three projects. See [roadmap](ROADMAP.md) for gaps.
+Normal prompts include retained conversation context. `/agent` explicitly allows project search and file reads for that request. `/ask` and `/review PATH` include selected files in conversation context. File previews and notes are local tools. No command executes a model-generated shell command.
+
+Context holds up to 16 complete turns and 128 KiB. `/compact` replaces it with a model summary. `/clear` clears the display. `/new` and `/model ID` reset the conversation, tasks and edit history. Project checkpoints store conversation and tasks, overwrite the same name and omit pending edits. Notes are shared across projects. Both use plaintext files in `AGENTXCODE_HOME` or `~/.agentxcode`. Earlier installations' settings and saved data are left untouched. See [SECURITY.md](SECURITY.md).
+
+## Build from source
+
+Install current stable Rust. Node is only needed for the npm launcher and packaging tests.
+
+```sh
+cargo run --locked --release
+cargo test --locked
+npm run check
+```
+
+`npm run build` stages the native executable for this machine. `npm pack` then makes a single-platform development package. Release checks assemble all six native builds and verify the tarball before publishing. See [THIRD_PARTY.md](THIRD_PARTY.md) for credits.

@@ -1,96 +1,144 @@
-name: AgentX checks
+name: agentxcode
 on:
   push:
-    branches: [main, "rebuild/**"]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        default: false
+        description: Publish the tested package to npm
+
 permissions:
   contents: read
+
 jobs:
-  unit:
-    name: Node ${{ matrix.node }} on ${{ matrix.os }}
+  native:
+    name: Test ${{ matrix.platform }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        node: [22, 24]
+        include:
+          - { os: ubuntu-24.04, platform: linux-x64, target: x86_64-unknown-linux-musl }
+          - { os: ubuntu-24.04-arm, platform: linux-arm64, target: aarch64-unknown-linux-musl }
+          - { os: macos-15-intel, platform: darwin-x64 }
+          - { os: macos-latest, platform: darwin-arm64 }
+          - { os: windows-latest, platform: win32-x64 }
+          - { os: windows-11-arm, platform: win32-arm64 }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
-          node-version: ${{ matrix.node }}
-      - run: npm run check
+          node-version: 24
+          package-manager-cache: false
+      - name: Set up native Rust
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+      - name: Lint
+        if: matrix.platform == 'linux-x64'
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - name: Build static Linux executable
+        if: runner.os == 'Linux'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup target add "$TARGET"
+          cargo build --locked --release --target "$TARGET"
+          mkdir -p target/release
+          cp "target/$TARGET/release/agentxcode" target/release/agentxcode
+          node scripts/stage.mjs
+      - name: Build native executable
+        if: runner.os != 'Linux'
+        run: npm run build
+      - run: npm run test:cli
       - run: npm pack --dry-run
-  publish-beta:
-    name: Publish or verify npm beta
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: unit
-    runs-on: ubuntu-latest
-    concurrency:
-      group: agentx-npm-beta
-      cancel-in-progress: false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: native-${{ matrix.platform }}
+          path: native/agentxcode-${{ matrix.platform }}*
+          if-no-files-found: error
+          retention-days: 7
+
+  package:
+    needs: native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
       id-token: write
+    concurrency:
+      group: agentxcode-npm
+      cancel-in-progress: false
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - name: Prepare and smoke-test npm tarball
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: native-*
+          path: native
+          merge-multiple: true
+      - name: Check the complete npm package
         run: |
           set -euo pipefail
-          npm pack --pack-destination "$RUNNER_TEMP"
-          tarball="$(find "$RUNNER_TEMP" -maxdepth 1 -name 'agent-qofeno-agentx-cli-*.tgz' -type f)"
-          test -f "$tarball"
-          npm install --prefix "$RUNNER_TEMP/agentx-smoke" --ignore-scripts --no-fund --no-audit "$tarball"
-          test "$("$RUNNER_TEMP/agentx-smoke/node_modules/.bin/agentx" --version)" = "$(node -p 'require("./package.json").version')"
-          printf 'AGENTX_TARBALL=%s\n' "$tarball" >> "$GITHUB_ENV"
-      - name: Publish immutable beta version
+          chmod 755 native/agentxcode-*
+          node scripts/verify.mjs --all
+          npm pack
+          version=$(node -p 'require("./package.json").version')
+          ball="agentxcode-$version.tgz"
+          npm install --offline --prefix "$RUNNER_TEMP/smoke" --ignore-scripts --no-fund --no-audit "./$ball"
+          test "$("$RUNNER_TEMP/smoke/node_modules/.bin/agentxcode" --version)" = "$version"
+          "$RUNNER_TEMP/smoke/node_modules/.bin/agentxcode" doctor --json
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "TARBALL=$ball" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: agentxcode-npm
+          path: agentxcode-*.tgz
+          if-no-files-found: error
+          retention-days: 14
+      - name: Publish the tested package
+        if: >-
+          github.repository == 'SohailKhan0525/agentxcode' && github.ref == 'refs/heads/main' &&
+          ((github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: agentxcode ')) ||
+          (github.event_name == 'workflow_dispatch' && inputs.publish))
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || secrets.NODE_AUTH_TOKEN || secrets.NPM_AUTH_TOKEN || secrets.NPM_PUBLISH_TOKEN }}
         run: |
           set -euo pipefail
-          version="$(node -p 'require("./package.json").version')"
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
-            echo 'Not a beta version; skipping.'
-            exit 0
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          expected="sha512-$(openssl dgst -sha512 -binary "$TARBALL" | openssl base64 -A)"
+          if existing=$(npm view "agentxcode@$VERSION" dist.integrity 2>/dev/null); then
+            test "$existing" = "$expected"
+          else
+            npm publish "./$TARBALL" --access public --tag latest --provenance --ignore-scripts
           fi
-          if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then
-            echo 'main moved; skipping this superseded workflow.'
-            exit 0
-          fi
-          metadata="$(mktemp)"
-          if npm view "@agent-qofeno/agentx-cli@$version" version --json > "$metadata" 2>/dev/null; then
-            echo "Version $version already published."
-            exit 0
-          fi
-          if ! grep -q '"code": "E404"' "$metadata"; then
-            cat "$metadata"
-            exit 1
-          fi
-          npm publish "$AGENTX_TARBALL" --tag beta --access public --provenance --ignore-scripts
-      - name: Check public beta installation
-        run: |
-          set -euo pipefail
-          version="$(node -p 'require("./package.json").version')"
-          [[ "$version" == *-beta.* ]] || exit 0
-          for delay in 0 10 20 30 60; do
-            sleep "$delay"
-            if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then exit 0; fi
-            check="$RUNNER_TEMP/registry-$delay"
-            if npm install --prefix "$check" --cache "$check/cache" --ignore-scripts --no-fund --no-audit @agent-qofeno/agentx-cli@beta &&
-              [ "$("$check/node_modules/.bin/agentx" --version)" = "$version" ]; then
-              "$check/node_modules/.bin/agentx" doctor --json
+          for pause in 0 5 15 30 60; do
+            sleep "$pause"
+            dir="$RUNNER_TEMP/public-$pause"
+            if [ "$(npm view agentxcode@latest dist.integrity --cache "$dir/cache")" = "$expected" ] &&
+              npm install --prefix "$dir" --cache "$dir/cache" --ignore-scripts --no-fund --no-audit agentxcode@latest &&
+              [ "$("$dir/node_modules/.bin/agentxcode" --version)" = "$VERSION" ]; then
+              "$dir/node_modules/.bin/agentxcode" doctor --json
               exit 0
             fi
           done
-          echo "Public beta install does not match $version"
+          echo "The public package could not be verified"
           exit 1

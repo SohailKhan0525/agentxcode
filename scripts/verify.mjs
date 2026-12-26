@@ -1,0 +1,20 @@
+// A local npm pack supports testing a single build. Distribution requires all six.
+import { execFileSync } from "node:child_process"
+import { lstatSync, readFileSync, readdirSync } from "node:fs"
+import assert from "node:assert/strict"
+
+const pkg = JSON.parse(readFileSync("package.json", "utf8"))
+const targets = ["linux", "darwin", "win32"].flatMap(os =>
+  ["x64", "arm64"].map(arch => `agentxcode-${os}-${arch}${os === "win32" ? ".exe" : ""}`))
+const builds = readdirSync("native").sort()
+assert.ok(builds.length, "Run npm run build first")
+for (const name of builds) {
+  assert.ok(targets.includes(name), `Unexpected build file: ${name}`)
+  const stat = lstatSync(`native/${name}`)
+  assert.ok(stat.isFile() && stat.size > 0, `Invalid executable: ${name}`)
+  if (process.platform !== "win32") assert.ok(stat.mode & 0o111, `Missing executable bit: ${name}`)
+}
+if (process.argv.includes("--all")) assert.deepEqual(builds, targets.sort())
+const version = execFileSync(process.execPath, ["bin/agentxcode.mjs", "--version"], { encoding: "utf8" })
+assert.equal(version.trim(), pkg.version)
+assert.equal(pkg.name, "agentxcode")
