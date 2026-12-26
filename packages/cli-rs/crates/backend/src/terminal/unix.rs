@@ -16,7 +16,7 @@ use std::{
     collections::{BTreeMap, VecDeque},
     fs::{File, OpenOptions},
     io::{self, Read, Write},
-    os::unix::{ffi::OsStrExt, process::CommandExt},
+    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt, process::CommandExt},
     path::PathBuf,
     sync::{Arc, LazyLock, Mutex},
     time::{Duration, Instant},
@@ -113,7 +113,13 @@ fn descriptor() -> io::Result<(AsyncFd<File>, File)> {
     pty::grantpt(&fd)?;
     pty::unlockpt(&fd)?;
     let name = pty::ptsname(&fd, Vec::new())?;
-    let slave = OpenOptions::new().read(true).write(true).open(std::ffi::OsStr::from_bytes(name.as_bytes()))?;
+    // A standalone service can be a session leader without a controlling
+    // terminal. Only the PTY child may claim the slave after setsid.
+    let slave = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(OFlags::NOCTTY.bits() as i32)
+        .open(std::ffi::OsStr::from_bytes(name.as_bytes()))?;
     fcntl_setfl(&fd, fcntl_getfl(&fd)? | OFlags::NONBLOCK)?;
     // SAFETY: The PTY master is owned solely by this AsyncFd. We borrow
     // the File only via get_ref, never replacing or closing its descriptor.
@@ -322,8 +328,7 @@ async fn interact(pane: Arc<Pane>, mut ws: Socket, mut cursor: u64) -> Option<()
         if dims != updated {
             dims = updated;
             let checkpoint = STANDARD.encode(pane.state.lock().unwrap().bytes(0));
-            control(&mut ws, json!({"type":"resized","size":{"cols":dims.0,"rows":dims.1},"checkpoint":checkpoint}))
-                .await?;
+            control(&mut ws, json!({"type":"resized","cols":dims.0,"rows":dims.1,"checkpoint":checkpoint})).await?;
         } else if !output.is_empty() {
             send(&mut ws, Message::binary(output)).await?;
         }
