@@ -1,17 +1,20 @@
 {
   "name": "@agent-qofeno/agentx-cli",
-  "version": "4.0.0",
-  "description": "Local terminal coding assistant with streaming chat, project search and reviewed multi-file changes",
-  "type": "module",
+  "version": "4.1.0",
+  "description": "Rust terminal coding assistant with local models, optional providers and reviewed multi-file changes",
+  "type": "commonjs",
   "license": "MIT",
   "engines": {
     "node": ">=22"
   },
   "bin": {
-    "agentxcode": "bin/agentxcode.mjs"
+    "agentxcode": "bin/agentxcode.exe"
   },
   "files": [
+    "bin/agentxcode.exe",
     "bin/agentxcode.mjs",
+    "bin/install.mjs",
+    "bin/native.mjs",
     "native/agentxcode-*",
     "README.md",
     "LICENSE",
@@ -20,6 +23,7 @@
     "SECURITY.md"
   ],
   "scripts": {
+    "preinstall": "node bin/install.mjs",
     "build": "cargo build --release --locked && node scripts/stage.mjs",
     "test": "cargo test --locked && npm run build && npm run test:cli",
     "test:cli": "node --test test/package.test.mjs test/flows.test.mjs",

@@ -17,6 +17,8 @@ if [[ ! -x "$linker" ]]; then
 fi
 key=${target^^}
 export "CARGO_TARGET_${key//-/_}_LINKER=$linker"
+# Native TLS dependencies must use the NDK compiler for this ABI.
+export "CC_${target//-/_}=$linker" "AR_${target//-/_}=$bin/llvm-ar"
 export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
 rustup target add "$target"
 cargo build --locked --release --target "$target"

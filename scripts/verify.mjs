@@ -16,7 +16,11 @@ for (const name of builds) {
   if (process.platform !== "win32") assert.ok(stat.mode & 0o111, `Missing executable bit: ${name}`)
 }
 if (process.argv.includes("--all")) assert.deepEqual(builds, targets.sort())
-const version = execFileSync(process.execPath, ["bin/agentxcode.mjs", "--version"], { encoding: "utf8" })
+assert.deepEqual(pkg.bin, { agentxcode: "bin/agentxcode.exe" })
+assert.equal(pkg.scripts.preinstall, "node bin/install.mjs")
+// An install must never replace the portable launcher in the release source.
+assert.equal(readFileSync(pkg.bin.agentxcode, "utf8").replaceAll("\r\n", "\n"),
+  '#!/usr/bin/env node\nimport("./agentxcode.mjs")\n')
+const version = execFileSync(process.execPath, [pkg.bin.agentxcode, "--version"], { encoding: "utf8" })
 assert.equal(version.trim(), pkg.version)
 assert.equal(pkg.name, "@agent-qofeno/agentx-cli")
-assert.deepEqual(pkg.bin, { agentxcode: "bin/agentxcode.mjs" })

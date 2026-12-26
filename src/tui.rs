@@ -32,29 +32,60 @@ use crate::{COMMANDS, Session, clean, split};
 const MAX_INPUT: usize = 8192;
 const MAX_LOG: usize = 1024 * 1024;
 const MODES: [&str; 4] = ["code", "plan", "debug", "review"];
-const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Byte ranges never split graphemes or include the line separator itself.
-fn wrap(text: &str, width: usize) -> Vec<Range<usize>> {
-    let mut lines = vec![];
-    let (mut start, mut col) = (0, 0);
-    for (i, glyph) in text.grapheme_indices(true) {
-        if glyph == "\n" {
-            lines.push(start..i);
-            start = i + 1;
-            col = 0;
-        } else {
+/// Wrap without splitting graphemes. Preserve whitespace and code indentation.
+/// The editor and code views wrap at the edge. Prose can break at spaces.
+fn wrap(text: &str, width: usize, prose: bool) -> impl Iterator<Item = Range<usize>> + '_ {
+    let mut offset = 0;
+    std::iter::from_fn(move || {
+        let start = offset;
+        let rest = text.get(start..)?;
+        let mut col = 0;
+        let mut space = None;
+        for (i, glyph) in rest.grapheme_indices(true) {
+            if glyph == "\n" {
+                offset = start + i + 1;
+                return Some(start..start + i);
+            }
             let cells = glyph.width();
             if col > 0 && col + cells > width {
-                lines.push(start..i);
-                start = i;
-                col = 0;
+                offset = start + space.unwrap_or(i);
+                return Some(start..offset);
+            }
+            if prose && glyph == " " {
+                space = Some(i + 1);
             }
             col += cells;
         }
+        offset = text.len() + 1;
+        Some(start..text.len())
+    })
+}
+
+// Store one byte offset per 32 screen rows instead of two machine words per
+// row. Even a 1 MiB log of empty lines needs only about 128 KiB of offsets.
+const ROWS_PER_PAGE: usize = 32;
+#[derive(Default)]
+struct RowIndex {
+    pages: Vec<u32>,
+    count: usize,
+    tail: usize,
+}
+
+impl RowIndex {
+    fn update(&mut self, text: &str, width: usize, prose: bool) {
+        // A streamed chunk can only change the last wrapped row.
+        let start = self.tail;
+        self.count = self.count.saturating_sub(1);
+        self.pages.truncate(self.count.div_ceil(ROWS_PER_PAGE));
+        for row in wrap(&text[start..], width, prose) {
+            self.tail = start + row.start;
+            if self.count.is_multiple_of(ROWS_PER_PAGE) {
+                self.pages.push(self.tail as u32);
+            }
+            self.count += 1;
+        }
     }
-    lines.push(start..text.len());
-    lines
 }
 
 #[derive(Default, Clone)]
@@ -87,24 +118,56 @@ impl Editor {
             .unwrap_or(self.text.len());
     }
 
-    // Match the command parser, including multiple spaces and multiline paste.
-    // Keep note values out of both visible drafts and command recall.
-    fn memory(&self) -> Option<&str> {
-        let (name, args) = split(self.text.trim_start().strip_prefix('/')?);
-        (name == "memory").then_some(args)
+    fn command(&self) -> (&str, &str) {
+        self.text
+            .trim_start()
+            .strip_prefix('/')
+            .map(split)
+            .unwrap_or_default()
+    }
+
+    // Keys belong in the environment. Hide likely secrets as soon as they
+    // enter a configuration draft, including bracketed multiline pastes.
+    fn credential(&self) -> Option<usize> {
+        let (cmd, args) = self.command();
+        let mut rest = args;
+        let count = match cmd {
+            "model" => 2,
+            "connect" | "provider" => 1,
+            "models" => 3,
+            "providers" | "setup" => 0,
+            _ => return None,
+        };
+        for i in 0..=count {
+            if rest.is_empty() {
+                return None;
+            }
+            let (arg, tail) = split(rest);
+            let invalid_filter = cmd == "models"
+                && ((i == 0 && !tail.is_empty() && crate::providers::lookup(arg).is_err())
+                    || (i == 2 && arg != "--live"));
+            if i >= count || crate::providers::looks_like_key(arg) || invalid_filter {
+                return Some(self.text.trim_end().len() - rest.len());
+            }
+            rest = tail;
+        }
+        None
     }
 
     fn display(&self, row: &Range<usize>) -> std::borrow::Cow<'_, str> {
         let visible = &self.text[row.clone()];
-        if let Some(("set", args)) = self.memory().map(split) {
-            let (_, value) = split(args);
-            if !value.is_empty() {
-                let offset = self.text.trim_end().len() - value.len();
-                if row.end > offset {
-                    let (label, secret) = visible.split_at(offset.saturating_sub(row.start));
-                    return format!("{label}{}", "•".repeat(secret.width())).into();
-                }
+        let offset = match self.command() {
+            ("memory", args) => {
+                let (action, entry) = split(args);
+                let (_, value) = split(entry);
+                (action == "set" && !value.is_empty())
+                    .then(|| self.text.trim_end().len() - value.len())
             }
+            _ => self.credential(),
+        };
+        if let Some(offset) = offset.filter(|&n| n < row.end) {
+            let (label, secret) = visible.split_at(offset.saturating_sub(row.start));
+            return format!("{label}{}", "•".repeat(secret.width())).into();
         }
         visible.into()
     }
@@ -125,7 +188,7 @@ impl Editor {
     }
 
     fn layout(&self, width: usize) -> (Vec<Range<usize>>, usize, usize) {
-        let mut rows = wrap(&self.text, width);
+        let mut rows: Vec<_> = wrap(&self.text, width, false).collect();
         let mut row = rows.partition_point(|r| r.start <= self.cursor) - 1;
         let mut col = self.text[rows[row].start..self.cursor].width();
         if col >= width {
@@ -141,13 +204,20 @@ impl Editor {
 enum Role {
     User,
     Answer,
+    Advice,
     Error,
+}
+
+impl Role {
+    fn prose(self) -> bool {
+        matches!(self, Self::Advice | Self::Error)
+    }
 }
 
 struct Entry {
     role: Role,
     text: String,
-    rows: Vec<Range<usize>>,
+    rows: RowIndex,
 }
 
 #[derive(Default)]
@@ -156,14 +226,16 @@ struct Log {
     width: usize,
     bytes: usize,
     scroll: usize,
+    focus_advice: bool,
 }
 
 impl Log {
     fn push(&mut self, role: Role, text: &str) {
+        self.focus_advice = false;
         self.entries.push_back(Entry {
             role,
             text: String::new(),
-            rows: vec![],
+            rows: RowIndex::default(),
         });
         self.append(text);
     }
@@ -172,27 +244,31 @@ impl Log {
         let Some(last) = self.entries.back_mut() else {
             return;
         };
-        let old_rows = last.rows.len();
+        if matches!(last.role, Role::Advice) && last.text.is_empty() && !text.is_empty() {
+            self.focus_advice = self.scroll == 0;
+        }
+        let old_rows = last.rows.count;
         self.bytes -= last.text.len();
-        last.text.push_str(&clean(text).replace('\t', "    "));
+        let cleaned = clean(text);
+        if cleaned.contains('\t') {
+            last.text.push_str(&cleaned.replace('\t', "    "));
+        } else {
+            last.text.push_str(&cleaned);
+        }
         if last.text.len() > MAX_LOG {
             let mut cut = last.text.len() - MAX_LOG / 2;
             while !last.text.is_char_boundary(cut) {
                 cut += 1;
             }
             last.text.replace_range(..cut, "…\n");
-            last.rows.clear();
+            last.rows = RowIndex::default();
         }
         self.bytes += last.text.len();
-        // Reflow only the unfinished row, even on a long streaming response.
-        let start = last.rows.pop().map_or(0, |r| r.start);
-        last.rows.extend(
-            wrap(&last.text[start..], self.width.max(1))
-                .into_iter()
-                .map(|r| start + r.start..start + r.end),
-        );
+        if self.width != 0 {
+            last.rows.update(&last.text, self.width, last.role.prose());
+        }
         if self.scroll != 0 {
-            self.scroll += last.rows.len().saturating_sub(old_rows);
+            self.scroll += last.rows.count.saturating_sub(old_rows);
         }
         while self.bytes > MAX_LOG || self.entries.len() > 128 {
             self.bytes -= self.entries.pop_front().unwrap().text.len();
@@ -204,25 +280,50 @@ impl Log {
         if self.width != width {
             self.width = width;
             for item in &mut self.entries {
-                item.rows = wrap(&item.text, width);
+                item.rows = RowIndex::default();
+                item.rows.update(&item.text, width, item.role.prose());
             }
         }
-        let count: usize = self.entries.iter().map(|item| item.rows.len() + 1).sum();
+        // Separators belong between entries only. A phantom final row would
+        // hide the last line and offer another page when the answer fits.
+        let count = self
+            .entries
+            .iter()
+            .map(|item| item.rows.count + 1)
+            .sum::<usize>()
+            .saturating_sub(1);
         let height = area.height as usize;
+        // Long help and model lists open on their first page. Wait for the
+        // current terminal width before using the wrapped row count.
+        if std::mem::take(&mut self.focus_advice)
+            && let Some(item) = self.entries.back()
+        {
+            self.scroll = item.rows.count.saturating_sub(height);
+        }
         self.scroll = self.scroll.min(count.saturating_sub(height));
         let mut skip = count.saturating_sub(height + self.scroll);
         let mut y = area.y;
         for item in &self.entries {
-            if skip > item.rows.len() {
-                skip -= item.rows.len() + 1;
+            if skip > item.rows.count {
+                skip -= item.rows.count + 1;
                 continue;
             }
-            for range in &item.rows[skip..] {
+            let start = item
+                .rows
+                .pages
+                .get(skip / ROWS_PER_PAGE)
+                .copied()
+                .unwrap_or(item.text.len() as u32) as usize;
+            let tail = &item.text[start..];
+            let visible = wrap(tail, width, item.role.prose())
+                .skip(skip % ROWS_PER_PAGE)
+                .take(item.rows.count - skip);
+            for range in visible {
                 if y >= area.bottom() {
                     return;
                 }
                 let row = Rect::new(area.x, y, area.width, 1);
-                let text = &item.text[range.clone()];
+                let text = &tail[range];
                 let style = match item.role {
                     Role::User => {
                         fill(f, row, p.panel);
@@ -252,7 +353,38 @@ impl Log {
 
 enum Message {
     Part(String),
-    Done(Box<Session>, Result<()>),
+    Done(Status, Result<()>),
+}
+
+// The worker owns conversation history and file snapshots. Rendering only
+// needs these small fields, even when a large batch is waiting for review.
+struct Status {
+    mode: String,
+    model: String,
+    theme: String,
+    motion: bool,
+    pending: bool,
+    provider: String,
+}
+
+impl From<&Session> for Status {
+    fn from(s: &Session) -> Self {
+        Self {
+            mode: s.mode.clone(),
+            model: clean(&s.model).replace(['\n', '\t'], " "),
+            theme: s.theme.clone(),
+            motion: s.motion,
+            pending: s.pending(),
+            provider: s.provider_label().to_owned(),
+        }
+    }
+}
+
+struct Request {
+    input: String,
+    quiet: bool,
+    cancel: Arc<AtomicBool>,
+    tx: mpsc::SyncSender<Message>,
 }
 
 struct Work {
@@ -262,7 +394,9 @@ struct Work {
 }
 
 struct App {
-    session: Session,
+    session: Status,
+    requests: mpsc::SyncSender<Request>,
+    startup: Option<(Session, Receiver<Request>)>,
     dir: String,
     color: bool,
     editor: Editor,
@@ -288,8 +422,11 @@ impl App {
                     .map(|rel| std::path::Path::new("~").join(rel))
             })
             .unwrap_or(dir);
+        let (requests, receiver) = mpsc::sync_channel(1);
         Self {
-            session,
+            session: Status::from(&session),
+            requests,
+            startup: Some((session, receiver)),
             dir: clean(&path.to_string_lossy()).replace(['\n', '\t'], " "),
             color: env::var_os("NO_COLOR").is_none(),
             editor: Editor::default(),
@@ -348,11 +485,24 @@ impl App {
         if input.is_empty() {
             return;
         }
-        let private = self.editor.memory().is_some();
+        let command = split(&input).0;
+        let private = matches!(
+            command,
+            "/memory" | "/connect" | "/provider" | "/model" | "/models" | "/providers" | "/setup"
+        );
+        let blocked = self.editor.credential().is_some();
         self.editor = Editor::default();
+        self.draft = Editor::default();
         self.palette_draft = None;
         self.log.scroll = 0;
         self.index = self.history.len();
+        if blocked {
+            self.log.push(
+                Role::Error,
+                "Use provider and model names only. Set API keys in your environment.",
+            );
+            return;
+        }
         match input.as_str() {
             "/quit" | "/exit" => {
                 self.exit = true;
@@ -365,7 +515,6 @@ impl App {
             "/new" => {
                 self.history.clear();
                 self.index = 0;
-                self.draft = Editor::default();
                 self.log = Log::default();
             }
             _ => {}
@@ -378,8 +527,14 @@ impl App {
             self.index = self.history.len();
         }
         self.log
-            .push(Role::User, if private { "/memory" } else { &input });
-        self.log.push(Role::Answer, "");
+            .push(Role::User, if private { command } else { &input });
+        let role = match command {
+            "/help" | "/connect" | "/provider" | "/providers" | "/model" | "/models" | "/setup" => {
+                Role::Advice
+            }
+            _ => Role::Answer,
+        };
+        self.log.push(role, "");
         self.start(input, false);
     }
 
@@ -391,18 +546,31 @@ impl App {
             cancel: cancel.clone(),
             started: Instant::now(),
         });
-        let mut session = self.session.clone();
-        thread::spawn(move || {
-            let result = session.run(
-                &input,
-                |chunk| {
-                    if !quiet {
-                        let _ = tx.send(Message::Part(chunk.to_owned()));
-                    }
-                },
-                &cancel,
-            );
-            let _ = tx.send(Message::Done(Box::new(session), result));
+        if let Some((mut session, receiver)) = self.startup.take() {
+            // Spawn on first use, then sleep on the channel between requests.
+            thread::spawn(move || {
+                for request in receiver {
+                    let result = session.run(
+                        &request.input,
+                        |chunk| {
+                            if !request.quiet {
+                                let _ = request.tx.send(Message::Part(chunk.to_owned()));
+                            }
+                        },
+                        &request.cancel,
+                    );
+                    let _ = request
+                        .tx
+                        .send(Message::Done(Status::from(&session), result));
+                }
+            });
+        }
+        // If the worker stopped, dropping tx lets receive report the error.
+        let _ = self.requests.send(Request {
+            input,
+            quiet,
+            cancel,
+            tx,
         });
     }
 
@@ -417,7 +585,7 @@ impl App {
             match work.rx.try_recv() {
                 Ok(Message::Part(text)) => parts.push_str(&text),
                 Ok(Message::Done(session, result)) => {
-                    self.session = *session;
+                    self.session = session;
                     error = result.err().map(|err| {
                         if work.cancel.load(Ordering::Relaxed) {
                             "Stopped".into()
@@ -440,6 +608,9 @@ impl App {
             self.log.append(&parts);
         }
         if let Some(err) = error {
+            if self.log.entries.back().is_some_and(|e| e.text.is_empty()) {
+                self.log.entries.pop_back();
+            }
             self.log.push(Role::Error, &err);
         }
         if finished {
@@ -575,7 +746,7 @@ struct Palette {
 }
 
 impl Palette {
-    fn new(session: &Session, color: bool) -> Self {
+    fn new(session: &Status, color: bool) -> Self {
         let rgb = |n| {
             if color {
                 Color::from_u32(n)
@@ -612,43 +783,87 @@ fn line(area: Rect, y: u16) -> Rect {
     Rect::new(area.x, y, area.width, 1)
 }
 
-fn logo(f: &mut Frame, area: Rect, p: Palette) {
-    if area.height < 5 || area.width < 69 {
-        f.render_widget(
-            Line::from(vec![
-                "agent".fg(p.muted),
-                "x".fg(p.accent),
-                "code".fg(p.text).bold(),
-            ])
-            .centered(),
-            line(area, area.bottom() - 1),
-        );
-        return;
+// Fixed-width, printable ASCII. Stack AGENT over XCODE in portrait mode.
+const LARGE: [[&str; 3]; 5] = [
+    [
+        r"    _    ____ _____ _   _ _____ ",
+        r"__  __",
+        r"  ____ ___  ____  _____ ",
+    ],
+    [
+        r"   / \  / ___| ____| \ | |_   _|",
+        r"\ \/ /",
+        r" / ___/ _ \|  _ \| ____|",
+    ],
+    [
+        r"  / _ \| |  _|  _| |  \| | | |  ",
+        r" \  / ",
+        r"| |  | | | | | | |  _|  ",
+    ],
+    [
+        r" / ___ \ |_| | |___| |\  | | |  ",
+        r" /  \ ",
+        r"| |__| |_| | |_| | |___ ",
+    ],
+    [
+        r"/_/   \_\____|_____|_| \_| |_|  ",
+        r"/_/\_\",
+        r" \____\___/|____/|_____|",
+    ],
+];
+const SMALL: [[&str; 3]; 3] = [
+    [r" _   __  __      ___", r"   ", r"  __  _   _   __"],
+    [r"/_\ / _ |_  |\ |  | ", r" \/", r" /   / \ | \ |_ "],
+    [r"| | \_| |__ | \|  | ", r" /\", r" \__ \_/ |_/ |__"],
+];
+
+struct Banner {
+    rows: &'static [[&'static str; 3]],
+    stacked: bool,
+}
+
+impl Banner {
+    fn fit(width: u16, space: u16) -> Self {
+        let (rows, stacked): (&[_], _) = match (width, space) {
+            (64.., 6..) => (&LARGE, false),
+            (32.., 11..) => (&LARGE, true),
+            (41.., 4..) => (&SMALL, false),
+            (20.., 7..) => (&SMALL, true),
+            _ => (&[], false),
+        };
+        Self { rows, stacked }
     }
-    let left = [
-        "                            ▄▄    ",
-        "▄▄▄▄▄▄ ▄▄▄▄▄▄ ▄▄▄▄▄▄ ▄▄▄▄▄▄ ██▄▄▄▄",
-        "▄▄▄▄██ ██  ██ ██▄▄██ ██  ██ ██    ",
-        "██▄▄██ ▀▀▀▀██ ██▄▄▄▄ ██  ██ ██▄▄▄▄",
-        "       ▀▀▀▀▀▀                     ",
-    ];
-    let x = ["      ", "██  ██", " ▀██▀ ", "██  ██", "      "];
-    let right = [
-        "                  ▄▄       ",
-        "▄▄▄▄▄▄ ▄▄▄▄▄▄ ▄▄▄▄██ ▄▄▄▄▄▄",
-        "██     ██  ██ ██  ██ ██▄▄██",
-        "██▄▄▄▄ ██▄▄██ ██▄▄██ ██▄▄▄▄",
-        "                           ",
-    ];
-    for i in 0..5 {
-        let row = Line::from(vec![
-            left[i].fg(p.muted),
-            " ".into(),
-            x[i].fg(p.accent),
-            " ".into(),
-            right[i].fg(p.text).bold(),
-        ]);
-        f.render_widget(row.centered(), line(area, area.y + i as u16));
+
+    fn height(&self) -> u16 {
+        let lines = self.rows.len() as u16;
+        (lines * if self.stacked { 2 } else { 1 }).max(1)
+    }
+
+    fn draw(&self, f: &mut Frame, area: Rect, p: Palette) {
+        if self.rows.is_empty() {
+            f.render_widget(
+                Line::from("AGENTXCODE".fg(p.accent).bold()).centered(),
+                line(area, area.y),
+            );
+        }
+        for (i, &[agent, x, code]) in self.rows.iter().enumerate() {
+            let y = area.y + i as u16;
+            let first = agent.fg(p.muted).bold();
+            let mark = x.fg(p.accent).bold();
+            let rest = code.fg(p.text).bold();
+            if self.stacked {
+                f.render_widget(Line::from(first).centered(), line(area, y));
+                f.render_widget(
+                    Line::from(vec![mark, " ".into(), rest]).centered(),
+                    line(area, y + self.rows.len() as u16),
+                );
+            } else {
+                f.render_widget(
+                    Line::from(vec![first, " ".into(), mark, " ".into(), rest]).centered(),
+                    line(area, y),
+                );
+            }
+        }
     }
 }
 
@@ -723,13 +938,14 @@ impl App {
             return;
         }
         if self.log.scroll > 0 && !menu {
+            let unit = if self.log.scroll == 1 { "row" } else { "rows" };
             f.render_widget(
-                format!("↑ {} rows   pgdn to return", self.log.scroll).fg(p.gold),
+                format!("↓ {} {unit}   PgDn for more", self.log.scroll).fg(p.gold),
                 area,
             );
             return;
         }
-        if self.session.pending() && !menu {
+        if self.session.pending && !menu {
             spans.extend([
                 "/diff".fg(p.gold),
                 " review   ".fg(p.muted),
@@ -783,13 +999,14 @@ impl App {
         let bottom = screen.height - 1;
         let choices = self.matches();
         let space = bottom - height;
-        let logo_height = if width >= 69 && space >= 8 { 5 } else { 1 };
         let top = if home && choices.is_empty() {
+            let banner = Banner::fit(width, space);
+            let logo_height = banner.height();
             let available = space.saturating_sub(logo_height + 2);
             let gap = available.clamp(1, 2);
             let y = available / 2;
             if space >= logo_height + gap {
-                logo(f, Rect::new(left, y, width, logo_height), p);
+                banner.draw(f, Rect::new(left, y, width, logo_height), p);
             }
             (y + logo_height + gap).min(space)
         } else {
@@ -829,12 +1046,13 @@ impl App {
         let first_row = top + u16::from(!compact);
         let inner = Rect::new(left + 2, first_row, content as u16, visible as u16);
         if self.editor.text.is_empty() {
-            let hint = if !home {
-                "Ask a follow-up or type / for tools"
-            } else if width < 48 {
-                "Ask anything…"
-            } else {
-                "Ask anything…  \"How is this project structured?\""
+            let hint = match (home, content) {
+                (_, 0..=12) => "Ask…",
+                (true, 48..) => "Ask anything…  \"How is this project structured?\"",
+                (true, _) => "Ask anything…",
+                (false, 35..) => "Ask a follow-up or type / for tools",
+                (false, 24..) => "Follow up or / for tools",
+                (false, _) => "Follow up…",
             };
             f.render_widget(hint.fg(p.muted), inner);
         } else {
@@ -852,13 +1070,15 @@ impl App {
             "review" => "Review",
             _ => "Code",
         };
-        let model = clean(&self.session.model).replace(['\n', '\t'], " ");
-        let meta = Line::from(vec![
+        let mut info = vec![
             mode.fg(p.accent).bold(),
             "  ".into(),
-            model.fg(p.text),
-            "  local".fg(p.muted),
-        ]);
+            self.session.provider.as_str().fg(p.text),
+        ];
+        if content > mode.len() + self.session.provider.width() + 5 {
+            info.extend(["  ".into(), self.session.model.as_str().fg(p.muted)]);
+        }
+        let meta = Line::from(info);
         f.render_widget(meta, line(inner, card.bottom() - 1 - u16::from(!compact)));
         self.hints(f, line(area, card.bottom()), p, !choices.is_empty());
         if home && choices.is_empty() && area.bottom() + 2 < bottom && width >= 44 {
@@ -874,15 +1094,12 @@ impl App {
         }
 
         let label = if screen.width >= 44 {
-            format!("agentxcode  v{VERSION}")
+            concat!("AGENTXCODE  v", env!("CARGO_PKG_VERSION"))
         } else {
-            "agentxcode".to_owned()
+            "AGENTXCODE"
         };
         let footer = Rect::new(pad, bottom, screen.width - 2 * pad, 1);
-        f.render_widget(
-            Line::from(label.as_str().fg(p.muted)).right_aligned(),
-            footer,
-        );
+        f.render_widget(Line::from(label.fg(p.muted)).right_aligned(), footer);
         let room = footer.width.saturating_sub(label.width() as u16 + 2);
         if room > 0 {
             f.render_widget(
@@ -929,7 +1146,17 @@ pub fn run(session: Session) -> Result<()> {
         }
         // Block while idle. During requests, coalesce chunks and draw only
         // changed cells, with an optional 20 Hz activity indicator.
-        if app.work.is_none() || event::poll(Duration::from_millis(50))? {
+        // Check once early so quick local commands don't wait a full frame.
+        let delay = if app
+            .work
+            .as_ref()
+            .is_some_and(|w| w.started.elapsed() < Duration::from_millis(8))
+        {
+            Duration::from_millis(4)
+        } else {
+            Duration::from_millis(50)
+        };
+        if app.work.is_none() || event::poll(delay)? {
             app.handle(event::read()?);
             redraw = true;
         } else {
@@ -969,9 +1196,15 @@ mod tests {
         let mut app = app();
         let frame = screen(&mut app, 100, 28);
         assert!(
-            frame.contains("agentxcode") && frame.contains("█") && frame.contains("Ask anything")
+            frame.contains("AGENTXCODE")
+                && frame.contains(LARGE[1][0])
+                && frame.contains("Ask anything")
         );
-        assert!(frame.contains("Code") && frame.contains("ctrl+p") && frame.contains("local"));
+        assert!(
+            frame.contains("Code")
+                && frame.contains("ctrl+p")
+                && frame.contains(&app.session.provider)
+        );
         app.color = false;
         for (w, h) in [(1, 1), (12, 8), (15, 10), (24, 20), (49, 12), (80, 24)] {
             app.editor.set("".into());
@@ -980,6 +1213,28 @@ mod tests {
             screen(&mut app, w, h);
             app.editor.set("雪\n".repeat(20));
             screen(&mut app, w, h);
+        }
+    }
+
+    #[test]
+    fn ascii_banner_and_provider_fit_desktop_and_phone() {
+        assert!(
+            LARGE
+                .into_iter()
+                .chain(SMALL)
+                .flatten()
+                .all(|part| part.bytes().all(|b| (b' '..=b'~').contains(&b)))
+        );
+        let mut app = app();
+        app.session.provider = "anthropic".into();
+        app.session.model = "test-model".into();
+        for (w, h) in [(100, 28), (36, 18)] {
+            let frame = screen(&mut app, w, h);
+            assert!(frame.contains("AGENTXCODE"));
+            assert!(frame.contains("Code  anthropic  test-model"));
+            for part in LARGE[1] {
+                assert!(frame.contains(part), "{frame}");
+            }
         }
     }
 
@@ -1042,6 +1297,45 @@ mod tests {
     }
 
     #[test]
+    fn configuration_keys_are_hidden_blocked_and_never_recalled() {
+        for input in [
+            "/connect openai sk-INVALID_SECRET",
+            " /provider sk-INVALID_SECRET ",
+            "/model openai\nsk-INVALID_SECRET",
+            "/models INVALID_SECRET extra",
+            "/model openai/SK-INVALID_SECRET",
+            "/models openai sk-INVALID_SECRET --live",
+            "/connect http://127.0.0.1:11434/v1?key=INVALID_SECRET",
+        ] {
+            let mut app = app();
+            app.handle(Event::Paste(input.into()));
+            let frame = screen(&mut app, 36, 18);
+            assert!(frame.contains("•••"), "{frame}");
+            assert!(!frame.contains("INVALID_SECRET"), "{frame}");
+            app.submit();
+            assert!(app.work.is_none() && app.history.is_empty());
+            let frame = screen(&mut app, 36, 18);
+            assert!(frame.contains("API") && !frame.contains("INVALID_SECRET"));
+        }
+        let mut app = app();
+        for input in [
+            "/connect openai",
+            "/provider http://127.0.0.1:1234/v1",
+            "/model local qwen3:8b",
+            "/models anthropic",
+            "/models openai gpt",
+            "/models openai --live",
+            "/models openai gpt --live",
+            "/model gpt-4.1-mini",
+            "/model openai gpt-4.1-mini",
+        ] {
+            app.editor.set(input.into());
+            assert!(app.editor.credential().is_none());
+            assert!(screen(&mut app, 80, 24).contains(input));
+        }
+    }
+
+    #[test]
     fn palette_tab_and_recall_preserve_the_draft() {
         let mut app = app();
         app.editor.set("unsent".into());
@@ -1064,6 +1358,42 @@ mod tests {
     }
 
     #[test]
+    fn sparse_index_handles_newline_floods_and_streamed_prose() {
+        let mut text = "\n".repeat(64 * 1024);
+        let mut index = RowIndex::default();
+        index.update(&text, 16, true);
+        assert_eq!(index.count, text.len() + 1);
+        assert_eq!(index.pages.len(), index.count.div_ceil(ROWS_PER_PAGE));
+
+        text.clear();
+        let mut index = RowIndex::default();
+        for _ in 0..70 {
+            for chunk in ["Local model ", "server", " offline\n"] {
+                text.push_str(chunk);
+                index.update(&text, 16, true);
+            }
+        }
+        let rows: Vec<_> = wrap(&text, 16, true).collect();
+        assert_eq!(&text[rows[0].clone()], "Local model ");
+        assert_eq!(&text[rows[1].clone()], "server offline");
+        assert_eq!(index.count, rows.len());
+        for (page, &offset) in index.pages.iter().enumerate() {
+            assert_eq!(offset as usize, rows[page * ROWS_PER_PAGE].start);
+        }
+    }
+
+    #[test]
+    fn exact_page_has_no_phantom_last_row() {
+        let mut app = app();
+        app.log.push(Role::User, "/models");
+        app.log
+            .push(Role::Advice, "first\n2\n3\n4\n5\n6\n7\n8\n9\nlast");
+        let frame = screen(&mut app, 36, 18);
+        assert!(frame.contains("first") && frame.contains("last"));
+        assert_eq!(app.log.scroll, 0);
+    }
+
+    #[test]
     fn log_reflows_and_stays_bounded() {
         let mut app = app();
         app.log.push(Role::User, "/diff");
@@ -1083,16 +1413,47 @@ mod tests {
         assert!(app.log.bytes <= MAX_LOG);
     }
 
-    #[test]
-    fn mode_switch_round_trip_and_clear() {
-        let mut app = app();
-        app.session.mode = "code".to_owned();
-        app.key(KeyCode::Tab.into());
+    fn wait_for_response(app: &mut App) {
         let until = Instant::now() + Duration::from_secs(3);
         while app.work.is_some() && Instant::now() < until {
             app.receive();
             thread::sleep(Duration::from_millis(1));
         }
+        assert!(app.work.is_none());
+    }
+
+    #[test]
+    fn worker_preserves_session_and_opens_help_at_the_first_page() {
+        let mut app = app();
+        for input in ["/todo Check phone layout", "/tasks", "/help"] {
+            app.editor.set(input.into());
+            app.submit();
+            wait_for_response(&mut app);
+            if input == "/tasks" {
+                assert!(
+                    app.log
+                        .entries
+                        .back()
+                        .unwrap()
+                        .text
+                        .contains("Check phone layout")
+                );
+            }
+        }
+        let first = screen(&mut app, 36, 18);
+        assert!(first.contains(COMMANDS[0].0) && first.contains("PgDn"));
+        let offset = app.log.scroll;
+        app.key(KeyCode::PageDown.into());
+        let next = screen(&mut app, 36, 18);
+        assert!(app.log.scroll < offset && next != first);
+    }
+
+    #[test]
+    fn mode_switch_round_trip_and_clear() {
+        let mut app = app();
+        app.session.mode = "code".to_owned();
+        app.key(KeyCode::Tab.into());
+        wait_for_response(&mut app);
         assert_eq!(app.session.mode, "plan");
         app.log.push(Role::User, "draft");
         app.editor.set("/clear".into());

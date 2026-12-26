@@ -50,10 +50,14 @@ impl Session {
             !task.is_empty(),
             "Use /agent TASK to allow project search and reading"
         );
+        ensure!(
+            self.provider()?.local(),
+            "Automatic project lookups require /connect local. Use /ask PATH | QUESTION to share selected files with this provider."
+        );
         self.select_model(cancel)?;
         let mut messages = self.messages(TOOLS, task);
         for round in 0..=6 {
-            let reply = model::chat(&self.model, &messages, |_| {}, cancel)?;
+            let reply = model::chat(self.base.as_deref(), &self.model, &messages, |_| {}, cancel)?;
             ensure!(!cancel.load(Ordering::Relaxed), "Cancelled");
             let action = parse(&reply)?;
             if action.tool == "answer" {

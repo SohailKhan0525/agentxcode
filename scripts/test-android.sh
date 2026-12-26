@@ -13,6 +13,8 @@ adb shell -T "cd $remote && export TMPDIR=$remote HOME=$remote && sh -s" <<EOF
 set -e
 test "\$(./agentxcode --version)" = "$version"
 ./agentxcode doctor --json
+./agentxcode models openai mini | grep OPENAI_API_KEY
+./agentxcode providers | grep GEMINI_API_KEY
 ./agentxcode memory set device android
 test "\$(./agentxcode memory get device)" = android
 echo "fn hello() {}" > demo.rs

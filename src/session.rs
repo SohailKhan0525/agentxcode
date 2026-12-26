@@ -1,7 +1,9 @@
 #[path = "agent.rs"]
 mod agent;
 use crate::{
-    model, split,
+    model,
+    providers::{self, Provider, valid_model},
+    split,
     state::{self, Conversation, Task, Turn},
     workspace::{self, Proposal},
 };
@@ -26,8 +28,11 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("apply", "Save the proposed changes"),
     ("drop", "Discard pending changes"),
     ("revert", "Reverse the last save"),
-    ("models", "Discover available local models"),
-    ("model", "ID · switch model and reset context"),
+    ("providers", "Browse providers and environment key names"),
+    ("models", "[PROVIDER] [FILTER] [--live] · find models"),
+    ("connect", "PROVIDER or local URL · reset context"),
+    ("setup", "Configure a local or remote model"),
+    ("model", "[PROVIDER] ID · switch model and reset context"),
     ("status", "Show mode, model and context usage"),
     ("files", "[FILTER] · browse project files"),
     ("read", "PATH · preview a file locally"),
@@ -50,7 +55,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("undo", "Remove the last conversation turn"),
     ("redo", "Restore an undone turn"),
     ("trim", "N · retain the last N turns"),
-    ("compact", "Summarize context with the local model"),
+    ("compact", "Summarize context with the active model"),
     ("todo", "TEXT · add a task"),
     ("tasks", "Show tasks"),
     ("done", "N · complete a task"),
@@ -69,6 +74,8 @@ pub const COMMANDS: &[(&str, &str)] = &[
 pub struct Session {
     pub mode: String,
     pub model: String,
+    service: Option<Provider>,
+    base: Option<String>,
     pub motion: bool,
     pub theme: String,
     root: PathBuf,
@@ -108,20 +115,19 @@ fn files(names: &str) -> Vec<&str> {
     names.split(',').map(str::trim).collect()
 }
 
-fn valid_model(id: &str) -> bool {
-    (1..=256).contains(&id.len()) && !id.chars().any(char::is_control) && crate::clean(id) == id
-}
-
 impl Session {
     pub fn new(root: PathBuf, home: PathBuf) -> Self {
         Self {
             root,
             home,
             mode: "code".into(),
-            model: env::var("AGENTXCODE_MODEL")
-                .ok()
-                .filter(|id| valid_model(id))
-                .unwrap_or_else(|| "auto".into()),
+            service: providers::configured(),
+            base: None,
+            model: match env::var("AGENTXCODE_MODEL") {
+                Ok(id) if valid_model(&id) => id,
+                Err(env::VarError::NotPresent) => "auto".into(),
+                _ => String::new(),
+            },
             motion: env::var_os("AGENTXCODE_REDUCED_MOTION").is_none(),
             theme: "reef".into(),
             conversation: Conversation::default(),
@@ -131,6 +137,112 @@ impl Session {
             reverse: None,
         }
     }
+    pub fn provider(&self) -> Result<Provider> {
+        self.service.context("Invalid AGENTXCODE_PROVIDER. Choose a service with /connect NAME or use /connect local.")
+    }
+    pub fn provider_label(&self) -> &str {
+        self.service.map(|p| p.name).unwrap_or("unconfigured")
+    }
+
+    fn local_ids(&mut self, cancel: &AtomicBool) -> Result<Vec<String>> {
+        let (base, mut ids) = model::models(self.base.as_deref(), cancel)?;
+        ids.retain(|id| valid_model(id) && id != "auto");
+        ensure!(
+            !ids.is_empty(),
+            "No compatible models. Load a model and retry /models."
+        );
+        if self.service.is_some_and(|s| s.local()) {
+            self.base = Some(base);
+        }
+        Ok(ids)
+    }
+
+    fn list_models(&mut self, arg: &str, cancel: &AtomicBool) -> Result<String> {
+        let mut args = arg.split_whitespace().collect::<Vec<_>>();
+        let live = args.last() == Some(&"--live");
+        if live {
+            args.pop();
+        }
+        ensure!(args.len() <= 2, "Use /models [PROVIDER] [FILTER] [--live]");
+        let service = match args.first() {
+            Some(name) => providers::lookup(name)?,
+            None => self.provider()?,
+        };
+        let filter = args.get(1).copied().unwrap_or_default();
+        if !service.local() {
+            return service.list(filter, live, cancel);
+        }
+        let ids = match self.local_ids(cancel) {
+            Ok(ids) => ids,
+            Err(e) if arg.is_empty() && !cancel.load(Ordering::Relaxed) => {
+                return Ok(format!("{e}\n\n{}", providers::BROWSE));
+            }
+            Err(e) => return Err(e),
+        };
+        let needle = filter.to_ascii_lowercase();
+        Ok(lines(
+            ids.into_iter()
+                .filter(|id| id.to_ascii_lowercase().contains(&needle)),
+            "No matching local models",
+        ))
+    }
+
+    fn configure(&mut self, cmd: &str, arg: &str) -> Result<String> {
+        let mut base = None;
+        let (service, id) = if cmd == "model" {
+            let (name, id) = split(arg);
+            let (service, id) = if id.is_empty() {
+                (self.provider()?, name)
+            } else {
+                (providers::lookup(name)?, id)
+            };
+            ensure!(
+                valid_model(id) && (service.local() || id != "auto"),
+                "Use /model [PROVIDER] ID. Choose an ID from /models."
+            );
+            if service.local() && self.service.is_some_and(|p| p.local()) {
+                base = self.base.clone();
+            }
+            (service, id)
+        } else if arg.starts_with("http://") {
+            let mut url = model::normalize(arg)?;
+            if !url["http://".len()..].contains('/') {
+                url.push_str("/v1");
+            }
+            base = Some(url);
+            (providers::LOCAL, "auto")
+        } else {
+            let service = providers::lookup(arg)?;
+            (service, "auto")
+        };
+        if service.name == "custom" {
+            service.endpoint()?;
+        }
+        ensure!(
+            !self.pending(),
+            "Use /apply or /drop before switching models."
+        );
+        self.service = Some(service);
+        self.base = base;
+        self.model = id.into();
+        self.reset_transient();
+        self.conversation = Conversation::default();
+        let detail = if let Some(url) = &self.base {
+            format!("Local server · {url}")
+        } else {
+            service.guidance()
+        };
+        let next = if !service.local() && id == "auto" {
+            format!(
+                "\nChoose an ID with /models {} then /model ID.",
+                service.name
+            )
+        } else {
+            String::new()
+        };
+        Ok(format!("Context reset · {id}\n{detail}{next}"))
+    }
+
     pub fn pending(&self) -> bool {
         self.pending.is_some()
     }
@@ -145,11 +257,21 @@ impl Session {
         self.redo.clear();
     }
     fn select_model(&mut self, cancel: &AtomicBool) -> Result<()> {
+        let service = self.provider()?;
+        ensure!(
+            valid_model(&self.model),
+            "Invalid AGENTXCODE_MODEL. Choose an ID with /model ID."
+        );
         if self.model == "auto" {
-            let ids = model::models(cancel)?;
+            ensure!(
+                service.local(),
+                "Choose a model explicitly. Use /models {} then /model ID.",
+                service.name
+            );
+            let ids = self.local_ids(cancel)?;
             let id = ids
                 .iter()
-                .find(|id| valid_model(id) && !id.to_lowercase().contains("embed"))
+                .find(|id| !id.to_lowercase().contains("embed"))
                 .context("No local chat model found. Load a model and try /models or /model ID")?;
             self.model.clone_from(id);
         }
@@ -186,11 +308,23 @@ impl Session {
             }
             "review" if !arg.is_empty() => self.request(cmd, arg, &mut out, cancel),
             "models" => {
-                let ids = model::models(cancel)?;
-                out(&lines(
-                    ids.into_iter().filter(|id| valid_model(id)),
-                    "No models found",
-                ));
+                out(&self.list_models(arg, cancel)?);
+                Ok(())
+            }
+            "providers" | "setup" => {
+                ensure!(
+                    arg.is_empty(),
+                    "Use /providers or /setup without arguments."
+                );
+                if cmd == "setup" {
+                    out(providers::SETUP);
+                } else {
+                    out(&providers::directory());
+                }
+                Ok(())
+            }
+            "connect" | "provider" | "model" => {
+                out(&self.configure(cmd, arg)?);
                 Ok(())
             }
             _ => {
@@ -210,8 +344,20 @@ impl Session {
             }
             "memory" => state::memory(&self.home, arg)?,
             "save" | "sessions" | "delete" | "resume" => {
-                let message =
-                    state::checkpoint(&self.home, &self.root, cmd, arg, &mut self.conversation)?;
+                let service = self.provider()?;
+                let scope = if service.local() {
+                    String::new()
+                } else {
+                    format!("{}:{}", service.name, service.endpoint()?)
+                };
+                let message = state::checkpoint(
+                    &self.home,
+                    &self.root,
+                    &scope,
+                    cmd,
+                    arg,
+                    &mut self.conversation,
+                )?;
                 if cmd == "resume" {
                     self.reset_transient();
                 }
@@ -222,11 +368,7 @@ impl Session {
                 self.mode = cmd.into();
                 format!("Mode changed to {cmd}")
             }
-            "model" | "new" => {
-                if cmd == "model" {
-                    ensure!(valid_model(arg), "Use /model ID");
-                    self.model = arg.into();
-                }
+            "new" => {
                 self.reset_transient();
                 self.conversation = Conversation::default();
                 format!("Context reset · {}", self.model)
@@ -355,8 +497,9 @@ impl Session {
                 format!("Motion {arg}")
             }
             "status" => format!(
-                "{} · {} · {} turns · {} context bytes · {} tasks · {}",
+                "{} · {} · {} · {} turns · {} context bytes · {} tasks · {}",
                 self.mode,
+                self.service.map(|s| s.name).unwrap_or("unconfigured"),
                 self.model,
                 h.len(),
                 self.conversation.bytes(),
@@ -434,7 +577,8 @@ impl Session {
             )
         };
         self.select_model(cancel)?;
-        let answer = model::chat(
+        let answer = self.provider()?.chat(
+            self.base.as_deref(),
             &self.model,
             &self.messages(&instruction, &prompt),
             &mut *out,
@@ -486,6 +630,69 @@ mod tests {
             &AtomicBool::new(false),
         )?;
         Ok(text)
+    }
+
+    #[test]
+    fn browsing_does_not_select_a_service_or_disclose_context() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut s = Session::new(dir.path().into(), dir.path().join(".state"));
+        invoke(&mut s, "/connect local")?;
+        s.remember("private".into(), "work".into(), &mut |_| {});
+        invoke(&mut s, "/todo private")?;
+        invoke(&mut s, "/save same")?;
+        assert!(invoke(&mut s, "/models anthropic sonnet")?.contains("claude-sonnet"));
+        assert_eq!(s.provider_label(), "local");
+        assert_eq!(invoke(&mut s, "/last")?, "work");
+        invoke(&mut s, "/model openai gpt-5.4-mini")?;
+        assert_eq!(s.provider_label(), "openai");
+        assert_eq!(invoke(&mut s, "/context")?, "Empty");
+        assert_eq!(invoke(&mut s, "/tasks")?, "No tasks");
+        assert!(invoke(&mut s, "/resume same").is_err());
+        assert!(
+            invoke(&mut s, "/agent inspect")
+                .unwrap_err()
+                .to_string()
+                .contains("/connect local")
+        );
+        invoke(&mut s, "/save same")?;
+        invoke(&mut s, "/connect gemini")?;
+        assert!(invoke(&mut s, "/resume same").is_err());
+        assert!(
+            invoke(&mut s, "test prompt")
+                .unwrap_err()
+                .to_string()
+                .contains("explicitly")
+        );
+        invoke(&mut s, "/connect local")?;
+        invoke(&mut s, "/resume same")?;
+        assert_eq!(invoke(&mut s, "/last")?, "work");
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_switches_do_not_change_the_route_or_expose_inline_secrets() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut s = Session::new(dir.path().into(), dir.path().join(".state"));
+        invoke(&mut s, "/connect http://localhost:1234")?;
+        invoke(&mut s, "/model local-coder")?;
+        for command in [
+            "/connect https://example.org",
+            "/connect sk-private",
+            "/connect http://localhost/sk-private",
+            "/model openai sk-private",
+            "/model kilo-auto/free",
+            "/model opencode/big-pickle",
+            "/models opencode",
+            "/connect kilo",
+            "/model unknown foo",
+        ] {
+            let error = invoke(&mut s, command).unwrap_err();
+            assert!(!format!("{error:#}").contains("sk-private"));
+            assert_eq!(s.provider_label(), "local");
+            assert_eq!(s.model, "local-coder");
+            assert_eq!(s.base.as_deref(), Some("http://127.0.0.1:1234/v1"));
+        }
+        Ok(())
     }
 
     #[test]

@@ -53,7 +53,10 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y musl-tools
           rustup target add "$TARGET"
+          export "CC_${TARGET//-/_}=musl-gcc"
           cargo build --locked --release --target "$TARGET"
           mkdir -p target/release
           cp "target/$TARGET/release/agentxcode" target/release/agentxcode
@@ -63,6 +66,20 @@ jobs:
         run: npm run build
       - run: npm run test:cli
       - run: npm pack --dry-run
+      - name: Check public model lists without credentials
+        if: >-
+          matrix.platform == 'linux-x64' && github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: agentxcode ')
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          for provider in openrouter huggingface nvidia; do
+            if target/release/agentxcode models "$provider" --live > "$RUNNER_TEMP/catalog"; then
+              count=$(awk 'NR > 1 && !NF {exit} NR > 1 {n++} END {print n+0}' "$RUNNER_TEMP/catalog")
+              echo "$provider returned $count IDs"
+            else
+              echo "::warning::Could not retrieve $provider public catalog"
+            fi
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: native-${{ matrix.platform }}
@@ -114,6 +131,8 @@ jobs:
 
   package:
     needs: [native, android]
+    outputs:
+      verified_version: ${{ steps.public_install.outputs.version }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -147,6 +166,11 @@ jobs:
           npm install --offline --prefix "$RUNNER_TEMP/smoke" --ignore-scripts --no-fund --no-audit "./$ball"
           test "$("$RUNNER_TEMP/smoke/node_modules/.bin/agentxcode" --version)" = "$version"
           "$RUNNER_TEMP/smoke/node_modules/.bin/agentxcode" doctor --json
+          npm install --offline --prefix "$RUNNER_TEMP/native-smoke" --no-fund --no-audit "./$ball"
+          command="$RUNNER_TEMP/native-smoke/node_modules/.bin/agentxcode"
+          cmp "$command" native/agentxcode-linux-x64
+          test "$("$command" --version)" = "$version"
+          "$command" models anthropic sonnet | grep ANTHROPIC_API_KEY
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "TARBALL=$ball" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -179,6 +203,7 @@ jobs:
           echo "integrity=$expected" >> "$GITHUB_OUTPUT"
 
       - name: Verify the public install after npm processing
+        id: public_install
         if: steps.release.outputs.integrity != ''
         env:
           EXPECTED: ${{ steps.release.outputs.integrity }}
@@ -197,6 +222,7 @@ jobs:
               test "$installed" = "$EXPECTED"
               test "$("$dir/node_modules/.bin/agentxcode" --version)" = "$VERSION"
               "$dir/node_modules/.bin/agentxcode" doctor --json
+              echo "version=$VERSION" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             echo "Waiting for npm to serve agentxcode $VERSION"
@@ -204,3 +230,46 @@ jobs:
           done
           echo "Registry verification timed out. Check the public version before retrying."
           exit 1
+
+  release:
+    name: Publish verified native archives
+    needs: package
+    if: needs.package.outputs.verified_version != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: agentxcode-npm
+      - name: Release the same binaries verified on npm
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.package.outputs.verified_version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$VERSION"
+          if gh release view "$tag" &>/dev/null; then
+            echo "An existing release is never overwritten."
+            exit 0
+          fi
+          tar -xzf "agent-qofeno-agentx-cli-$VERSION.tgz" package/native package/LICENSE package/THIRD_PARTY.md package/NOTICE.txt package/README.md package/SECURITY.md
+          mkdir assets
+          for binary in package/native/agentxcode-*; do
+            name=$(basename "$binary" .exe)
+            dir=$(mktemp -d)
+            cp package/{README.md,SECURITY.md,LICENSE,THIRD_PARTY.md,NOTICE.txt} "$dir/"
+            if [[ "$binary" = *.exe ]]; then
+              cp "$binary" "$dir/agentxcode.exe"
+              zip -q -j "assets/$name.zip" "$dir/"*
+            else
+              install -m 755 "$binary" "$dir/agentxcode"
+              tar -czf "assets/$name.tar.gz" -C "$dir" .
+            fi
+          done
+          test "$(ls -1 assets | wc -l)" = 10
+          (cd assets && sha256sum agentxcode-* > SHA256SUMS)
+          gh release create "$tag" assets/* --target "$GITHUB_SHA" --title "agentxcode $VERSION" \
+            --notes "Install with npm install -g @agent-qofeno/agentx-cli@$VERSION or unpack the archive for your platform. Run agentxcode setup to choose a model. See the [README](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.md) for changes, security guidance and supported devices."

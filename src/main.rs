@@ -1,4 +1,6 @@
 mod model;
+mod protocol;
+mod providers;
 mod session;
 mod state;
 mod tui;
@@ -51,19 +53,22 @@ fn clean(text: &str) -> String {
 fn usage() {
     println!(
         "agentxcode {VERSION}
-Local terminal coding assistant
+Terminal coding assistant · local by default
 
   agentxcode                     Start the interactive interface
-  agentxcode run 'PROMPT'        Ask the local model or run a /command
+  agentxcode run 'PROMPT'        Ask the selected model or run a /command
   agentxcode run -               Read one prompt from stdin
-  agentxcode models              List models from the local server
+  agentxcode providers           Browse providers and key names offline
+  agentxcode models [PROVIDER] [FILTER] [--live]
+                                 Discover locally or browse a provider
+  agentxcode setup               Connection instructions
   agentxcode doctor [--json]     Inspect configuration offline
   agentxcode memory ACTION       Manage local notes
   agentxcode files [FILTER]      Browse the current directory
   agentxcode --version           Print the version
 
 Use Ctrl+P or /help in the interface. Set AGENTXCODE_MODEL to select a model
-and AGENTXCODE_BASE_URL to change the loopback HTTP server."
+and AGENTXCODE_BASE_URL to change the loopback HTTP server. Set\nAGENTXCODE_PROVIDER to opt in to a remote service. See agentxcode setup."
     );
 }
 
@@ -119,9 +124,21 @@ fn start() -> Result<()> {
                 args.is_empty() || args == ["--json"],
                 "Use agentxcode doctor [--json]"
             );
-            let provider = model::endpoint()?;
+            let service = session.provider()?;
+            ensure!(
+                !session.model.is_empty(),
+                "Invalid AGENTXCODE_MODEL. Use agentxcode models for available IDs."
+            );
+            if service.name == "custom" {
+                service.endpoint()?;
+            }
+            let provider = if service.local() {
+                model::endpoint()?
+            } else {
+                service.name.to_string()
+            };
             let info = json!({"version":VERSION,"platform":env::consts::OS,"arch":env::consts::ARCH,
-                "home":home.to_string_lossy(),"provider":provider,"model":session.model,"local":true});
+                "home":home.to_string_lossy(),"provider":provider,"model":session.model,"local":service.local(),"service":service.name});
             if args.is_empty() {
                 for (key, value) in info.as_object().unwrap() {
                     println!(
@@ -147,8 +164,8 @@ fn start() -> Result<()> {
             );
             args.join(" ")
         }
-        "memory" | "models" | "files" | "grep" | "read" | "outline" | "stats" | "hash"
-        | "lines" | "ask" | "agent" | "review" => {
+        "providers" | "setup" | "memory" | "models" | "files" | "grep" | "read" | "outline"
+        | "stats" | "hash" | "lines" | "ask" | "agent" | "review" => {
             format!("/{cmd} {}", args.join(" "))
         }
         _ => bail!("Unknown command. Try agentxcode --help"),

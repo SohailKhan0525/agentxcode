@@ -141,14 +141,20 @@ fn keys<T>(map: &BTreeMap<String, T>) -> String {
 pub fn checkpoint(
     home: &Path,
     root: &Path,
+    scope: &str,
     cmd: &str,
     name: &str,
     current: &mut Conversation,
 ) -> Result<String> {
-    let file = format!(
-        "sessions-{:x}.json",
-        Sha256::digest(root.as_os_str().as_encoded_bytes())
-    );
+    // Preserve v4 local filenames. Keep remote conversations isolated by
+    // endpoint so /resume cannot transfer a local history to a provider.
+    let mut hash = Sha256::new();
+    hash.update(root.as_os_str().as_encoded_bytes());
+    if !scope.is_empty() {
+        hash.update([0]);
+        hash.update(scope.as_bytes());
+    }
+    let file = format!("sessions-{:x}.json", hash.finalize());
     store(
         home,
         &file,
