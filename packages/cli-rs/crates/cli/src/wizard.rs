@@ -143,7 +143,7 @@ struct Prompted {
     inline: bool,
 }
 
-/// The params of `node` the wizard asks for: the TypeScript CLI's, without opencode-native's own flags (`Flag::own`),
+/// The params of `node` the wizard asks for: the TypeScript CLI's, without agentxcode's own flags (`Flag::own`),
 /// so the wizard asks what TypeScript's does.
 fn asked(node: &'static Spec) -> impl Iterator<Item = &'static Param> {
     node.params.iter().filter(|param| !matches!(param, Param::Flag(flag) if flag.own))

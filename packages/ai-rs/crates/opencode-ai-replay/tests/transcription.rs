@@ -14,7 +14,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
 use opencode_ai::providers::{
-    assemblyai, deepgram, elevenlabs, google, google_vertex, openai, openai_compatible, opencode,
+    assemblyai, deepgram, elevenlabs, google, google_vertex, openai, openai_compatible,
 };
 use opencode_ai::transport::{BoxFuture, HttpRequest, HttpResponse, Transport, TransportError};
 use opencode_ai::{
@@ -990,68 +990,6 @@ async fn requests_whisper_1_segment_timestamps_as_verbose_json() {
 }
 
 #[tokio::test]
-async fn requests_opencode_jeff_asr_word_timestamps_as_verbose_json() {
-    let calls = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
-    let c = calls.clone();
-    let client = Client::builder()
-        .transport(Arc::new(FnTransport(move |req: HttpRequest| {
-            c.lock().unwrap().push((
-                req.url.clone(),
-                String::from_utf8_lossy(req.body.as_ref().unwrap()).into_owned(),
-            ));
-            Ok(json_response(
-                200,
-                json!({
-                    "task": "transcribe",
-                    "text": "Hello world",
-                    "language": "en",
-                    "duration": 1.25,
-                    "words": [
-                        { "word": "Hello", "start": 0.0, "end": 0.44 },
-                        { "word": "world", "start": 0.48, "end": 0.92 }
-                    ],
-                    "segments": [{ "id": 0, "seek": 0, "text": " Hello world", "start": 0.0, "end": 0.92 }]
-                }),
-            ))
-        })))
-        .build()
-        .unwrap();
-
-    let model = opencode::OpenCode::from_env()
-        .api_key("test")
-        .transcription("jeff-asr");
-
-    let response = client
-        .transcription()
-        .generate(
-            TranscriptionRequest::new(model, tiny_mp3()).timestamps(TranscriptionTimestamps::Word),
-        )
-        .await
-        .unwrap();
-
-    let (url, body) = calls.lock().unwrap()[0].clone();
-    assert_eq!(
-        url,
-        "https://opencode.ai/inference/openai/v1/audio/transcriptions"
-    );
-    let fields = parse_multipart_fields(&body);
-    assert!(fields.contains(&("model".into(), "jeff-asr".into())));
-    assert!(fields.contains(&("response_format".into(), "verbose_json".into())));
-    assert!(fields.contains(&("timestamp_granularities[]".into(), "word".into())));
-
-    assert_eq!(response.text, "Hello world");
-    assert_eq!(response.duration_seconds, Some(1.25));
-    let words = response.words.unwrap();
-    assert_eq!(words.len(), 2);
-    assert_eq!(words[1].text, "world");
-    assert_eq!(words[1].start_seconds, 0.48);
-    assert_eq!(words[1].end_seconds, 0.92);
-    let segs = response.segments.unwrap();
-    assert_eq!(segs.len(), 1);
-    assert_eq!(segs[0].text, "Hello world");
-}
-
-#[tokio::test]
 async fn fails_openai_tx_stream_ending_without_done_as_incomplete() {
     let client = Client::builder()
         .transport(Arc::new(FnTransport(|_: HttpRequest| {
@@ -1890,7 +1828,7 @@ async fn client_file_bytes_and_atomic_write_preserve_existing_file_on_download_f
 }
 
 #[tokio::test]
-async fn opencode_compat_vertex_transcription_and_google_max_tokens_partial() {
+async fn compat_vertex_transcription_and_google_max_tokens_partial() {
     let seen = Arc::new(Mutex::new(Vec::<(String, BTreeMap<String, String>)>::new()));
     let s = seen.clone();
     let client = Client::builder()
@@ -1912,20 +1850,6 @@ async fn opencode_compat_vertex_transcription_and_google_max_tokens_partial() {
         })))
         .build()
         .unwrap();
-
-    // OpenCode transcription endpoint
-    let oc = opencode::OpenCode::from_env()
-        .api_key("oc-key")
-        .transcription("gpt-4o-mini-transcribe");
-    assert_eq!(
-        client
-            .transcription()
-            .generate(TranscriptionRequest::new(oc, tiny_mp3()))
-            .await
-            .unwrap()
-            .text,
-        "Hi."
-    );
 
     // OpenAI-compatible transcription endpoint
     let compat = openai_compatible::OpenAiCompatible::new("https://compat.test/v1")
@@ -1962,20 +1886,16 @@ async fn opencode_compat_vertex_transcription_and_google_max_tokens_partial() {
 
     let recorded = seen.lock().unwrap();
     assert_eq!(
-        recorded[0].0,
-        "https://opencode.ai/inference/openai/v1/audio/transcriptions"
-    );
-    assert_eq!(
         recorded[0].1.get("authorization").map(String::as_str),
-        Some("Bearer oc-key")
+        Some("Bearer compat-key")
     );
-    assert_eq!(recorded[1].0, "https://compat.test/v1/audio/transcriptions");
+    assert_eq!(recorded[0].0, "https://compat.test/v1/audio/transcriptions");
     assert_eq!(
-        recorded[2].0,
+        recorded[1].0,
         "https://aiplatform.googleapis.com/v1beta1/projects/proj/locations/global/publishers/google/models/gemini-3.5-transcribe:generateContent"
     );
     assert_eq!(
-        recorded[2].1.get("authorization").map(String::as_str),
+        recorded[1].1.get("authorization").map(String::as_str),
         Some("Bearer v-tok")
     );
 }

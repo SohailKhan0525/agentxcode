@@ -570,7 +570,7 @@ async fn reports_a_missing_typescript_binary_at_once() {
     let fixture = Fixture::new();
     let error = run(&fixture.options(vec!["/nonexistent/opencode".into()])).await.unwrap_err().to_string();
     assert!(error.starts_with("Failed to start server: /nonexistent/opencode: "), "{error}");
-    assert!(error.contains("OPENCODE_TS_BIN"), "{error}");
+    assert!(error.contains("AGENTXCODE_SERVER_BIN"), "{error}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

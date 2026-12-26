@@ -644,7 +644,7 @@ impl Inner {
         let (mark, title, subtitle) = (
             Text::new(app, "△"),
             Text::new(app, "Reject permission"),
-            Text::new(app, "Tell OpenCode what to do differently"),
+            Text::new(app, "Tell AgentXCode what to do differently"),
         );
         let heading = View::new(app)
             .column()

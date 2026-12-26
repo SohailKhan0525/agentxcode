@@ -6,7 +6,6 @@ import { Baseten } from "../src/providers/baseten.js"
 import { CloudflareWorkersAI } from "../src/providers/cloudflare-workers-ai.js"
 import { Google } from "../src/providers/google.js"
 import { OpenAI } from "../src/providers/openai.js"
-import { OpenCode } from "../src/providers/opencode.js"
 import { OpenRouter } from "../src/providers/openrouter.js"
 import { TypeSafeAI } from "../src/providers/typesafe-ai.js"
 import { VercelAIGateway } from "../src/providers/vercel-ai-gateway.js"
@@ -151,7 +150,7 @@ describe("Decision", () => {
   it.effect("sends a lone input object as the System One state and maps boolean choices back", () =>
     ai.decision
       .generate({
-        model: OpenCode.opencode({ apiKey: "opencode-key", baseURL: "https://opencode.test/v1" }).decision("jev-1.13", {
+        model: TypeSafeAI.typesafeAI({ apiKey: "typesafe-key", baseURL: "https://typesafe.test/v1" }).decision("jev-1.13", {
           api: "system-one",
         }),
         input: { ticket: "hello" },
@@ -183,14 +182,14 @@ describe("Decision", () => {
               }),
             )
             expect(response.native).toEqual({
-              opencode: { model: "jev-1.13.0", usage: { input_tokens: 10, output_tokens: 2, cost: 0.0004 } },
+              typesafe: { model: "jev-1.13.0", usage: { input_tokens: 10, output_tokens: 2, cost: 0.0004 } },
             })
           }),
         ),
         Effect.provide(
           client((input) => {
-            expect(input.request.url).toBe("https://opencode.test/v1/systemone")
-            expect(input.request.headers.authorization).toBe("Bearer opencode-key")
+            expect(input.request.url).toBe("https://typesafe.test/v1/systemone")
+            expect(input.request.headers.authorization).toBe("Bearer typesafe-key")
             expect(input.request.headers["typesafe-danger-zone-images"]).toBe("true")
             expect(JSON.parse(input.text)).toEqual({
               model: "jev-1.13",

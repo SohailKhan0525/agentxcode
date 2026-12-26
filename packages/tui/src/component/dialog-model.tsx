@@ -1,3 +1,4 @@
+import { hostedProvider } from "../util/connected-provider"
 import type { ModelInfo } from "@opencode/client"
 import { useRenderer } from "@opentui/solid"
 import { createMemo, createSignal, onCleanup, Show } from "solid-js"
@@ -12,7 +13,6 @@ import { useData } from "../context/data"
 import { modelPreferenceKey } from "../model-preference"
 import { useLocation } from "../context/location"
 import { useNewDesigns } from "../config"
-import { DialogFreeModels } from "./dialog-model-free"
 import { FavoriteMarker, isFreeModel, prioritizeFavorites, sortModelOptions } from "./model-options"
 import { Spinner } from "./spinner"
 
@@ -38,7 +38,6 @@ export function openAfterSignIn(
 export function DialogModel(props: { integrationID?: string }) {
   const local = useLocal()
   const dialog = useDialog()
-  const newDesigns = useNewDesigns()
   const connected = useConnected()
 
   function select(providerID: string, modelID: string) {
@@ -64,16 +63,16 @@ export function DialogModel(props: { integrationID?: string }) {
 
   return (
     <Show
-      when={newDesigns() && !connected() && !props.integrationID}
+      when={!connected() && !props.integrationID}
       fallback={<DialogConnectedModels integrationID={props.integrationID} onSelect={select} onConnect={connect} />}
     >
-      <DialogFreeModels onSelect={select} onConnect={connect} />
+      <DialogIntegration onConnected={(integrationID) => openAfterSignIn(local, dialog, integrationID)} />
     </Show>
   )
 }
 
 function DialogConnectedModels(props: {
-  // Lists only the models of this integration's providers, such as OpenCode's workspace and OpenCode Go.
+  // Lists only the models of this integration's providers.
   integrationID?: string
   onSelect: (providerID: string, modelID: string) => void
   onConnect: () => void
@@ -94,15 +93,15 @@ function DialogConnectedModels(props: {
     if (newDesigns()) return favorite ? <FavoriteMarker /> : undefined
     return isFreeModel(model) ? "Free" : undefined
   }
-  // OpenCode's own free models get their own group at the end of the list instead of joining "OpenCode".
-  const freeGroup = (model: ModelInfo) =>
-    newDesigns() && !integrationID() && model.providerID === "opencode" && isFreeModel(model)
-
   const connected = useConnected()
   const providers = createMemo(
     () => new Map((data.location.provider.list(location.ref) ?? []).map((item) => [item.id, item])),
   )
-  const models = createMemo(() => data.location.model.list(location.ref) ?? [])
+  const models = createMemo(() =>
+    (data.location.model.list(location.ref) ?? []).filter(
+      (model) => !hostedProvider(model.providerID),
+    ),
+  )
 
   // Right after a sign-in, some providers are still discovering their models, such as a LiteLLM proxy's deployments,
   // so an empty list says it is loading for a while before saying it is empty. A gateway such as LiteLLM adds its
@@ -146,7 +145,7 @@ function DialogConnectedModels(props: {
             title: model.name,
             releaseDate: model.time.released,
             description: newDesigns() ? undefined : favorite ? "(Favorite)" : undefined,
-            category: connected() ? (freeGroup(model) ? "Free" : (provider?.name ?? model.providerID)) : undefined,
+            category: connected() ? (provider?.name ?? model.providerID) : undefined,
             footer: trailing(model, favorite),
             // Search results name the provider inline. The trailing slot keeps the favorite marker instead of
             // falling back to the provider name.
@@ -221,12 +220,7 @@ function DialogConnectedModels(props: {
 
     if (!connected()) return prioritizeFavorites(listed, favoritePriority)
 
-    return [
-      ...favoriteOptions,
-      ...recentOptions,
-      ...listed.filter((option) => option.category !== "Free"),
-      ...listed.filter((option) => option.category === "Free"),
-    ]
+    return [...favoriteOptions, ...recentOptions, ...listed]
   })
 
   const title = createMemo(

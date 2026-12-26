@@ -360,7 +360,7 @@ fn details(status: &MachineStatus) -> Option<String> {
                 if reason.worker < reason.server {
                     "update opencode-worker on that machine"
                 } else {
-                    "update OpenCode on this server"
+                    "update AgentXCode on this server"
                 }
             )),
             MachineRefusal::ProtocolError(_) => Some(
@@ -607,7 +607,7 @@ mod tests {
                 "laptop  offline",
                 "worker  unpaired",
                 "pro     incompatible  worker speaks protocol 2, this server needs 3; update opencode-worker on that machine",
-                "newer   incompatible  worker speaks protocol 4, this server needs 3; update OpenCode on this server",
+                "newer   incompatible  worker speaks protocol 4, this server needs 3; update AgentXCode on this server",
                 "bad     incompatible  worker sent a first message this server can't read; update opencode-worker on that machine",
             ]
             .join("\n")

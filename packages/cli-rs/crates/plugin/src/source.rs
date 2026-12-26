@@ -184,7 +184,7 @@ impl Manifest {
         }
         let id = fields.remove("id").filter(|id| !id.is_empty()).ok_or("plugin.toml names no id")?;
         if let Some(contract) = fields.get("contract").filter(|c| c.split('.').next() != Some("2")) {
-            return Err(format!("plugin.toml asks for contract {contract}; this opencode-native serves 2.x"));
+            return Err(format!("plugin.toml asks for contract {contract}; this agentxcode serves 2.x"));
         }
         let default =
             if sources.text("init.js").is_ok() || sources.text("init.ts").is_err() { "init.js" } else { "init.ts" };

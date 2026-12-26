@@ -23,7 +23,7 @@ pub fn name() -> String {
     std::env::var("OPENCODE_CLI_NAME")
         .ok()
         .filter(|name| !name.is_empty())
-        .map_or_else(|| "opencode-native".into(), |name| opencode_tui_ui::terminal_text(&name).into_owned())
+        .map_or_else(|| "agentxcode".into(), |name| opencode_tui_ui::terminal_text(&name).into_owned())
 }
 
 /// `TerminalCapabilities.canColor`: never for `TERM=dumb` or with `NO_COLOR`, always with `FORCE_COLOR`, else when
@@ -65,7 +65,7 @@ pub fn print(names: &[&str]) -> error::Result<()> {
 
 /// Prints the help of the command at `path` to stdout.
 pub fn show(path: &[&'static Spec]) -> error::Result<()> {
-    output::print(&format!("{}\n", render(path, &name(), colors())))
+    output::print(&format!("{}\n", render(path, &name(), colors()).replace("OpenCode", "AgentXCode")))
 }
 
 pub fn version() -> error::Result<()> {
@@ -75,7 +75,7 @@ pub fn version() -> error::Result<()> {
 
 /// `sh` means bash and `pwsh` PowerShell, as in Effect CLI (`GlobalFlag.Completions`).
 pub fn completions(shell: Shell) -> error::Result<()> {
-    output::print(&format!("{}\n", completions::generate(shell, &name())))
+    output::print(&format!("{}\n", completions::generate(shell, &name()).replace("OpenCode", "AgentXCode")))
 }
 
 /// The error section as the TypeScript CLI writes it to stderr, with its final newline.

@@ -17,7 +17,7 @@ use bytes::Bytes;
 use opencode_ai::providers::{
     alibaba::{self, AlibabaConfig},
     azure, cohere, deepinfra, digitalocean, fireworks, google, google_vertex, openai,
-    openai_compatible, opencode, openrouter, vercel_ai_gateway,
+    openai_compatible, openrouter, vercel_ai_gateway,
 };
 use opencode_ai::transport::{BoxFuture, HttpRequest, HttpResponse, Transport, TransportError};
 use opencode_ai::{
@@ -966,9 +966,6 @@ async fn covers_all_remaining_embedding_providers_urls_and_auth() {
         digitalocean::DigitalOcean::from_env()
             .api_key("do-key")
             .embedding("text-embedding-3-small"),
-        opencode::OpenCode::from_env()
-            .api_key("oc-key")
-            .embedding("bge-m3"),
         alibaba::Alibaba::region("ap-southeast-1")
             .unwrap()
             .api_key("ali-key")
@@ -1005,7 +1002,6 @@ async fn covers_all_remaining_embedding_providers_urls_and_auth() {
             ("https://proxy.deepinfra.test/v1/openai/embeddings".into(), "Bearer di-key2".into()),
             ("https://api.fireworks.ai/inference/v1/embeddings".into(), "Bearer fw-key".into()),
             ("https://inference.do-ai.run/v1/embeddings".into(), "Bearer do-key".into()),
-            ("https://opencode.ai/inference/openai/v1/embeddings".into(), "Bearer oc-key".into()),
             (
                 "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/embeddings".into(),
                 "Bearer ali-key".into()

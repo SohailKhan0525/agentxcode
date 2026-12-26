@@ -42,10 +42,10 @@ fn location_at(directory: &str) -> Value {
 
 fn limits(spent: f64) -> Value {
     json!({
-        "workspace": { "id": "wrk_1", "name": "Acme", "usageURL": "https://opencode.ai/console/wrk_1/usage" },
+        "workspace": { "id": "wrk_1", "name": "Acme", "usageURL": "https://example.test/workspace/usage" },
         "budgets": [{
             "id": "big", "limit": 10, "spent": 0, "scope": "each", "per": "model", "coverage": "models",
-            "models": [{ "providerID": "opencode", "modelID": "big", "name": "Big Pickle", "spent": spent }],
+            "models": [{ "providerID": "sample", "modelID": "big", "name": "Main Model", "spent": spent }],
             "vendors": [], "picked": false, "shared": false, "resetsAt": 1894708800000_i64,
         }],
     })
@@ -130,13 +130,13 @@ fn routes() -> Vec<MemoryRoute> {
 
 fn catalogs(directory: &str, query: Option<&str>) -> Vec<MemoryRoute> {
     let list = |data: Value| json!({ "location": location_at(directory), "data": data });
-    let models = json!([model("opencode", "big", "Big Pickle", 10.0), model("demo", "other", "Other Model", 1.0)]);
+    let models = json!([model("sample", "big", "Main Model", 10.0), model("demo", "other", "Other Model", 1.0)]);
     let providers = json!([
-        { "id": "opencode", "name": "OpenCode", "integrationID": "opencode", "activation": "auto", "package": "@ai-sdk/test" },
+        { "id": "sample", "name": "Sample", "integrationID": "sample", "activation": "auto", "package": "@ai-sdk/test" },
         { "id": "demo", "name": "Demo", "activation": "auto", "package": "@ai-sdk/test" },
     ]);
     let agents = json!([
-        agent("build", Some(json!({ "providerID": "opencode", "id": "big" }))),
+        agent("build", Some(json!({ "providerID": "sample", "id": "big" }))),
         agent("plan", None),
         agent("code-review", None),
     ]);
@@ -190,7 +190,7 @@ fn sessions() -> Vec<MemoryRoute> {
     }
     let saved = support::merge(
         session("ses_m", DIRECTORY, "Saved model", None),
-        json!({ "model": { "providerID": "opencode", "id": "big" } }),
+        json!({ "model": { "providerID": "sample", "id": "big" } }),
     );
     routes.push(MemoryRoute::json("GET", "/api/session/ses_m", 200, &json!({ "data": saved })));
     for list in ["inbox", "permission", "form"] {
@@ -217,6 +217,7 @@ fn mount(route: Route, args: Args, config: Value) -> Harness {
     let h = Harness { app, tui, server };
     let local = h.tui.local.clone();
     h.wait("the catalog", || local.catalog_ready() && !local.agents().is_empty());
+    local.load_usage(false);
     h
 }
 
@@ -337,13 +338,14 @@ fn tui_prompt_append_appends_to_the_prompt_of_the_current_location() {
 }
 
 #[test]
-fn console_limits_load_show_in_the_prompt_reload_after_a_turn_and_warn_once() {
+fn requested_limits_show_in_the_prompt_reload_after_a_turn_and_warn_once() {
     let h = mount(session_route("ses_a"), Args::default(), animations_off());
     h.wait_for("Fix the parser");
-    // Big Pickle is served by OpenCode Console, so its limits load without opening `/models` or `/usage`.
+    assert_eq!(h.count("GET", LIMITS), 0);
+    h.tui.local.load_usage(false);
     h.wait("the limits", || h.count("GET", LIMITS) == 1);
     h.wait_for("$5 left");
-    h.wait_for("Running low on Big Pickle");
+    h.wait_for("Running low on Main Model");
 
     *h.server.limits.lock().unwrap() = limits(10.0);
     let succeeded = |id: &str, session: &str| {
@@ -359,14 +361,15 @@ fn console_limits_load_show_in_the_prompt_reload_after_a_turn_and_warn_once() {
     h.server.memory.emit(&succeeded("evt_done", "ses_a"));
     h.wait("the reload", || h.count("GET", LIMITS) == 2);
     h.wait_for("Limit reached");
-    h.wait_for("Big Pickle limit reached");
+    h.wait_for("Main Model limit reached");
     assert_eq!(h.writes(), Vec::<String>::new());
 }
 
 #[test]
 fn a_model_another_client_selects_warns_of_its_limits() {
     let h = mount(session_route("ses_a"), Args::default(), animations_off());
-    h.wait_for("Running low on Big Pickle");
+    h.tui.local.load_usage(false);
+    h.wait_for("Running low on Main Model");
     let event = |seq: u64, kind: &str, data: Value| {
         json!({
             "id": format!("evt_{seq}"), "created": seq, "type": kind,
@@ -385,10 +388,10 @@ fn a_model_another_client_selects_warns_of_its_limits() {
     h.tui.local.load_usage(true);
     h.wait("the reload", || h.count("GET", LIMITS) == 2);
     h.settle();
-    assert!(!h.app.text().contains("Big Pickle limit reached"), "{}", h.app.text());
+    assert!(!h.app.text().contains("Main Model limit reached"), "{}", h.app.text());
     // Only the store's sync of the session's selection warns now.
-    select(2, "opencode", "big");
-    h.wait_for("Big Pickle limit reached");
+    select(2, "sample", "big");
+    h.wait_for("Main Model limit reached");
 }
 
 #[test]
@@ -415,11 +418,11 @@ fn startup_model_keeps_a_saved_session_model_and_leads_the_fallback() {
         mount(session_route("ses_m"), Args { model: Some("demo/other".into()), ..Args::default() }, animations_off());
     h.wait_for("Saved model");
     h.wait("the recent model", || h.tui.local.recent() == [Model::new("demo", "other")]);
-    assert_eq!(h.tui.local.current(), Some(Model::new("opencode", "big")));
+    assert_eq!(h.tui.local.current(), Some(Model::new("sample", "big")));
 
     // On home, a recent model chosen later does not displace `--model` for an agent without its own.
     h.tui.navigate(Route::Home);
-    h.tui.local.set(&Model::new("opencode", "big"), true);
+    h.tui.local.set(&Model::new("sample", "big"), true);
     h.tui.local.set_agent("plan");
     h.wait("the fallback", || h.tui.local.current() == Some(Model::new("demo", "other")));
 }

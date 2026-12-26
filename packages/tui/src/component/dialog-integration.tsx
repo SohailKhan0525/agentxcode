@@ -1,3 +1,4 @@
+import { hostedProvider } from "../util/connected-provider"
 import { ScrollBoxRenderable, TextareaRenderable } from "@opentui/core"
 import { useTerminalDimensions } from "../util/terminal-dimensions"
 import {
@@ -50,8 +51,6 @@ import {
 } from "../util/form"
 
 const INTEGRATION_PRIORITY: Record<string, number> = {
-  opencode: 0,
-  "opencode-go": 1,
   "google-ai-plan": 2,
   openai: 3,
   anthropic: 4,
@@ -76,10 +75,9 @@ const SUBMIT = Symbol("submit")
 // Device-flow codes such as "R283-GOUEO"; when present they are copied instead of the URL.
 const OAUTH_CODE = /[A-Z0-9]{4}-[A-Z0-9]{4,5}/
 
-// OpenCode Go connects through OpenCode, so it's only listed for people who already saved a Go key.
 export function integrationOptions(list: IntegrationInfo[]) {
   return list
-    .filter((integration) => integration.id !== "opencode-go" || credentialConnections(integration).length > 0)
+    .filter((integration) => !hostedProvider(integration.id))
     .filter((integration) => !list.some((item) => item.id === LISTED_UNDER[integration.id]))
     .toSorted(
       (a, b) =>
@@ -1449,7 +1447,7 @@ async function connected(
   const who = added && !added.label.startsWith(integration.name) ? ` as ${added.label}` : ""
   toast.show({ variant: "success", message: `Connected ${integration.name}${who}` })
   if (onConnected) {
-    // One integration can serve several providers, such as OpenCode's workspace models and OpenCode Go, so the
+    // One integration can serve several providers, so the
     // model picker that follows lists all of them rather than the first. A gateway such as LiteLLM has no provider
     // until it discovers its models, so the picker decides once they have had time to arrive.
     onConnected(integration.id)

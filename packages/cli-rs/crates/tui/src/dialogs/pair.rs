@@ -136,9 +136,12 @@ fn content(cx: &DialogCx, value: &Pairing) -> View {
     side.add(&links);
     if value.loopback {
         side.add(
-            &Text::new(app, "Run `opencode service set hostname 0.0.0.0` to access the service remotely.")
-                .fg(theme.text.muted)
-                .wrap(WrapMode::Word),
+            &Text::new(
+                app,
+                "For remote pairing, bind to a trusted interface with `agentxcode service set hostname <address>`.",
+            )
+            .fg(theme.text.muted)
+            .wrap(WrapMode::Word),
         );
     }
 

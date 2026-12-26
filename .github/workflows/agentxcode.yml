@@ -1,0 +1,92 @@
+name: AgentXCode native checks
+on:
+  push:
+    branches: [dev]
+    paths:
+      - "packages/**"
+      - "script/agentxcode.ts"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/agentxcode.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  client:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      AGENTXCODE_SERVER_BIN: ${{ github.workspace }}/packages/cli/src/index.ts
+      OPENCODE_DISABLE_AUTOUPDATE: "1"
+    defaults:
+      run:
+        working-directory: packages/cli-rs
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.4"
+      - run: rustup toolchain install
+      - run: bun run cargo fmt --check
+      - name: Build AgentXCode from the native workspace
+        run: bun run cargo build --locked --bin agentxcode
+      - name: Exercise the native client and command guards
+        run: |
+          set -euo pipefail
+          target/debug/agentxcode --version
+          target/debug/agentxcode --help > "$RUNNER_TEMP/help"
+          grep -i agentxcode "$RUNNER_TEMP/help"
+          if target/debug/agentxcode run -m opencode-go/test hello > "$RUNNER_TEMP/result" 2>&1; then exit 1; fi
+          grep 'hosted model route' "$RUNNER_TEMP/result"
+      - name: Run native terminal, CLI, storage and service tests
+        run: |
+          unset AGENTXCODE_SERVER_BIN
+          bun run cargo test --locked --no-fail-fast -p opencode-cli -p opencode-local -p opencode-service -p opencode-tui -p opencode-mini -p opencode-tui-ui
+      - name: Install the local service from the frozen lockfile
+        working-directory: .
+        if: success() || failure()
+        run: bun install --frozen-lockfile --ignore-scripts --filter @opencode/cli --filter @opencode/core --filter @opencode/ai --filter @opencode/tui
+      - name: Verify the local service and native model discovery
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/agentxcode-smoke"
+          mkdir -p "$HOME"
+          binary="$PWD/target/debug/agentxcode"
+          cd "$HOME"
+          bun --no-install "$AGENTXCODE_SERVER_BIN" --version
+          timeout 90 "$binary" --standalone models > models.txt
+          if grep -E '^opencode(-go|-zen)?/' models.txt; then exit 1; fi
+          wc -l models.txt
+
+  providers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.4"
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile --ignore-scripts --filter @opencode/core --filter @opencode/ai --filter @opencode/tui
+      - name: Check hosted model exclusion
+        working-directory: packages/core
+        run: bun test test/model-source.test.ts
+      - name: Exercise the provider SDK
+        working-directory: packages/ai
+        run: bun test --timeout 30000
+      - name: Check the Rust SDK
+        working-directory: packages/ai-rs
+        if: success() || failure()
+        run: |
+          rustup toolchain install
+          cargo test --locked -p opencode-ai --lib

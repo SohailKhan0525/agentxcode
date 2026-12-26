@@ -4,7 +4,7 @@ use std::sync::{Arc, LazyLock};
 use bytes::Bytes;
 use divan::counter::BytesCount;
 use opencode_ai::providers::anthropic::{AnthropicOptions, AnthropicThinking};
-use opencode_ai::providers::{amazon_bedrock, anthropic, google, openai_compatible, opencode};
+use opencode_ai::providers::{amazon_bedrock, anthropic, google, openai_compatible};
 use opencode_ai::schema::events::{
     EventStream, FinishEvent, ReasoningDeltaEvent, ReasoningEndEvent, ReasoningStartEvent,
     StreamEvent, TextDeltaEvent, TextEndEvent, TextStartEvent,
@@ -103,8 +103,8 @@ static TOGETHER_CASSETTE: LazyLock<Cassette> = LazyLock::new(|| {
         .expect("togetherai cassette")
         .cassette
 });
-static OPENCODE_MESSAGES_CASSETTE: LazyLock<Cassette> = LazyLock::new(|| {
-    load_cassette("opencode/answers-over-messages")
+static COMPATIBLE_MESSAGES_CASSETTE: LazyLock<Cassette> = LazyLock::new(|| {
+    load_cassette("anthropic-compatible-messages/minimax-m3-anthropic-compatible-text")
         .expect("opencode messages cassette")
         .cassette
 });
@@ -310,7 +310,7 @@ mod protocol_decode {
     #[divan::bench]
     fn open_responses_decode_and_fold(bencher: divan::Bencher) {
         let raw = &*OPENAI_RESPONSES_SSE;
-        let model = opencode::OpenCode::from_env()
+        let model = opencode_ai::providers::openai::OpenAi::from_env()
             .api_key("bench")
             .model("gpt-5.5");
         let req = Request::prompt(model, "bench");
@@ -534,18 +534,28 @@ mod replay_e2e {
 
     #[divan::bench]
     fn anthropic_messages_cassette_64b_chunks(bencher: divan::Bencher) {
-        let cassette = &*OPENCODE_MESSAGES_CASSETTE;
-        let model = opencode::OpenCode::from_env()
-            .api_key("fixture")
-            .model_with("claude-haiku-5-5", ModelDefinition::api("messages"))
-            .expect("opencode messages model");
-        let req = Request::prompt(model, "Reply with exactly one word: hello").max_tokens(1024);
+        let cassette = &*COMPATIBLE_MESSAGES_CASSETTE;
+        let model = opencode_ai::providers::anthropic_compatible::AnthropicCompatible::with_id(
+            "minimax",
+            "https://api.minimax.io/anthropic/v1",
+        )
+        .api_key("fixture")
+        .model("MiniMax-M3");
+
+        let req = Request::prompt(model, "Reply exactly with: Hello!")
+            .system("You are concise.")
+            .cache(CachePolicy::None)
+            .max_tokens(40)
+            .temperature(0.0);
 
         bencher.bench(|| {
             let transport = CassetteTransport::from_cassette(
-                "opencode/answers-over-messages",
+                "anthropic-compatible-messages/minimax-m3-anthropic-compatible-text",
                 cassette.clone(),
-                RedactOptions::default(),
+                RedactOptions {
+                    allow_request_headers: vec!["anthropic-version".into()],
+                    ..RedactOptions::default()
+                },
                 None,
                 Some(64),
             );

@@ -1,7 +1,7 @@
 //! Google Gemini GenerateContent wire protocol (`POST /models/{id}:streamGenerateContent?alt=sse`).
 //!
-//! Port of `packages/ai/src/protocols/gemini.ts` — shared by Google AI Studio, Vertex AI Gemini,
-//! and OpenCode Zen/Go Gemini routes. Includes strict response `role` decoding (`"user" | "model"`),
+//! Port of `packages/ai/src/protocols/gemini.ts` — shared by Google AI Studio and Vertex AI Gemini.
+//! Includes strict response `role` decoding (`"user" | "model"`),
 //! Gemini JSON Schema normalization, thought signature round-tripping, and transparent multi-request
 //! `CONTINUATION` / network-drop resume.
 

@@ -246,9 +246,6 @@ pub fn call_summary<'a>(tool: &str, input: impl IntoIterator<Item = (&'a String,
 
 pub fn web_search_provider_name(provider: &Value) -> String {
     let Some(provider) = provider.as_str().filter(|provider| !provider.is_empty()) else { return String::new() };
-    if provider == "opencode" {
-        return "OpenCode".to_owned();
-    }
     let mut chars = provider.chars();
     chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }

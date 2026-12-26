@@ -48,7 +48,7 @@ pub struct Env {
     pub channel: Option<String>,
     /// `OPENCODE_PRINT_LOGS=1`, which `--print-logs` sets.
     pub print_logs: bool,
-    /// `OPENCODE_TS_BIN`, the TypeScript binary that serves.
+    /// `AGENTXCODE_SERVER_BIN`, the TypeScript binary that serves.
     pub ts_bin: Option<String>,
 }
 
@@ -74,7 +74,7 @@ impl Env {
             password: var("OPENCODE_PASSWORD").or_else(|| var("OPENCODE_SERVER_PASSWORD")),
             channel: var("OPENCODE_CHANNEL").filter(|channel| !channel.is_empty()),
             print_logs: var("OPENCODE_PRINT_LOGS").as_deref() == Some("1"),
-            ts_bin: var(TsCommand::VAR),
+            ts_bin: TsCommand::OVERRIDES.into_iter().filter_map(var).find(|program| !program.is_empty()),
         }
     }
 
@@ -82,7 +82,7 @@ impl Env {
         self.ts_with(|name| std::env::var_os(name), cfg!(windows), opencode_util::bundle::server())
     }
 
-    /// `ts_bin` stands in for `OPENCODE_TS_BIN`; `PATH` and `PATHEXT` come from `var`; `bundled` is the binary
+    /// `ts_bin` stands in for `AGENTXCODE_SERVER_BIN`; `PATH` and `PATHEXT` come from `var`; `bundled` is the binary
     /// beside this executable.
     fn ts_with(
         &self,
@@ -91,7 +91,11 @@ impl Env {
         bundled: Option<PathBuf>,
     ) -> TsCommand {
         TsCommand::resolve(
-            |name| if name == TsCommand::VAR { self.ts_bin.clone().map(Into::into) } else { var(name) },
+            |name| match name {
+                TsCommand::VAR => self.ts_bin.clone().map(Into::into),
+                "PATH" | "PATHEXT" => var(name),
+                _ => None,
+            },
             windows,
             bundled,
         )
@@ -515,26 +519,27 @@ mod tests {
         let (result, _) = run(Server::default(), missing_ts(), options(None)).await;
         let text = message(result);
         assert!(text.starts_with("Failed to start server: /nonexistent/opencode-ts: "), "{text}");
-        assert!(text.contains("OPENCODE_TS_BIN"), "{text}");
+        assert!(text.contains("AGENTXCODE_SERVER_BIN"), "{text}");
     }
 
-    // The Windows runner after `npm install -g`: its prefix holds the sh shim `opencode` and `opencode.cmd`, which
-    // runs the package's `.exe`. Without `OPENCODE_TS_BIN` the service and standalone server start that `.exe`, or
+    // The Windows runner after `npm install -g`: its prefix holds the sh shim `agentxcode-server` and `agentxcode-server.cmd`, which
+    // runs the package's `.exe`. Without `AGENTXCODE_SERVER_BIN` the service and standalone server start that `.exe`, or
     // the `.cmd` when it names none.
     #[test]
     fn without_the_variable_windows_finds_the_npm_shim_on_path() {
         let dir = opencode_util::temp::tempdir().unwrap();
         let prefix = dir.path();
         // The shim's `\` separators become the host's: what `cmd.exe` runs, not a `/` path.
-        let exe = prefix.join(["node_modules", "@opencode", "cli", "bin", "opencode.exe"].iter().collect::<PathBuf>());
+        let exe = prefix
+            .join(["node_modules", "@opencode", "cli", "bin", "agentxcode-server.exe"].iter().collect::<PathBuf>());
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
         std::fs::write(&exe, "MZ").unwrap();
         std::fs::write(
-            prefix.join("opencode"),
-            "#!/bin/sh\nexec \"$basedir/node_modules/@opencode/cli/bin/opencode.exe\" \"$@\"\n",
+            prefix.join("agentxcode-server"),
+            "#!/bin/sh\nexec \"$basedir/node_modules/@opencode/cli/bin/agentxcode-server.exe\" \"$@\"\n",
         )
         .unwrap();
-        std::fs::write(prefix.join("opencode.cmd"), "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\"%dp0%\\node_modules\\@opencode\\cli\\bin\\opencode.exe\"   %*\r\n").unwrap();
+        std::fs::write(prefix.join("agentxcode-server.cmd"), "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\"%dp0%\\node_modules\\@opencode\\cli\\bin\\agentxcode-server.exe\"   %*\r\n").unwrap();
         let path = format!("C:\\Windows\\system32;{}", prefix.display());
         let var = |name: &str| match name {
             "PATH" => Some(path.clone().into()),
@@ -544,12 +549,12 @@ mod tests {
         let ts = |env: &Env| env.ts_with(var, true, None).program;
         assert_eq!(ts(&Env::default()), exe.as_os_str());
         std::fs::remove_file(&exe).unwrap();
-        assert_eq!(ts(&Env::default()), prefix.join("opencode.cmd").as_os_str());
+        assert_eq!(ts(&Env::default()), prefix.join("agentxcode-server.cmd").as_os_str());
         assert_eq!(ts(&missing_ts()), "/nonexistent/opencode-ts");
-        assert_eq!(Env::default().ts_with(var, false, None).program, "opencode");
+        assert_eq!(Env::default().ts_with(var, false, None).program, "agentxcode-server");
         // Expected (the bundled layout): the binary beside the client wins over the shim on `PATH`, not over the variable.
-        let bundled = || Some(PathBuf::from("C:\\oc\\opencode.exe"));
-        assert_eq!(Env::default().ts_with(var, true, bundled()).program, "C:\\oc\\opencode.exe");
+        let bundled = || Some(PathBuf::from("C:\\oc\\agentxcode-server.exe"));
+        assert_eq!(Env::default().ts_with(var, true, bundled()).program, "C:\\oc\\agentxcode-server.exe");
         assert_eq!(missing_ts().ts_with(var, true, bundled()).program, "/nonexistent/opencode-ts");
     }
 
@@ -596,7 +601,7 @@ mod tests {
         assert_eq!(
             message(result),
             format!(
-                "Background service at http://127.0.0.1:4097 (pid {pid}) is not responding. Stop it with `opencode service stop`, or pass --server."
+                "Background service at http://127.0.0.1:4097 (pid {pid}) is not responding. Stop it with `agentxcode service stop`, or pass --server."
             )
         );
         assert!(kept);

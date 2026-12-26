@@ -14,6 +14,7 @@ import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { Context, Effect, Layer, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import { Credential } from "./credential.js"
+import { hostedProvider, hostedRoute } from "./model-source.js"
 import { AIHttpClient, aiHttpClient } from "./effect/app-node-platform.js"
 import { Integration } from "./integration.js"
 import { Model } from "./model.js"
@@ -66,35 +67,24 @@ export const layer = Layer.effect(
     const modelsDev = yield* ModelsDev.Service
 
     // Integration lists the active credential first, then newer stored credentials, then non-empty env vars.
-    const findConnection = (provider: string, methods: readonly string[] = ["key"]) =>
+    const findConnection = (provider: string) =>
       integrations
         .get(Integration.ID.make(provider))
         .pipe(
-          Effect.map((info) => info?.connections.find((item) => item.type === "env" || methods.includes(item.method))),
+          Effect.map((info) => info?.connections.find((item) => item.type === "env" || item.method === "key")),
         )
 
-    // Where an engine's sessions start: its provider with the server's key or, for GPT-Live without an OpenAI key,
-    // OpenCode's hosted GPT-Live with the server's OpenCode Console connection, whose sign-in works as well as a key.
-    const source = Effect.fnUntraced(function* (engine: RealtimeEngine) {
-      const connection = yield* findConnection(engine.provider)
-      if (connection) return { provider: engine.provider, connection }
-      if (engine.id !== "openai-live") return undefined
-      const hosted = yield* findConnection(openCodeLive.provider, ["key", "oauth"])
-      return hosted && { provider: openCodeLive.provider, connection: hosted }
-    })
-
-    // Each engine's voice models from the provider that would start them, newest first, along with custom or local
-    // realtime models configured with a `realtime` protocol. A local OpenAI key never shadows OpenCode Console's
-    // realtime models: Console's explicitly configured realtime models stay available (with Console OAuth or key) and
-    // Console's hosted models.dev voices remain listed under `opencode/<id>` alongside OpenAI's.
+    // Every engine uses credentials for its own provider, including realtime sessions.
     const offered = Effect.fnUntraced(function* () {
       const catalog = yield* modelsDev.get()
-      const realtime = yield* modelService.available(["realtime"])
+      const realtime = (yield* modelService.available(["realtime"])).filter(
+        (model) => !hostedProvider(model.providerID) && !hostedRoute(model),
+      )
       const offeredModels = new Set<Model.Info>()
       const builtIns = yield* Effect.forEach(Realtime.engines, (engine) =>
         Effect.gen(function* () {
-          const found = yield* source(engine)
-          const provider = found?.provider ?? engine.provider
+          const provider = engine.provider
+          const connection = yield* findConnection(provider)
           const voices = (catalog.find((item) => item.info.id === provider)?.voices ?? []).filter(
             (voice) => voice.api === engine.api,
           )
@@ -102,54 +92,25 @@ export const layer = Layer.effect(
             (model) => model.providerID === provider && voices.some((voice) => voice.id === model.modelID),
           )
           const configured = matched.some((model) => hasDirectAccess(model))
-          const offer = (
-            info: { readonly model: string; readonly name: string },
-            model?: Model.Info,
-            override?: { readonly provider: string; readonly connection?: Integration.Info["connections"][number] },
-          ) => {
+          const offer = (info: { readonly model: string; readonly name: string }, model?: Model.Info) => {
             if (model) offeredModels.add(model)
-            const targetProvider = override?.provider ?? provider
-            const targetConnection = override ? override.connection : found?.connection
             const transports = resolveTransports(engine, model)
             const available =
-              transports.length > 0 && (targetConnection !== undefined || (model !== undefined && hasDirectAccess(model)))
+              transports.length > 0 && (connection !== undefined || (model !== undefined && hasDirectAccess(model)))
             return {
               engine,
-              provider: targetProvider,
-              connection: targetConnection,
+              provider,
+              connection,
               model,
               custom: false,
-              info: { ...info, engine: engine.id, provider: targetProvider, transports, available },
+              info: { ...info, engine: engine.id, provider, transports, available },
             }
           }
-          const primary =
-            !found && !configured
-              ? voices
-                  .toSorted((a, b) => b.releaseDate.localeCompare(a.releaseDate))
-                  .map((voice) => offer({ model: voice.id, name: voice.name }))
-              : matched.map((model) => offer({ model: model.id, name: model.name }, model))
-
-          if (engine.id !== "openai-live" || provider === openCodeLive.provider) return primary
-          const hosted = yield* findConnection(openCodeLive.provider, ["key", "oauth"])
-          if (!hosted) return primary
-          const hostedVoices = (catalog.find((item) => item.info.id === openCodeLive.provider)?.voices ?? []).filter(
-            (voice) => voice.api === engine.api,
-          )
-          const hostedMatched = realtime
-            .filter(
-              (model) =>
-                model.providerID === openCodeLive.provider &&
-                model.realtime === undefined &&
-                hostedVoices.some((voice) => voice.id === model.modelID),
-            )
-            .map((model) =>
-              offer(
-                { model: `${openCodeLive.provider}/${model.id}`, name: model.name },
-                model,
-                { provider: openCodeLive.provider, connection: hosted },
-              ),
-            )
-          return [...primary, ...hostedMatched]
+          return !connection && !configured
+            ? voices
+                .toSorted((a, b) => b.releaseDate.localeCompare(a.releaseDate))
+                .map((voice) => offer({ model: voice.id, name: voice.name }))
+            : matched.map((model) => offer({ model: model.id, name: model.name }, model))
         }),
       )
 
@@ -161,9 +122,7 @@ export const layer = Layer.effect(
             if (!engine) return undefined
             const transports = resolveTransports(engine, model)
             if (transports.length === 0) return undefined
-            const methods =
-              model.providerID === openCodeLive.provider ? (["key", "oauth"] as const) : (["key"] as const)
-            const connection = yield* findConnection(model.providerID, methods)
+            const connection = yield* findConnection(model.providerID)
             const auth = model.realtime?.auth ?? "ephemeral"
             const hasEndpoint = model.providerID === engine.provider || configuredBaseURL(model) !== undefined
             const hasCredential =
@@ -267,9 +226,6 @@ export const node = makeLocationNode({
   deps: [Integration.node, Model.node, ModelsDev.node, aiHttpClient],
 })
 
-/** OpenCode hosts GPT-Live on its OpenAI account, billed to the workspace whose credential starts a session. */
-const openCodeLive = { provider: "opencode" } as const
-
 const configuredBaseURL = (model: Model.Info | undefined) => {
   const value = model?.settings?.baseURL
   return typeof value === "string" && value !== "" ? value : undefined
@@ -302,44 +258,19 @@ const resolveAccess = Effect.fnUntraced(function* (
     : undefined
   const fallback = configuredKey(model)
   const credential = resolved ?? (fallback ? Credential.Key.make({ type: "key", key: fallback }) : undefined)
-  return credential && sessionAccess(provider, credential, model, auth)
-})
-
-/**
- * What a credential starts a session with: a provider's API key on its own or configured API, or an OpenCode Console
- * API key or account sign-in on OpenCode's hosted GPT-Live, at the model's URL, for the workspace the sign-in chose.
- */
-const sessionAccess = (
-  provider: string,
-  credential: Credential.Value,
-  model: Model.Info | undefined,
-  auth: RealtimeAuth,
-) => {
+  if (credential?.type !== "key") return undefined
   const baseURL = configuredBaseURL(model)
   const headers = model?.headers
-  if (provider !== openCodeLive.provider) {
-    if (credential.type !== "key") return undefined
-    return {
-      apiKey: Secret.make(credential.key),
-      ...(baseURL ? { baseURL } : {}),
-      ...(headers ? { headers } : {}),
-      auth,
-    }
-  }
-  if (credential.type === "external" || baseURL === undefined) return undefined
-  if (auth === "direct" && credential.type !== "key") return undefined
-  const orgID = credential.metadata?.orgID
-  const mergedHeaders = typeof orgID === "string" ? { ...headers, "x-opencode-org-id": orgID } : headers
   return {
-    apiKey: Secret.make(credential.type === "oauth" ? credential.access : credential.key),
-    baseURL,
-    ...(mergedHeaders ? { headers: mergedHeaders } : {}),
+    apiKey: Secret.make(credential.key),
+    ...(baseURL ? { baseURL } : {}),
+    ...(headers ? { headers } : {}),
     auth,
   }
-}
+})
 
 const missingLiveKeyMessage =
-  "GPT-Live needs an OpenAI API key (a stored key or OPENAI_API_KEY) or an OpenCode Console connection on the server. ChatGPT sign-in can't start voice sessions."
+  "GPT-Live needs an OpenAI API key on the server (a stored key or OPENAI_API_KEY). ChatGPT sign-in can't start voice sessions."
 
 const missingKeyMessage = {
   openai:

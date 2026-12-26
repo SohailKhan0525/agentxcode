@@ -495,7 +495,7 @@ fn drafts_survive_route_changes() {
     setup.ready();
     setup.app.type_text("unfinished");
     setup.tui.navigate(Route::Home);
-    setup.wait_for("█▀▀█");
+    setup.wait_for("###   #### #####");
     setup.tui.navigate(session_route());
     setup.ready();
     assert_eq!(setup.textarea().text(), "unfinished");

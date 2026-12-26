@@ -15,12 +15,14 @@ export function request<A>(run: (signal: AbortSignal) => Promise<A>) {
   return Effect.tryPromise({ try: run, catch: (cause) => cause })
 }
 
+export function supportedIntegration(integration: IntegrationInfo) {
+  return !["opencode", "opencode-go", "opencode-zen"].includes(integration.id)
+}
+
 export const loadIntegrations = Effect.fn("cli.auth.integrations")(function* (client: OpenCodeClient) {
   yield* waitForPlugins(client, location.directory)
   return yield* request((signal) => client.integration.list({ location }, { signal })).pipe(
-    Effect.map((response) =>
-      response.data.toSorted((a, b) => Number(b.id === "opencode-go") - Number(a.id === "opencode-go")),
-    ),
+    Effect.map((response) => response.data.filter(supportedIntegration)),
   )
 })
 

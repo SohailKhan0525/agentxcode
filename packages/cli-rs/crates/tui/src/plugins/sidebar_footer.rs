@@ -75,8 +75,8 @@ fn card() -> Node {
             Node::text([Span::new("✕")]).fg("text.muted").on_click(Click::command(DISMISS)),
         ])
         .justify(Justify::SpaceBetween),
-        muted("OpenCode includes free models so you can start immediately."),
-        muted("Connect from 75+ providers to use other models, including Claude, GPT, Gemini etc"),
+        muted("Choose your provider to get started."),
+        muted("Use /models to switch between available models."),
         Node::row(vec![
             Node::text([Span::new("Connect provider").fg("text.base")]),
             Node::text([Span::new("/connect").fg("text.muted")]),

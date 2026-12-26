@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use opencode_ai::providers::{anthropic, openai, opencode};
+use opencode_ai::providers::{anthropic, openai};
 use opencode_ai::{ModelDefinition, ModelLimits, ToolUpdateKind};
 
 #[test]
@@ -11,7 +11,9 @@ fn bundled_catalogs_match_ts_catalogs_byte_for_byte() {
     let rs_dir = manifest_dir.join("../opencode-ai/catalog");
     let ts_dir = manifest_dir.join("../../../ai/src/providers/catalog");
 
-    for provider in ["anthropic", "openai", "opencode"] {
+    assert!(!rs_dir.join("opencode.json").exists());
+    assert!(!ts_dir.join("opencode.json").exists());
+    for provider in ["anthropic", "openai"] {
         let rs_path = rs_dir.join(format!("{provider}.json"));
         let ts_path = ts_dir.join(format!("{provider}.json"));
         let rs_bytes = std::fs::read(&rs_path)
@@ -50,15 +52,6 @@ fn bundled_providers_expose_expected_catalog_metadata() {
             .is_some_and(|m| m.input.iter().any(|x| x == "application/pdf"))
     );
 
-    let oc = opencode::OpenCode::from_env().api_key("test");
-    assert!(oc.models().len() >= 100);
-    let ds = oc.model("deepseek-v4.1-flash");
-    assert_eq!(ds.api().name(), "chat-completions");
-    assert_eq!(
-        ds.compatibility().reasoning_field.as_deref(),
-        Some("reasoning_content")
-    );
-
     let anth = anthropic::Anthropic::from_env().api_key("test");
     assert!(!anth.models().is_empty());
     let first_id = anth.models()[0];
@@ -85,7 +78,7 @@ fn bundled_model_uses_catalog_definition_unless_caller_defines_explicitly() {
             .contains(&opencode_ai::FreeformFormat::Regex)
     );
 
-    // Explicit ModelDefinition replaces bundled catalog entry whole (matching TS opencode.test.ts).
+    // Explicit ModelDefinition replaces bundled catalog entry whole (matching the TypeScript catalog).
     let named = provider
         .model_with("gpt-5.4-mini", ModelDefinition::api("responses"))
         .unwrap();
@@ -111,15 +104,4 @@ fn bundled_model_uses_catalog_definition_unless_caller_defines_explicitly() {
     let unknown = provider.model("brand-new-future-model");
     assert_eq!(unknown.api().name(), "responses");
     assert!(unknown.limits().is_none());
-
-    // OpenCode bundled models pick their recommended API (`responses` for gpt-5-nano, `chat-completions` for deepseek).
-    let oc = opencode::OpenCode::from_env().api_key("test");
-    assert!(oc.models().contains(&"gpt-5-nano"));
-    assert_eq!(oc.model("gpt-5-nano").api().name(), "responses");
-    assert_eq!(oc.model("gpt-5-nano").metadata_key(), "openai");
-    assert_eq!(
-        oc.model("deepseek-v4.1-flash").api().name(),
-        "chat-completions"
-    );
-    assert_eq!(oc.model("unknown-model").api().name(), "chat-completions");
 }

@@ -15,18 +15,17 @@ import {
   request,
   resolveIntegration,
   resolveMethod,
+  supportedIntegration,
   type ConnectMethod,
 } from "./shared"
 
 const integrationPriority = new Map([
-  ["opencode-go", 0],
-  ["opencode", 1],
-  ["google-ai-plan", 2],
-  ["openai", 3],
-  ["anthropic", 4],
-  ["claude-agent", 5],
-  ["github-copilot", 6],
-  ["google", 7],
+  ["google-ai-plan", 0],
+  ["openai", 1],
+  ["anthropic", 2],
+  ["claude-agent", 3],
+  ["github-copilot", 4],
+  ["google", 5],
 ])
 
 export default Runtime.handler(
@@ -78,15 +77,10 @@ const findIntegration = Effect.fn("cli.auth.login.integration")(function* (clien
   return yield* resolveIntegration(integrations, id)
 })
 
-// OpenCode Go connects through OpenCode, so it's only offered to people who already saved a Go key.
 export function loginChoices(integrations: IntegrationInfo[]): IntegrationChoice[] {
   return integrations
     .filter((integration) => connectMethods(integration).length > 0)
-    .filter(
-      (integration) =>
-        integration.id !== "opencode-go" ||
-        integration.connections.some((connection) => connection.type === "credential"),
-    )
+    .filter(supportedIntegration)
     .toSorted(
       (a, b) =>
         Number(b.metadata?.source === "mcp") - Number(a.metadata?.source === "mcp") ||

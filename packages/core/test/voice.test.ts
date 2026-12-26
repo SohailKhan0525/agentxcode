@@ -28,21 +28,11 @@ const keys: Record<string, string> = {
   OPENCODE_API_KEY: "opencode-env-key",
 }
 
-// A ChatGPT sign-in can't start voice sessions, so resolving one fails the test; an OpenCode Console sign-in can.
+// Neither ChatGPT nor Console OAuth credentials may reach direct voice endpoints.
 const resolveCredential: Integration.Interface["connection"]["resolve"] = (connection) => {
   if (connection.type === "env") return Effect.succeed(Credential.Key.make({ type: "key", key: keys[connection.name] }))
   if (connection.id === "chatgpt") return Effect.die("a ChatGPT sign-in was resolved")
-  if (connection.id === "console")
-    return Effect.succeed(
-      Credential.OAuth.make({
-        type: "oauth",
-        methodID: Integration.MethodID.make("device"),
-        access: "console-access",
-        refresh: "console-refresh",
-        expires: 1,
-        metadata: { orgID: "wrk_console" },
-      }),
-    )
+  if (connection.id === "console") return Effect.die("a Console sign-in was resolved")
   return Effect.succeed(Credential.Key.make({ type: "key", key: keys[connection.id] }))
 }
 
@@ -209,14 +199,21 @@ it.effect("uses the first key or env connection Integration lists and never a Ch
 )
 
 it.effect(
-  "starts GPT-Live on OpenCode's hosted endpoint with an OpenCode Console connection only without an OpenAI key",
+  "only starts GPT-Live with a direct key, never with a hosted key or sign-in",
   () =>
     Effect.gen(function* () {
       const requests: HttpClientRequest.HttpClientRequest[] = []
       const opencode = { opencode: [credential("console", "oauth")] }
 
-      yield* start("gpt-live-1", { openai: [credential("chatgpt", "oauth")], ...opencode }, requests)
-      yield* start("gpt-live-1", { opencode: [{ type: "env", name: "OPENCODE_API_KEY" }] }, requests)
+      const oauth = yield* start("gpt-live-1", { openai: [credential("chatgpt", "oauth")], ...opencode }, requests).pipe(
+        Effect.flip,
+      )
+      expect(oauth).toMatchObject({ _tag: "Voice.UnavailableError", service: "openai" })
+      const env = yield* start("gpt-live-1", { opencode: [{ type: "env", name: "OPENCODE_API_KEY" }] }, requests).pipe(
+        Effect.flip,
+      )
+      expect(env).toMatchObject({ _tag: "Voice.UnavailableError", service: "openai" })
+      expect(requests).toHaveLength(0)
       yield* start("gpt-live-1", { openai: [credential("active", "key")], ...opencode }, requests)
       expect(
         requests.map((req): (string | undefined)[] => [
@@ -225,20 +222,15 @@ it.effect(
           req.headers["x-opencode-org-id"],
         ]),
       ).toEqual([
-        ["https://opencode.ai/inference/openai/v1/live/sessions", "Bearer console-access", "wrk_console"],
-        ["https://opencode.ai/inference/openai/v1/live/sessions", "Bearer opencode-env-key", undefined],
         ["https://api.openai.com/v1/live/sessions", "Bearer sk-active", undefined],
       ])
 
       const realtime = yield* start("gpt-realtime-2.1", opencode, requests).pipe(Effect.flip)
       expect(realtime).toMatchObject({ _tag: "Voice.UnavailableError", service: "openai" })
 
-      const unlisted = yield* start("gpt-live-1.1", opencode, requests).pipe(Effect.flip)
-      expect(unlisted).toMatchObject({ _tag: "Voice.InvalidRequestError" })
-      expect(unlisted.message).toBe(
-        "Unsupported voice model: gpt-live-1.1. This server lists gpt-live-1, gpt-realtime-2.1, grok-voice-3.0, gemini-3.8-live.",
-      )
-      expect(requests).toHaveLength(3)
+      const keyless = yield* start("gpt-live-1.1", opencode, requests).pipe(Effect.flip)
+      expect(keyless).toMatchObject({ _tag: "Voice.UnavailableError", service: "openai" })
+      expect(requests).toHaveLength(1)
     }),
 )
 
@@ -337,15 +329,7 @@ it.effect("lists voice models with availability and default without resolving cr
 
     expect(
       yield* summary({ openai: [credential("chatgpt", "oauth")], opencode: [credential("console", "oauth")] }),
-    ).toEqual({
-      models: [
-        ["gpt-live-1", "opencode", true],
-        ["gpt-realtime-2.1", "openai", false],
-        ["grok-voice-3.0", "xai", false],
-        ["gemini-3.8-live", "google", false],
-      ],
-      default: "gpt-live-1",
-    })
+    ).toEqual(yield* summary({ openai: [credential("chatgpt", "oauth")] }))
 
     expect(yield* summary({ openai: [credential("chatgpt", "oauth")] })).toEqual({
       models: [
@@ -360,7 +344,7 @@ it.effect("lists voice models with availability and default without resolving cr
   }),
 )
 
-it.effect("offers hosted GPT-Live only while its config leaves it on, at the URL config gives it", () =>
+it.effect("ignores hosted GPT-Live in configuration, even with a changed endpoint", () =>
   Effect.gen(function* () {
     const requests: HttpClientRequest.HttpClientRequest[] = []
     const opencode = { opencode: [credential("console", "oauth")] }
@@ -388,12 +372,13 @@ it.effect("offers hosted GPT-Live only while its config leaves it on, at the URL
     // A workspace that turned GPT-Live off sends it disabled, so the model service leaves it out.
     expect(yield* list(others)).toEqual([])
     const off = yield* start("gpt-live-1", opencode, requests, others).pipe(Effect.flip)
-    expect(off).toMatchObject({ _tag: "Voice.InvalidRequestError" })
+    expect(off).toMatchObject({ _tag: "Voice.UnavailableError" })
 
     const dev = realtime("opencode", "gpt-live-1", "GPT-Live 1", "https://console.dev.example/inference/openai/v1")
-    expect(yield* list([...others, dev])).toEqual(["gpt-live-1"])
-    yield* start("gpt-live-1", opencode, requests, [...others, dev])
-    expect(requests.map((req) => req.url)).toEqual(["https://console.dev.example/inference/openai/v1/live/sessions"])
+    expect(yield* list([...others, dev])).toEqual([])
+    const blocked = yield* start("gpt-live-1", opencode, requests, [...others, dev]).pipe(Effect.flip)
+    expect(blocked).toMatchObject({ _tag: "Voice.UnavailableError" })
+    expect(requests).toHaveLength(0)
   }),
 )
 
@@ -600,7 +585,7 @@ it.effect("forwards configured baseURL and headers for built-in voice providers"
   }),
 )
 
-it.effect("does not let a local OpenAI key shadow OpenCode Console realtime models", () =>
+it.effect("rejects legacy hosted IDs while a direct voice model remains usable", () =>
   Effect.gen(function* () {
     const requests: HttpClientRequest.HttpClientRequest[] = []
     const consoleLive: Model.Info = {
@@ -638,26 +623,23 @@ it.effect("does not let a local OpenAI key shadow OpenCode Console realtime mode
     )
 
     const listed = yield* Effect.flatMap(Voice.Service, (voice) => voice.models()).pipe(Effect.provide(layer))
-    expect(listed.default).toBe("opencode/gpt-live-1.1")
+    expect(listed.default).toBe("gpt-live-1.1")
     expect(
       listed.models
         .filter((item) => item.engine === "openai-live")
         .map((item) => [item.model, item.provider, item.available]),
     ).toEqual([
-      ["opencode/gpt-live-1.1", "opencode", true],
       ["gpt-live-1.1", "openai", true],
       ["gpt-live-1", "openai", true],
-      ["opencode/gpt-live-1", "opencode", true],
     ])
 
-    // Console's configured realtime model connects using Console OAuth and org header even when OpenAI key is set.
-    yield* Effect.flatMap(Voice.Service, (voice) =>
-      voice.session({ model: "opencode/gpt-live-1.1", transport: { type: "webrtc", sdp: "v=0" } }),
-    ).pipe(Effect.provide(layer))
-    // Console's models.dev hosted model is also directly reachable alongside OpenAI's bare model.
-    yield* Effect.flatMap(Voice.Service, (voice) =>
-      voice.session({ model: "opencode/gpt-live-1", transport: { type: "webrtc", sdp: "v=0" } }),
-    ).pipe(Effect.provide(layer))
+    for (const model of ["opencode/gpt-live-1.1", "opencode/gpt-live-1"]) {
+      const error = yield* Effect.flatMap(Voice.Service, (voice) =>
+        voice.session({ model, transport: { type: "webrtc", sdp: "v=0" } }),
+      ).pipe(Effect.provide(layer), Effect.flip)
+      expect(error).toMatchObject({ _tag: "Voice.InvalidRequestError" })
+    }
+    expect(requests).toHaveLength(0)
     yield* Effect.flatMap(Voice.Service, (voice) =>
       voice.session({ model: "gpt-live-1", transport: { type: "webrtc", sdp: "v=0" } }),
     ).pipe(Effect.provide(layer))
@@ -668,8 +650,6 @@ it.effect("does not let a local OpenAI key shadow OpenCode Console realtime mode
         req.headers["x-opencode-org-id"],
       ]),
     ).toEqual([
-      ["https://live.console.example/v1/live/sessions", "Bearer console-access", "wrk_console"],
-      ["https://opencode.ai/inference/openai/v1/live/sessions", "Bearer console-access", "wrk_console"],
       ["https://api.openai.com/v1/live/sessions", "Bearer sk-active", undefined],
     ])
   }),

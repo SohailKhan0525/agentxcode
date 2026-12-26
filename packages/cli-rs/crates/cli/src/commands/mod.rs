@@ -33,6 +33,14 @@ pub struct Context {
 }
 
 pub fn run(context: &Context, cli: &Cli) -> error::Result<()> {
+    let model = match &cli.command {
+        Some(Command::Run(args)) => args.model.as_deref(),
+        Some(Command::Mini(args)) => args.model.as_deref(),
+        _ => None,
+    };
+    if matches!(model.and_then(|id| id.split_once('/')), Some(("opencode" | "opencode-go" | "opencode-zen", _))) {
+        opencode_util::bail!("This hosted model route is unavailable. Choose another provider with agentxcode models.")
+    }
     let Some(command) = &cli.command else { return default::run(context, &cli.root) };
     match command {
         Command::Upgrade(args) => upgrade::run(context, args),

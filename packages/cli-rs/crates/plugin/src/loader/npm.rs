@@ -13,12 +13,10 @@ pub struct Package {
     pub name: String,
 }
 
-/// Why a plugin named by npm package `spec` is not loaded: the cache does not hold it, and `opencode-native` installs
+/// Why a plugin named by npm package `spec` is not loaded: the cache does not hold it, and `agentxcode` installs
 /// nothing.
 pub fn missing(spec: &str) -> String {
-    format!(
-        "not in opencode's package cache, and opencode-native installs nothing: run `opencode-native plugin add {spec}`"
-    )
+    format!("not in agentxcode's package cache, and agentxcode installs nothing: run `agentxcode plugin add {spec}`")
 }
 
 /// Resolves a registry or git spec to a package inside the cache. Only valid package names may be joined to the

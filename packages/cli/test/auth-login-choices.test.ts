@@ -30,8 +30,6 @@ test("groups the CLI choices like /connect while keeping stable login IDs", () =
   ).toEqual([
     { value: "github", label: "GitHub", category: "MCP", connected: false },
     { value: "linear", label: "Linear", category: "MCP", connected: false },
-    { value: "opencode-go", label: "OpenCode Go", category: "Popular", connected: true },
-    { value: "opencode", label: "OpenCode Console", category: "Popular", connected: false },
     { value: "google-ai-plan", label: "Google AI Ultra plan", category: "Popular", connected: false },
     { value: "openai", label: "OpenAI", category: "Popular", connected: false },
     { value: "anthropic", label: "Anthropic", category: "Popular", connected: false },
@@ -41,11 +39,11 @@ test("groups the CLI choices like /connect while keeping stable login IDs", () =
   ])
 })
 
-test("hides OpenCode Go until a Go key is saved", () => {
+test("hides hosted providers even when a credential is saved", () => {
   expect(
     loginChoices([
       integration({ id: "opencode", name: "OpenCode Console" }),
       integration({ id: "opencode-go", name: "OpenCode Go", connections: [{ type: "env", name: "OPENCODE_API_KEY" }] }),
     ]).map((choice) => choice.value),
-  ).toEqual(["opencode"])
+  ).toEqual([])
 })

@@ -22,7 +22,7 @@ const LEAVE_ALT: &str = "\x1b[?1049l";
 fn the_tui_reaches_home_and_ctrl_c_restores_the_terminal() {
     let sandbox = Sandbox::new();
     let server = fake_service(&sandbox.path("work"));
-    let mut command = sandbox.command(env!("CARGO_BIN_EXE_opencode-native"));
+    let mut command = sandbox.command(env!("CARGO_BIN_EXE_agentxcode"));
     command.args(["--server", &server]);
     let run = Run::start(command, 100, 30);
     run.wait(Some("Ask anything"), 500, 30_000).unwrap();

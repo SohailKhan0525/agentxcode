@@ -13,8 +13,7 @@ pub fn run(context: &Context) -> error::Result<()> {
         let input = ModelListInput { location: Some(here()?), types: None };
         Ok::<_, error::Error>(server.client.json::<Value>(Client::model_list_call(&input)?).await?)
     })??;
-    let mut models: Vec<String> =
-        data(&response).iter().map(|model| format!("{}/{}", text(&model["providerID"]), text(&model["id"]))).collect();
+    let mut models = names(&response);
     models.sort_by(|a, b| locale_compare(a, b));
     if models.is_empty() {
         return Ok(());
@@ -33,5 +32,27 @@ fn text(value: &Value) -> String {
         Value::String(value) => value.clone(),
         Value::Null => "undefined".to_owned(),
         value => value.to_string(),
+    }
+}
+
+fn names(response: &Value) -> Vec<String> {
+    data(response)
+        .iter()
+        .filter(|model| !matches!(model["providerID"].as_str(), Some("opencode" | "opencode-go" | "opencode-zen")))
+        .map(|model| format!("{}/{}", text(&model["providerID"]), text(&model["id"])))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn listing_filters_by_provider_instead_of_underlying_model() {
+        let response = serde_json::json!({"data":[
+            {"providerID":"opencode", "id":"shared"},
+            {"providerID":"opencode-go", "id":"shared"},
+            {"providerID":"anthropic", "id":"shared"},
+            {"providerID":"local", "id":"shared"}
+        ]});
+        assert_eq!(super::names(&response), ["anthropic/shared", "local/shared"]);
     }
 }

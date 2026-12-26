@@ -1,7 +1,6 @@
 //! OpenAI Decisions wire protocol (`POST /decisions`).
 //!
-//! Port of `packages/ai/src/protocols/openai-decisions.ts`. Shared by OpenAI, Vercel AI Gateway,
-//! and OpenCode (`/decisions`).
+//! Port of `packages/ai/src/protocols/openai-decisions.ts`. Shared by OpenAI and Vercel AI Gateway (`/decisions`).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;

@@ -15,7 +15,7 @@ pub struct Spec {
     pub commands: &'static [Spec],
     /// `Command.unlisted`: still parses, but stays out of its parent's help, completions, typo suggestions and wizard.
     pub hidden: bool,
-    /// opencode-native's own subcommand, which the TypeScript CLI does not have: the tests that hold the table,
+    /// agentxcode's own subcommand, which the TypeScript CLI does not have: the tests that hold the table,
     /// help, wizard and completions to TypeScript's leave it out (as `Flag::own` does; `F16-script-plugins`).
     pub own: bool,
 }
@@ -39,7 +39,7 @@ pub struct Flag {
     /// `Flag.withOptionalValue`: the flag takes a value only after `=`, and is this value without one.
     pub optional_value: Option<&'static str>,
     pub check: Check,
-    /// opencode-native's own, which the TypeScript CLI does not have: the tests that hold the table, the help and the
+    /// agentxcode's own, which the TypeScript CLI does not have: the tests that hold the table, the help and the
     /// completions to TypeScript's leave it out (`D01-no-plugins`).
     pub own: bool,
 }

@@ -39,9 +39,6 @@ fn model(read: &dyn abi::Read) -> Option<(String, bool)> {
     let selected = read.model()?;
     let models = read.models(None)?;
     let model = models.iter().find(|model| model.provider_id == selected.provider_id && model.id == selected.id)?;
-    let providers = read.providers(None);
-    let provider =
-        providers.as_deref().and_then(|providers| providers.iter().find(|item| item.id == model.provider_id));
-    let usage = model_usage(&info, model, provider)?;
+    let usage = model_usage(&info, model)?;
     Some((format_dollars(usage.left), matches!(level(&usage, model), Level::Out | Level::Reached)))
 }

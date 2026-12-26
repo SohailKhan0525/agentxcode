@@ -79,7 +79,6 @@ pub mod apis {
         feature = "meta",
         feature = "minimax",
         feature = "moonshot",
-        feature = "opencode",
         feature = "vercel-ai-gateway",
         feature = "zai-coding-plan"
     ))]
@@ -130,7 +129,6 @@ pub mod apis {
         feature = "moonshot",
         feature = "openai",
         feature = "openai-compatible",
-        feature = "opencode",
         feature = "openrouter",
         feature = "togetherai",
         feature = "venice",

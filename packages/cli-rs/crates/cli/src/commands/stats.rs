@@ -233,13 +233,13 @@ pub fn render_stats(stats: &SessionStatsInfo, options: &RenderOptions, palette: 
     let empty = stats.sessions == 0 && stats.prompts == 0 && stats.steps == 0;
     let heading = format!(
         "{} {}",
-        style("opencode stats", &primary),
+        style("agentxcode stats", &primary),
         style(&format!("· {} · {}", options.label, options.scope), "2")
     );
     let mut lines: Vec<String> = if details {
         vec![style(&format!("{} · {}", options.label, options.scope), "2")]
     } else if empty {
-        vec![heading, String::new(), style("no activity in this range", "2"), String::new(), style("opencode.ai", "2")]
+        vec![heading, String::new(), style("no activity in this range", "2"), String::new(), style("agentxcode", "2")]
     } else {
         let mut lines = vec![heading, String::new()];
         lines.extend(render_activity(stats, options, palette, zone));
@@ -259,7 +259,7 @@ pub fn render_stats(stats: &SessionStatsInfo, options: &RenderOptions, palette: 
                 if stats.streak == 1 { "" } else { "s" }
             ),
             String::new(),
-            style("opencode.ai", "2"),
+            style("agentxcode", "2"),
         ]);
         lines
     };

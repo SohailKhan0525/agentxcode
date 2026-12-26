@@ -1,10 +1,6 @@
 import { STEALTH_MODELS, statModel } from "@opencode/data-core/domain/model-normalization"
 import { query } from "@solidjs/router"
 
-export const modelCatalogSourceUrl = "https://models.opencode.ai/catalog.json"
-export const modelCatalogPricingUrl = "https://models.opencode.ai/api.json"
-export const modelCatalogLabSourceUrl = "https://models.opencode.ai/labs"
-
 export type ModelCatalogCost = {
   input: number
   output: number
@@ -77,6 +73,11 @@ export async function loadModelCatalog() {
 }
 
 async function fetchModelCatalog() {
+  const base = process.env.AGENTXCODE_CATALOG_URL?.replace(/\/+$/, "")
+  if (!base) return buildModelCatalog({}, {}, {})
+  const modelCatalogSourceUrl = `${base}/catalog.json`
+  const modelCatalogPricingUrl = `${base}/api.json`
+  const modelCatalogLabSourceUrl = `${base}/labs`
   const [models, pricing, labs] = await Promise.all([
     fetchCatalogPayload(modelCatalogSourceUrl),
     fetchCatalogPayload(modelCatalogPricingUrl),

@@ -16,7 +16,6 @@ import {
   google,
   meta,
   minimax,
-  opencode,
   openai,
   openaiCompatible,
   openrouter,
@@ -205,6 +204,8 @@ describe("public exports", () => {
   test("providers entry exports only built-in provider functions, not Provider", async () => {
     const providers = await import("@opencode/ai/providers")
     expect("Provider" in providers).toBe(false)
+    expect("opencode" in providers).toBe(false)
+    expect(Object.keys(manifest.exports).some((name) => name.startsWith("./providers/opencode"))).toBe(false)
     const entries = Object.entries(providers)
     expect(entries.filter(([name, value]) => typeof value !== "function" || name[0] !== name[0].toLowerCase())).toEqual(
       [],
@@ -257,7 +258,6 @@ describe("public exports", () => {
     expect(cloudflareAIGateway({ accountId: "fixture", gatewayApiKey: "fixture" }).model).toBeFunction()
     expect(cloudflareWorkersAI({ accountId: "fixture", apiKey: "fixture" }).model).toBeFunction()
     expect(typesafeAI().decision("jev-latest").api.name).toBe("system-one")
-    expect(opencode().decision("jev-latest").api.name).toBe("system-one")
     expect(vercelAIGateway().decision("typesafe-ai/jev", { api: "openai-decisions" }).api.name).toBe("openai-decisions")
     expect(baseten().decision("m", { api: "baseten-system-one" }).api.name).toBe("baseten-system-one")
     expect(digitalocean().decision("m", { api: "system-one" }).api.name).toBe("system-one")

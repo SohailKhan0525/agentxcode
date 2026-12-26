@@ -45,11 +45,13 @@ function providerIconsPlugin() {
 }
 
 async function fetchProviderIcons() {
-  const url = process.env.OPENCODE_MODELS_URL || "https://models.opencode.ai"
+  // The repository already contains provider icons. Only refresh from an explicit source.
+  const url = process.env.OPENCODE_MODELS_URL
+  if (!url) return
 
   const providers = await fetch(`${url}/api.json`)
     .then((res) => res.json())
-    .then((json) => Object.keys(json))
+    .then((json) => Object.keys(json).filter((id) => /^[a-z0-9_-]+$/i.test(id) && !["opencode", "opencode-go", "opencode-zen"].includes(id)))
 
   await Promise.all(
     providers.map((provider) =>

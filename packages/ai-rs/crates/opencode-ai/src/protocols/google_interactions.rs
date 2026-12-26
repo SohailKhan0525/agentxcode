@@ -1,7 +1,7 @@
 //! Google Interactions wire protocol (`POST /interactions`, HTTP/SSE).
 //!
-//! Port of `packages/ai/src/protocols/google-interactions.ts` — shared by Google AI Studio,
-//! Vertex AI Interactions, and OpenCode Zen/Go Interactions routes. Supports native `system_input`
+//! Port of `packages/ai/src/protocols/google-interactions.ts` — shared by Google AI Studio
+//! and Vertex AI Interactions. Supports native `system_input`
 //! and in-place tool updates, thought/tool signature replay, server-side `previous_interaction_id`
 //! continuation, and multi-hop `requires_continuation` / network-drop resume.
 

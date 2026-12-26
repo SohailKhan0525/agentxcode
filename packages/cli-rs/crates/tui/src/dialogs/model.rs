@@ -72,18 +72,8 @@ struct Catalog {
 
 /// The provider order, copied from the desktop app's `popularProviders`
 /// (`packages/app/src/providers/catalog/order.ts`); other providers follow by name.
-const POPULAR_PROVIDERS: &[&str] = &[
-    "opencode-go",
-    "opencode",
-    "google-ai-plan",
-    "openai",
-    "anthropic",
-    "claude-agent",
-    "github-copilot",
-    "google",
-    "openrouter",
-    "vercel",
-];
+const POPULAR_PROVIDERS: &[&str] =
+    &["google-ai-plan", "openai", "anthropic", "claude-agent", "github-copilot", "google", "openrouter", "vercel"];
 
 /// The tier of a search match, best first: the lowercase `search` names the
 /// row's provider (its name or ID starts with it); the title starts with it, or each of its words starts a title word;
@@ -111,7 +101,11 @@ const DISCOVERY: Duration = Duration::from_secs(10);
 
 pub fn show(local: &Rc<Local>, integration: Option<String>) {
     if !local.connected() && integration.is_none() {
-        crate::dialogs::free_models::show(local);
+        if local.models(|models| models.iter().any(crate::dialogs::free_models::available)) {
+            crate::dialogs::free_models::show(local);
+        } else {
+            connect(local);
+        }
         return;
     }
     // Right after a sign-in, some providers are still discovering their models, such as a LiteLLM proxy's
@@ -343,14 +337,14 @@ impl Catalog {
             recents.iter().filter(|item| !favorites_set.contains(&key(item))).cloned().collect();
         let recent_options = section(&recent_items, "Recent");
 
-        // OpenCode's own free models get their own group at the end of the list instead of joining "OpenCode".
-        let free_group =
-            |model: &ModelInfo| integration.is_none() && model.provider_id.0 == "opencode" && is_free(model);
         let mut rows: Vec<Row> = index
             .map(ModelIndex::models)
             .unwrap_or_default()
             .iter()
-            .filter(|model| !matches!(model.status, ModelInfoStatus::Deprecated))
+            .filter(|model| {
+                !opencode_local::model_pref::is_hosted_provider(&model.provider_id.0)
+                    && !matches!(model.status, ModelInfoStatus::Deprecated)
+            })
             .filter(|model| {
                 integration.is_none_or(|id| {
                     model.provider_id.0 == id
@@ -366,7 +360,7 @@ impl Catalog {
                     value: Model::new(&model.provider_id.0, &model.id),
                     provider_name: name.clone(),
                     title: model.name.clone(),
-                    category: connected.then(|| if free_group(model) { "Free".to_owned() } else { name }),
+                    category: connected.then_some(name),
                     favorite: favorite_now_set.contains(&model_key),
                     free: is_free(model),
                     priority: priority_set.contains(&model_key),
@@ -517,8 +511,6 @@ impl Catalog {
             return rows.into_iter().map(option).collect();
         }
         // A model under Favorites or Recent stays in its provider group too.
-        let (free, paid): (Vec<&Row>, Vec<&Row>) =
-            self.rows.iter().partition(|row| row.category.as_deref() == Some("Free"));
         // A deprecated favorite has no row, and keeps its provider inline.
         let pinned = |mut option: SelectOption<Model>| {
             if let Some(row) = self.rows.iter().find(|row| row.value == option.value) {
@@ -531,8 +523,7 @@ impl Catalog {
             .chain(&self.recents)
             .cloned()
             .map(pinned)
-            .chain(self.collapsed(paid, option))
-            .chain(self.collapsed(free, option))
+            .chain(self.collapsed(self.rows.iter().collect(), option))
             .collect()
     }
 }
@@ -792,7 +783,6 @@ pub fn install(tui: &Rc<Tui>) {
         }
     }
     let listener = local.subscribe(bind!(local, |local| {
-        local.load_served_usage();
         usage_alerts(&local);
     }));
     local.layers.borrow_mut().push(listener);

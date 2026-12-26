@@ -50,7 +50,7 @@ fn setup(setup: &mut abi::Setup) -> Result<(), String> {
     });
     // Fetch on each mount and discard replies after unmount.
     let mounted = state.clone();
-    // The calendar and the logo compute their colors from the theme's, so a theme change calls the view (the 1.x route
+    // The calendar computes its colors from the theme's, so a theme change calls the view (the 1.x route
     // rendered again on one).
     let page = page.palette().mounts().on(move |host, event| {
         let Event::Mount { mounted: mount, .. } = event else { return Handled::Pass };
@@ -156,11 +156,11 @@ fn poster(read: &dyn Read, stats: &SessionStatsInfo) -> Node {
     let total = number(tokens);
     let mut children = Vec::new();
     let title =
-        vec![bold("opencode / stats", "text.base"), text(dates(stats.range.from, stats.range.to), "text.muted")];
+        vec![bold("agentxcode / stats", "text.base"), text(dates(stats.range.from, stats.range.to), "text.muted")];
     let title = if width < 44 { Node::column(title) } else { Node::row(title) };
     children.push(title.justify(Justify::SpaceBetween).layout(full()));
     if !compact {
-        children.push(logo(read, columns, rows));
+        children.push(logo(width));
     }
     let letters: Option<Vec<&[&str; 5]>> =
         total.chars().map(|char| DIGITS.iter().find(|(key, _)| *key == char).map(|(_, rows)| rows)).collect();
@@ -190,7 +190,7 @@ fn poster(read: &dyn Read, stats: &SessionStatsInfo) -> Node {
         })
         .collect();
     children.push(Node::row(metrics).justify(Justify::SpaceAround).layout(full()));
-    children.push(Node::row(vec![text("opencode.ai", "text.base")]).justify(Justify::End).layout(full()));
+    children.push(Node::row(vec![text("agentxcode", "text.base")]).justify(Justify::End).layout(full()));
     Node::column(children)
         .align(Align::Center)
         .gap(if compact { 1 } else { 2 })
@@ -237,52 +237,19 @@ fn calendar(read: &dyn Read, stats: &SessionStatsInfo, width: u16) -> Node {
     Node::column(rows).align(Align::Center)
 }
 
-fn logo(read: &dyn Read, width: u16, height: u16) -> Node {
-    use crate::routes::home::{GO_RIGHT, LOGO_LEFT, LOGO_RIGHT};
-    let (base, muted, background) =
-        (color(read, "text.base"), color(read, "text.muted"), color(read, "background.base"));
-    let line = |left: Option<&str>, right: Option<&str>| {
-        let mut row = Vec::new();
-        if let Some(left) = left {
-            row.push(Node::text(spans(left, muted, background, false)).unselectable());
-        }
-        if let Some(right) = right {
-            row.push(Node::text(spans(right, base, background, true)).unselectable());
-        }
-        Node::row(row).gap(1)
-    };
-    let rows: Vec<Node> = if height < 12 {
-        Vec::new()
-    } else if width < 22 {
-        GO_RIGHT[1..].iter().map(|right| line(None, Some(right))).collect()
-    } else if width < 44 {
-        LOGO_LEFT[1..]
-            .iter()
-            .map(|left| line(Some(left), None))
-            .chain(LOGO_RIGHT.iter().map(|right| line(None, Some(right))))
-            .collect()
-    } else {
-        LOGO_LEFT.iter().zip(LOGO_RIGHT).map(|(left, right)| line(Some(left), Some(right))).collect()
-    };
-    Node::column(rows).layout(Layout::default().shrink(false))
-}
-
-/// `renderLine`: one span per cell, so each shadow cell gets its own colors.
-fn spans(line: &str, fg: Color, background: Color, bold: bool) -> Vec<Span> {
-    let shadow = rgba(tint(background, fg, 0.25));
-    let fg = rgba(fg);
-    line.chars()
-        .map(|char| {
-            let (text, fg, bg) = match char {
-                '_' => (' ', fg, Some(shadow)),
-                '^' => ('▀', fg, Some(shadow)),
-                '~' => ('▀', shadow, None),
-                ',' => ('▄', shadow, None),
-                char => (char, fg, None),
-            };
-            Span { bold, bg: bg.map(Into::into), ..Span::new(text).fg(fg) }
+fn logo(width: u16) -> Node {
+    use crate::routes::home::{LOGO_LEFT, LOGO_RIGHT};
+    if usize::from(width) < LOGO_LEFT[0].len() + LOGO_RIGHT[0].len() + 1 {
+        return bold("AGENTXCODE", "text.base").unselectable();
+    }
+    let lines = LOGO_LEFT
+        .into_iter()
+        .zip(LOGO_RIGHT)
+        .map(|(left, right)| {
+            Node::row(vec![text(left, "text.muted").unselectable(), bold(right, "text.base").unselectable()]).gap(1)
         })
-        .collect()
+        .collect();
+    Node::column(lines).layout(Layout::default().shrink(false))
 }
 
 fn color(read: &dyn Read, token: &str) -> Color {

@@ -7,7 +7,7 @@ use indexmap::IndexMap;
 use opentui::native::{ProgramKind, ProgramState, ProgramStatus};
 use regex::Regex;
 
-const APP: &str = "opencode";
+const APP: &str = "agentxcode";
 const ROOT: &str = "";
 
 #[derive(Clone, Debug, PartialEq)]

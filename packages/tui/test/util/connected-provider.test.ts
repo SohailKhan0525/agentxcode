@@ -10,6 +10,15 @@ describe("hasConnectedProvider", () => {
     ["nothing listed", { integrations: [], providers: [], models: [] }, false],
     ["only OpenCode's keyless models", { integrations: [{ connections: [] }], providers, models: [opencode] }, false],
     [
+      "legacy hosted credentials and models",
+      {
+        integrations: [{ id: "opencode", connections: [{ type: "env", name: "OPENCODE_API_KEY" }] }],
+        providers: [{ id: "opencode-go" }],
+        models: [{ ...opencode, providerID: "opencode-go" }],
+      },
+      false,
+    ],
+    [
       "a stored credential",
       {
         integrations: [

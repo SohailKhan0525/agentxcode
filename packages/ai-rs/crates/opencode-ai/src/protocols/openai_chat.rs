@@ -2,8 +2,7 @@
 //!
 //! Port of `packages/ai/src/protocols/openai-chat.ts` — shared by OpenAI Chat,
 //! OpenAI-compatible hosts (TogetherAI, Cerebras, DeepInfra, DeepSeek, Fireworks,
-//! Groq, OpenRouter, Venice, DigitalOcean, Vercel AI Gateway, Cloudflare, ...),
-//! and OpenCode Zen/Go Chat routes.
+//! Groq, OpenRouter, Venice, DigitalOcean, Vercel AI Gateway, Cloudflare, ...).
 
 use std::borrow::Cow;
 use std::collections::HashSet;

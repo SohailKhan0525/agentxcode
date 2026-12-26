@@ -33,7 +33,6 @@ const catalogIDs: Record<string, string> = {
   bedrock: "amazon-bedrock",
   fireworks: "fireworks-ai",
   gemini: "google",
-  "opencode-zen": "opencode",
   vertex: "google-vertex",
 }
 // When the provider's own catalog doesn't know a model, its maker's entry has the limits and capabilities.

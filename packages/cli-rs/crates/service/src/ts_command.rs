@@ -1,4 +1,4 @@
-//! Resolves the server binary from `OPENCODE_TS_BIN`, the bundled `opencode` beside the client, or `PATH`, in that
+//! Resolves the server binary from `AGENTXCODE_SERVER_BIN`, the bundled `agentxcode-server` beside the client, or `PATH`, in that
 //! order.
 
 use std::ffi::OsString;
@@ -13,16 +13,17 @@ pub struct TsCommand {
 
 impl TsCommand {
     /// The variable that names the TypeScript binary.
-    pub const VAR: &str = "OPENCODE_TS_BIN";
+    pub const VAR: &str = "AGENTXCODE_SERVER_BIN";
+    pub(crate) const OVERRIDES: [&str; 2] = [Self::VAR, "OPENCODE_TS_BIN"];
 
     pub fn from_env() -> Self {
         Self::from_vars(|name| std::env::var_os(name))
     }
 
-    /// `OPENCODE_TS_BIN` (one executable path; an empty value counts as unset), else the `opencode`
-    /// installed beside this executable ([`opencode_util::bundle::server`]), else `opencode`, found on
-    /// `PATH` when it runs. On Windows `opencode` is looked up here, through `PATHEXT`, because
-    /// `Command` finds only `opencode.exe` and npm installs an `opencode.cmd` shim.
+    /// `AGENTXCODE_SERVER_BIN` (one executable path; an empty value counts as unset), else the `agentxcode-server`
+    /// installed beside this executable ([`opencode_util::bundle::server`]), else `agentxcode-server`, found on
+    /// `PATH` when it runs. On Windows `agentxcode-server` is looked up here, through `PATHEXT`, because
+    /// `Command` finds only `agentxcode-server.exe` and npm installs an `agentxcode-server.cmd` shim.
     pub fn from_vars(var: impl Fn(&str) -> Option<OsString>) -> Self {
         Self::resolve(var, cfg!(windows), opencode_util::bundle::server())
     }
@@ -30,7 +31,13 @@ impl TsCommand {
     /// `from_vars` as it runs on Windows when `windows` is set, so tests on other systems reach the lookup,
     /// with `bundled` as the binary beside this executable.
     pub fn resolve(var: impl Fn(&str) -> Option<OsString>, windows: bool, bundled: Option<PathBuf>) -> Self {
-        if let Some(program) = var(Self::VAR).filter(|program| !program.is_empty()) {
+        if let Some(program) = Self::OVERRIDES.into_iter().filter_map(&var).find(|program| !program.is_empty()) {
+            // A source checkout can start the local server with Bun. Require an
+            // explicit absolute path. A relative project file must never shadow it.
+            let path = Path::new(&program);
+            if path.is_absolute() && path.extension().is_some_and(|ext| ext == "ts") {
+                return Self { program: "bun".into(), args: vec!["--no-install".into(), program] };
+            }
             return Self::new(program);
         }
         if let Some(bundled) = bundled {
@@ -41,7 +48,7 @@ impl TsCommand {
                 search(
                     &path,
                     var("PATHEXT").as_deref(),
-                    "opencode",
+                    "agentxcode-server",
                     |path| path.is_file(),
                     |path| std::fs::read_to_string(path).ok(),
                 )
@@ -49,19 +56,19 @@ impl TsCommand {
         } else {
             None
         };
-        Self::new(found.map_or_else(|| "opencode".into(), PathBuf::into_os_string))
+        Self::new(found.map_or_else(|| "agentxcode-server".into(), PathBuf::into_os_string))
     }
 
     pub fn new(program: impl Into<OsString>) -> Self {
         Self { program: program.into(), args: Vec::new() }
     }
 
-    /// `opencode serve --service`.
+    /// `agentxcode-server serve --service`.
     pub fn service(&self) -> Vec<OsString> {
         self.with(&["serve", "--service"])
     }
 
-    /// `opencode serve --stdio --port 0`.
+    /// `agentxcode-server serve --stdio --port 0`.
     pub fn standalone(&self) -> Vec<OsString> {
         self.with(&["serve", "--stdio", "--port", "0"])
     }
@@ -152,26 +159,54 @@ mod tests {
     use super::*;
 
     #[test]
+    fn absolute_server_source_preserves_spaces_and_service_arguments() {
+        let script = std::env::temp_dir().join("folder with spaces").join("index.ts");
+        let server = TsCommand::resolve(
+            |name| (name == TsCommand::VAR).then(|| script.clone().into_os_string()),
+            cfg!(windows),
+            None,
+        );
+        assert_eq!(server.program, "bun");
+        assert_eq!(server.args[1], script.as_os_str());
+        assert_eq!(server.service()[3..], ["serve", "--service"]);
+    }
+
+    #[test]
     fn the_variable_wins_and_empty_means_unset() {
         let from = |value: Option<&str>| {
-            TsCommand::from_vars(|name| (name == "OPENCODE_TS_BIN").then_some(value).flatten().map(OsString::from))
+            TsCommand::from_vars(|name| {
+                (name == "AGENTXCODE_SERVER_BIN").then_some(value).flatten().map(OsString::from)
+            })
         };
-        assert_eq!(from(None).program, "opencode");
-        assert_eq!(from(Some("")).program, "opencode");
+        assert_eq!(from(None).program, "agentxcode-server");
+        assert_eq!(from(Some("")).program, "agentxcode-server");
         assert_eq!(from(Some("/x/opencode")).program, "/x/opencode");
         // Expected (the bundled layout): the bundled binary comes after the variable and before `PATH`.
         let path = |name: &str| (name == "PATH").then(|| OsString::from("/usr/bin"));
         for windows in [false, true] {
             let with = |var: &dyn Fn(&str) -> Option<OsString>| {
-                TsCommand::resolve(var, windows, Some(PathBuf::from("/lib/oc/opencode"))).program
+                TsCommand::resolve(var, windows, Some(PathBuf::from("/lib/oc/agentxcode-server"))).program
             };
-            assert_eq!(with(&path), "/lib/oc/opencode");
+            assert_eq!(with(&path), "/lib/oc/agentxcode-server");
             assert_eq!(
                 with(&|name| if name == TsCommand::VAR { Some("".into()) } else { path(name) }),
-                "/lib/oc/opencode"
+                "/lib/oc/agentxcode-server"
             );
             assert_eq!(with(&|name| (name == TsCommand::VAR).then(|| "/x/opencode".into())), "/x/opencode");
         }
+        let explicit = |primary: &str| {
+            TsCommand::resolve(
+                |name| match name {
+                    "AGENTXCODE_SERVER_BIN" => Some(primary.into()),
+                    "OPENCODE_TS_BIN" => Some("/legacy/opencode".into()),
+                    _ => None,
+                },
+                false,
+                Some("/bundle/agentxcode-server".into()),
+            )
+        };
+        assert_eq!(explicit("/new/server").program, "/new/server");
+        assert_eq!(explicit("").program, "/legacy/opencode");
         let mut command = TsCommand::new("bun");
         command.args.push("cli.ts".into());
         assert_eq!(command.service(), ["bun", "cli.ts", "serve", "--service"]);
@@ -233,8 +268,8 @@ mod tests {
     #[test]
     fn a_found_cmd_shim_spawns_with_its_arguments() {
         let dir = opencode_util::temp::tempdir().unwrap();
-        std::fs::write(dir.path().join("opencode"), "#!/bin/sh\n").unwrap();
-        std::fs::write(dir.path().join("opencode.cmd"), "@ECHO off\r\nECHO %*\r\n").unwrap();
+        std::fs::write(dir.path().join("agentxcode-server"), "#!/bin/sh\n").unwrap();
+        std::fs::write(dir.path().join("agentxcode-server.cmd"), "@ECHO off\r\nECHO %*\r\n").unwrap();
         let ts = TsCommand::resolve(
             |name| match name {
                 "PATH" => Some(dir.path().into()),
@@ -244,7 +279,7 @@ mod tests {
             true,
             None,
         );
-        assert_eq!(ts.program, dir.path().join("opencode.cmd"));
+        assert_eq!(ts.program, dir.path().join("agentxcode-server.cmd"));
         let command = ts.with(&["serve", "--stdio", "a b"]);
         let output = std::process::Command::new(&command[0]).args(&command[1..]).output().unwrap();
         assert!(output.status.success(), "{output:?}");

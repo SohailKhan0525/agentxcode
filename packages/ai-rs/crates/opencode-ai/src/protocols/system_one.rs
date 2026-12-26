@@ -1,6 +1,6 @@
 //! System One wire protocol (`POST /systemone`).
 //!
-//! Port of `packages/ai/src/protocols/system-one.ts`. Shared by TypeSafeAI, OpenCode,
+//! Port of `packages/ai/src/protocols/system-one.ts`. Shared by TypeSafeAI,
 //! OpenRouter, DigitalOcean, Baseten, Cloudflare Run Decisions, and OpenAI-compatible hosts.
 
 use std::collections::{BTreeMap, HashSet};

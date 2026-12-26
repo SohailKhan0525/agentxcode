@@ -611,30 +611,6 @@ export const GENERATED_PROVIDER_PACKAGES: Readonly<Record<string, GeneratedProvi
     api: "openai-transcription",
     auth: "api-key",
   },
-  "@opencode/ai/providers/opencode": {
-    load: () => import("@opencode/ai/providers/opencode"),
-    provider: "opencode",
-    api: "chat-completions",
-    auth: "api-key",
-  },
-  "@opencode/ai/providers/opencode/decisions": {
-    load: () => import("@opencode/ai/providers/opencode/decisions"),
-    provider: "opencode",
-    api: "system-one",
-    auth: "api-key",
-  },
-  "@opencode/ai/providers/opencode/speech": {
-    load: () => import("@opencode/ai/providers/opencode/speech"),
-    provider: "opencode",
-    api: "openai-speech",
-    auth: "api-key",
-  },
-  "@opencode/ai/providers/opencode/transcriptions": {
-    load: () => import("@opencode/ai/providers/opencode/transcriptions"),
-    provider: "opencode",
-    api: "openai-transcription",
-    auth: "api-key",
-  },
   "@opencode/ai/providers/openrouter": {
     load: () => import("@opencode/ai/providers/openrouter"),
     provider: "openrouter",

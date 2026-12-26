@@ -642,7 +642,6 @@ const PROVIDER_API_PROTOCOLS: Readonly<Record<string, Protocol>> = {
 // Multi-API root entrypoints whose model-ID dispatch differs from their probed default API.
 const PACKAGE_OVERRIDES: Readonly<Record<string, Protocol | undefined>> = {
   "@opencode/ai/providers/vercel-ai-gateway": vercelGateway,
-  "@opencode/ai/providers/opencode": undefined,
 }
 
 // AI SDK packages that aren't bundled `@opencode/ai` entrypoints.

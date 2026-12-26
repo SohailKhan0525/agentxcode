@@ -26,6 +26,7 @@ import { Provider } from "./provider.js"
 import { acceptsLiteLLMToken, isLiteLLMProvider } from "./oauth/litellm.js"
 import { inheritedSettings, transcriptionEntrypoints } from "./model/inherit.js"
 import { ProviderPackages } from "./provider-packages.js"
+import { hostedEndpoint } from "./model-source.js"
 
 export class VariantUnavailableError extends Schema.TaggedError<VariantUnavailableError>()(
   "SessionRunnerModel.VariantUnavailableError",
@@ -293,7 +294,7 @@ const resolveCatalogModel = Effect.fn("ModelResolver.resolveCatalogModel")(funct
           http: {
             ...built.options?.http,
             timeout: { total: timeouts.timeout, headers: timeouts.headerTimeout, chunk: timeouts.chunkTimeout },
-            encoding: defaultEncoding(resolved, configured, built.api.baseURL),
+            encoding: Provider.encoding(configured),
             tls: Provider.tls(configured),
           },
         },
@@ -343,29 +344,6 @@ const capabilities = (base: LanguageModel["capabilities"], compatibility: Compat
 
 const ANTHROPIC_TARGETS = ["tools", "system", "messages"] as const
 const QWEN_TARGETS = ["system", "messages"] as const
-
-const gzipProviders = new Set<string>([Provider.ID.opencode, "opencode-go"])
-
-const isOpencodeHost = (value: string | undefined) => {
-  if (!value || !URL.canParse(value)) return false
-  const url = new URL(value)
-  if (url.protocol !== "https:") return false
-  const host = url.hostname.toLowerCase()
-  return host === "opencode.ai" || host.endsWith(".opencode.ai")
-}
-
-const defaultEncoding = (
-  resolved: RuntimeInfo,
-  configured: Readonly<Record<string, unknown>>,
-  baseURL: string | undefined,
-) => {
-  const explicit = Provider.encoding(configured)
-  if (explicit !== undefined) return explicit
-  if (["1", "true"].includes(globalThis.process?.env?.OPENCODE_DISABLE_GZIP?.toLowerCase() ?? "")) return undefined
-  return gzipProviders.has(resolved.canonical ?? resolved.providerID) && isOpencodeHost(baseURL)
-    ? ("gzip" as const)
-    : undefined
-}
 
 // Connection settings a provider's plugin sets or reads for the whole provider, which only its own package paths take.
 // Its models on other packages (Azure's Claude models on anthropic-compatible) would send them as provider options.
@@ -479,7 +457,7 @@ function prepareRuntimeModel(model: RuntimeInfo) {
 function validateProviderVariables(
   model: RuntimeInfo,
   resolved: LanguageModel,
-): Effect.Effect<LanguageModel, UnresolvedProviderVariablesError> {
+): Effect.Effect<LanguageModel, UnresolvedProviderVariablesError | ModelConfigurationError> {
   const baseURL = resolved.api.baseURL
   if (typeof baseURL !== "string") return Effect.succeed(resolved)
   const failure = unresolvedProviderVariables(model, baseURL)
@@ -489,7 +467,7 @@ function validateProviderVariables(
 function prepareProviderSettings(
   model: RuntimeInfo,
   settings: Readonly<Record<string, unknown>>,
-): Effect.Effect<Readonly<Record<string, unknown>>, UnresolvedProviderVariablesError> {
+): Effect.Effect<Readonly<Record<string, unknown>>, UnresolvedProviderVariablesError | ModelConfigurationError> {
   const baseURL = settings.baseURL
   if (typeof baseURL !== "string") return Effect.succeed(settings)
   return prepareProviderURL(model, baseURL, settings).pipe(
@@ -501,8 +479,7 @@ function prepareProviderURL(
   model: RuntimeInfo,
   baseURL: string,
   settings: Readonly<Record<string, unknown>>,
-): Effect.Effect<string, UnresolvedProviderVariablesError> {
-  if (!baseURL.includes("${")) return Effect.succeed(baseURL)
+): Effect.Effect<string, UnresolvedProviderVariablesError | ModelConfigurationError> {
   // Catalog Bedrock URLs are model settings while `region` is a provider setting, so they only meet here.
   const prepared = baseURL.replace(
     /\$\{([^}]+)\}/g,
@@ -515,6 +492,13 @@ function prepareProviderURL(
 }
 
 function unresolvedProviderVariables(model: RuntimeInfo, baseURL: string) {
+  if (hostedEndpoint(baseURL))
+    return new ModelConfigurationError({
+      providerID: model.providerID,
+      modelID: model.id,
+      package: model.package ?? "unknown",
+      detail: "This hosted model endpoint is unavailable. Choose another provider.",
+    })
   const variables = new Set(Array.from(baseURL.matchAll(/\$\{([^}]+)\}/g), (match) => match[1]))
   if (variables.size === 0) return
   return new UnresolvedProviderVariablesError({

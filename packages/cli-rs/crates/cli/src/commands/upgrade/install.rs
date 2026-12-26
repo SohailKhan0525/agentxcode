@@ -16,7 +16,7 @@ use tar::EntryType;
 
 use super::INTERRUPTED;
 
-const CLIENT: &str = if cfg!(windows) { "opencode-native.exe" } else { "opencode-native" };
+const CLIENT: &str = if cfg!(windows) { "agentxcode.exe" } else { "agentxcode" };
 
 /// The server's version, which a release ships beside it.
 const SERVER_VERSION: &str = "opencode.version";
@@ -25,7 +25,7 @@ const SERVER_VERSION: &str = "opencode.version";
 pub const STAGING: &str = ".opencode-upgrade-";
 
 /// Where a swap moves the files it replaces, in a folder named like its staging folder.
-const OLD: &str = ".opencode-native-old";
+const OLD: &str = ".agentxcode-old";
 
 /// Written into a backup once its swap is done: only then may [`sweep`] delete it, never mid-swap, after a crash or
 /// after an undo that failed.
@@ -159,9 +159,9 @@ impl Fs for RealFs {
     }
 }
 
-/// Moves each entry of `unpacked` into `dir`, after the entry it replaces moves to a backup in `.opencode-native-old`.
+/// Moves each entry of `unpacked` into `dir`, after the entry it replaces moves to a backup in `.agentxcode-old`.
 /// Each move is a rename inside `dir`, so a running program keeps its file and none is written in place. A failed move
-/// undoes the ones before it; what cannot be put back stays in an `opencode-native-backup-…` folder in `dir`, or in
+/// undoes the ones before it; what cannot be put back stays in an `agentxcode-backup-…` folder in `dir`, or in
 /// the backup when that cannot move, and no sweep deletes either.
 pub fn replace(fs: &impl Fs, dir: &Path, staging: &Path, unpacked: &Path) -> error::Result<()> {
     let mut names = fs.list(unpacked)?;
@@ -176,7 +176,7 @@ pub fn replace(fs: &impl Fs, dir: &Path, staging: &Path, unpacked: &Path) -> err
         return Ok(());
     };
     if !failure.restored {
-        let kept = dir.join(id.to_string_lossy().replacen(STAGING, "opencode-native-backup-", 1));
+        let kept = dir.join(id.to_string_lossy().replacen(STAGING, "agentxcode-backup-", 1));
         if fs.rename(&backup, &kept).is_ok() {
             failure.kept = kept;
         }
@@ -243,8 +243,8 @@ pub fn check_dir(executable: &Path, dir: &Path) -> error::Result<()> {
     let server = fs::symlink_metadata(dir.join(SERVER)).is_ok_and(|meta| meta.is_file());
     if !server || !dir.join(SERVER_VERSION).is_file() {
         bail!(
-            "{} is not an opencode-native release folder, which has its own opencode and opencode.version beside \
-             opencode-native. Unpack a release into a folder of its own and link opencode-native from there",
+            "{} is not an agentxcode release folder, which has its own agentxcode-server and opencode.version beside \
+             agentxcode. Unpack a release into a folder of its own and link agentxcode from there",
             dir.display()
         );
     }
@@ -256,7 +256,7 @@ pub fn lock(locks: &Path) -> Result<lock::Lock, lock::Error> {
     lock::acquire(locks, "native-upgrade", &lock::Options { timeout: Duration::ZERO, ..Default::default() })
 }
 
-/// Deletes the staging folders in `dir`, which hold only downloads, and the backups in `.opencode-native-old` whose swap
+/// Deletes the staging folders in `dir`, which hold only downloads, and the backups in `.agentxcode-old` whose swap
 /// marked them done: all but programs that still run, and the marker until nothing else is left. Nothing else; only
 /// under [`lock`], so a running upgrade keeps its own.
 pub fn sweep(fs: &impl Fs, dir: &Path) {
@@ -304,7 +304,7 @@ mod tests {
     use opencode_util::hash::sha256_hex;
     use opencode_util::temp::{TempDir, tempdir};
 
-    const NAME: &str = "opencode-native-1.2.3-test";
+    const NAME: &str = "agentxcode-1.2.3-test";
 
     type Entry = (String, &'static str, EntryType);
 
@@ -425,8 +425,8 @@ mod tests {
     fn only_a_release_folder_is_replaced() {
         let dir = tempdir().unwrap();
         let client = dir.path().join(CLIENT);
-        let refused = |dir: &Path| check_dir(&client, dir).unwrap_err().to_string().contains("not an opencode-native");
-        assert!(refused(dir.path()), "a lone opencode-native, as in ~/.local/bin");
+        let refused = |dir: &Path| check_dir(&client, dir).unwrap_err().to_string().contains("not an agentxcode");
+        assert!(refused(dir.path()), "a lone agentxcode, as in ~/.local/bin");
         write(dir.path(), &[(SERVER, "a separate TypeScript install")]);
         assert!(refused(dir.path()), "no opencode.version");
         write(dir.path(), &[(SERVER_VERSION, "1.0.0")]);
@@ -437,7 +437,7 @@ mod tests {
             std::os::unix::fs::symlink("/usr/bin/opencode", dir.path().join(SERVER)).unwrap();
             assert!(refused(dir.path()), "a link to another install");
         }
-        for owned in ["/opt/homebrew/Cellar/opencode-native/1.0/bin", "/nix/store/abc-opencode-native/bin"] {
+        for owned in ["/opt/homebrew/Cellar/agentxcode/1.0/bin", "/nix/store/abc-agentxcode/bin"] {
             assert!(check_dir(&Path::new(owned).join(CLIENT), dir.path()).unwrap_err().to_string().contains("package"));
         }
     }

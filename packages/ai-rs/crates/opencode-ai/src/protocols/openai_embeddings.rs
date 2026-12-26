@@ -2,7 +2,7 @@
 //!
 //! Port of `packages/ai/src/protocols/openai-embeddings.ts`. Shared by OpenAI, OpenRouter,
 //! Vercel AI Gateway, Cohere compatibility API, DeepInfra, Fireworks, DigitalOcean, Alibaba,
-//! Azure, OpenCode, and OpenAI-compatible hosts.
+//! Azure, and OpenAI-compatible hosts.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

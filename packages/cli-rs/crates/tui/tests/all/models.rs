@@ -9,10 +9,8 @@ use std::time::Duration;
 use opencode_api::client::Client;
 use opencode_api::transport::{BoxFuture, Request, Response, Transport};
 use opencode_local::model_pref::Model;
-use opencode_local::storage::Storage;
 use opencode_parity::fixtures_dir;
 use opencode_store::{Data, Options as StoreOptions};
-use opencode_tui::dialogs::go_upsell::{self, Offer};
 use opencode_tui::dialogs::model;
 use opencode_tui::dialogs::{agent, usage, usage_model, variant};
 use opencode_tui::local::{Files, Local};
@@ -203,13 +201,13 @@ fn says_the_models_are_loading_right_after_a_sign_in() {
         let fixture = Server::new();
         fixture.models_empty.store(true, std::sync::atomic::Ordering::SeqCst);
         let kit = kit_with(90, 34, fixture.clone());
-        model::show(&kit.local, Some("opencode".into()));
+        model::show(&kit.local, Some("anthropic".into()));
         kit.wait_for("Loading models…");
         assert!(!kit.app.text().contains("No items available"), "{}", kit.app.text());
         if discovered {
             fixture.models_empty.store(false, std::sync::atomic::Ordering::SeqCst);
             kit.local.sync(&opencode_store::Changes::everything(&kit.data));
-            kit.wait_for("Big Pickle");
+            kit.wait_for("Claude Sonnet");
         } else {
             kit.app.advance(Duration::from_secs(10));
             kit.wait_for("No items available");
@@ -255,23 +253,21 @@ fn agent_and_variant_dialogs_match_typescript() {
 }
 
 #[test]
-fn usage_dialogs_match_typescript() {
+fn usage_dialogs_keep_model_budgets_without_gateway_limits() {
     let kit = kit(90, 34);
     usage::show(&kit.local);
     kit.wait_for("left");
-    support::wait_fixture(&kit.app, "E.16/usage");
-    kit.app.press("down");
-    kit.wait_for("Grok Code");
-    support::wait_fixture(&kit.app, "E.16/usage-down");
+    assert!(kit.app.text().contains("Claude Sonnet"));
+    assert!(!kit.app.text().contains("Grok Code"));
+    assert!(!kit.app.text().contains("GPT-5"));
     let sonnet = kit.local.models(|models| models[0].clone());
     usage_model::show(&kit.local, sonnet);
     kit.wait_for("remaining");
     support::wait_fixture(&kit.app, "E.16/usage-model");
 }
 
-/// The Go allowance comes above the Console limits.
 #[test]
-fn a_go_allowance_matches_typescript() {
+fn hosted_allowances_are_not_listed() {
     let mut server = Arc::into_inner(Server::new()).unwrap();
     let limits = &mut server.routes["/api/experimental/usage/limits"];
     let at = limits["budgets"][0]["resetsAt"].clone();
@@ -279,8 +275,8 @@ fn a_go_allowance_matches_typescript() {
     limits["go"] = json!({ "rolling": meter(100.0), "weekly": meter(61.5), "monthly": meter(0.4) });
     let kit = kit_with(90, 34, Arc::new(server));
     usage::show(&kit.local);
-    kit.wait_for("5-hour");
-    support::wait_fixture(&kit.app, "E.16/usage-go");
+    kit.wait_for("left");
+    assert!(!kit.app.text().contains("5-hour"));
 }
 
 /// A limit on whole vendors names them as a list, and its price floor in dollars.
@@ -301,45 +297,6 @@ fn a_vendor_limit_names_its_vendors_and_its_price_floor() {
     let named =
         kit.app.wait_until(WAIT, || words().contains("Anthropic, OpenAI, and xAI models over $1,234.50 per 1M"));
     assert!(named, "{}", kit.app.text());
-}
-
-#[test]
-fn go_upsell_matches_typescript_when_compact() {
-    let kit = kit(80, 20);
-    go_upsell::show(&kit.local, Offer { can_continue: Rc::new(|| true), on_subscribe: Rc::new(|| {}) });
-    kit.wait_for("subscribe");
-    support::wait_fixture(&kit.app, "E.16/go-upsell");
-}
-
-#[test]
-fn go_upsell_art_moves_while_animations_run() {
-    let kit = kit(90, 34);
-    go_upsell::show(&kit.local, Offer { can_continue: Rc::new(|| true), on_subscribe: Rc::new(|| {}) });
-    kit.wait_for("subscribe");
-    let first = opencode_parity::Fixture::from_capture(&kit.app.render());
-    kit.app.advance(Duration::from_millis(500));
-    let later = opencode_parity::Fixture::from_capture(&kit.app.render());
-    assert!(!opencode_parity::compare(&first, &later).is_equal());
-}
-
-#[test]
-fn go_upsell_art_matches_typescript_when_still() {
-    let kit = kit(90, 34);
-    opencode_tui_ui::motion::set_running(&kit.app, false);
-    go_upsell::show(&kit.local, Offer { can_continue: Rc::new(|| true), on_subscribe: Rc::new(|| {}) });
-    kit.wait_for("subscribe");
-    support::wait_fixture(&kit.app, "E.16/go-upsell-art");
-    // Without truecolor the reference uses full blocks for the logo; this renderer keeps its half blocks.
-    let fixtures = opencode_parity::fixtures_dir();
-    let expected = opencode_parity::Fixture::load(fixtures.join("E.16/go-upsell-art-256.json")).unwrap();
-    let comparison = opencode_parity::compare(&expected, &opencode_parity::Fixture::from_capture(&kit.app.render()));
-    assert!(fixtures.join("../deviations/DLG07-go-upsell-art.md").exists());
-    assert_eq!(comparison.differences.len(), 7, "{comparison}");
-    assert!(
-        comparison.differences.iter().all(|&(x, y)| expected.cell(x, y).is_some_and(|cell| cell.symbol == "█")),
-        "{comparison}"
-    );
-    opencode_tui_ui::motion::set_running(&kit.app, true);
 }
 
 #[test]
@@ -654,33 +611,6 @@ fn model_json_is_shared_with_the_typescript_client() {
 }
 
 #[test]
-fn go_upsell_is_offered_once_a_day_and_remembers_dont_show() {
-    let h = mount();
-    let local = h.tui.local.clone();
-    let storage = Storage::new(&h.state, "test").unwrap();
-    let offer = || Offer { can_continue: Rc::new(|| true), on_subscribe: Rc::new(|| {}) };
-    let now = 1_800_000_000_000.0;
-    go_upsell::offer(&local, offer(), now);
-    h.wait_for("Free limit reached");
-    let stored = storage.load("go-upsell", &json!({})).unwrap();
-    assert_eq!(stored, json!({ "lastSeenAt": now as i64 }));
-    h.app.press("left");
-    h.app.press("return");
-    assert!(!h.tui.dialogs.is_open());
-    go_upsell::offer(&local, offer(), now + 1000.0);
-    h.app.wait_until(Duration::from_millis(200), || false);
-    assert!(!h.tui.dialogs.is_open());
-    go_upsell::offer(&local, offer(), now + 86_400_000.0);
-    h.wait_for("Free limit reached");
-    h.app.press("left");
-    h.app.press("left");
-    h.app.press("return");
-    let saved = h.app.wait_until(WAIT, || storage.load("go-upsell", &json!({})).unwrap()["dontShow"] == true);
-    assert!(saved, "{}", storage.load("go-upsell", &json!({})).unwrap());
-    assert_no_writes(&h.fixture);
-}
-
-#[test]
 fn lists_every_provider_of_the_integration_just_connected() {
     let dir = "/tmp/opencode/app";
     let fake = support::Fake::new(move |seen| match (seen.method.as_str(), seen.path.as_str()) {
@@ -691,9 +621,9 @@ fn lists_every_provider_of_the_integration_just_connected() {
             support::list(
                 dir,
                 json!([{
-                    "id": "opencode",
-                    "name": "OpenCode",
-                    "methods": [{ "type": "oauth", "id": "oauth", "label": "OpenCode account" }],
+                    "id": "gateway-a",
+                    "name": "Gateway A",
+                    "methods": [{ "type": "oauth", "id": "oauth", "label": "Gateway A account" }],
                     "connections": [{ "type": "credential", "id": "cred_1", "label": "Personal", "method": "oauth" }],
                 }]),
             ),
@@ -704,12 +634,12 @@ fn lists_every_provider_of_the_integration_just_connected() {
                 dir,
                 json!([
                     {
-                        "id": "opencode", "name": "Personal / OpenCode", "integrationID": "opencode",
-                        "activation": "enabled", "package": "opencode",
+                        "id": "gateway-a", "name": "Personal / Gateway A", "integrationID": "gateway-a",
+                        "activation": "enabled", "package": "gateway-a",
                     },
                     {
-                        "id": "opencode-go", "name": "OpenCode Go", "integrationID": "opencode",
-                        "activation": "enabled", "package": "opencode",
+                        "id": "gateway-b", "name": "Gateway B", "integrationID": "gateway-a",
+                        "activation": "enabled", "package": "gateway-a",
                     },
                     { "id": "ollama", "name": "Ollama", "activation": "enabled", "package": "openai-compatible" },
                 ]),
@@ -720,8 +650,8 @@ fn lists_every_provider_of_the_integration_just_connected() {
             support::list(
                 dir,
                 json!([
-                    support::model("opencode", "zen", "Zen Model"),
-                    support::model("opencode-go", "go", "Go Model"),
+                    support::model("gateway-a", "first", "First Model"),
+                    support::model("gateway-b", "second", "Second Model"),
                     support::model("ollama", "local", "Local Model"),
                 ]),
             ),
@@ -738,10 +668,10 @@ fn lists_every_provider_of_the_integration_just_connected() {
     let h = support::mount(100, 34, deps);
     let local = h.tui.local.clone();
     assert!(h.app.wait_until(WAIT, || local.ready() && local.catalog_ready() && local.connected()));
-    model::show(&local, Some("opencode".into()));
+    model::show(&local, Some("gateway-a".into()));
     let screen = h.wait_for("Search models");
-    assert!(screen.contains("Zen Model"), "{screen}");
-    assert!(screen.contains("Go Model"), "{screen}");
+    assert!(screen.contains("First Model"), "{screen}");
+    assert!(screen.contains("Second Model"), "{screen}");
     assert!(!screen.contains("Local Model"), "{screen}");
 }
 
@@ -827,7 +757,7 @@ fn free_model_search_ties_keep_the_servers_order() {
     let provider = json!({ "id": "opencode", "name": "OpenCode", "activation": "auto", "package": "opencode" });
     let free = json!({ "cost": [{ "input": 0, "output": 0, "cache": { "read": 0, "write": 0 } }] });
     let models = ["Pickle 3", "Pickle 2", "Pickle 1", "Grok"]
-        .map(|name| support::merge(support::model("opencode", name, name), free.clone()));
+        .map(|name| support::merge(support::model("community", name, name), free.clone()));
     let (h, _home) = picker(provider, json!(models));
     h.wait_for("Free models");
     h.app.type_text("pickle");
@@ -873,7 +803,7 @@ fn the_detail_line_lists_the_facts_of_each_model() {
         let date = opencode_util::time::Date::from_days(info["time"]["released"].as_i64().unwrap() / 86_400_000);
         let month = format!("{} {}", opencode_util::time::MONTHS[date.month as usize - 1], date.year);
         // The catalog's models have a 1K context, no price unless free, and no status tag.
-        let free = (value.provider_id == "opencode").then_some("Free");
+        let free = (value.provider_id == "community").then_some("Free");
         let facts = ["1K context"].into_iter().chain(free).chain([month.as_str()]).collect::<Vec<_>>().join(" · ");
         let listed = model::options(&h.tui.local, info["name"].as_str().unwrap());
         let row = listed.iter().find(|row| row.value == value).unwrap();
@@ -980,7 +910,7 @@ fn models_of(models: &Value) -> Vec<Model> {
 /// family, so a model's versions are those whose titles differ only in their version numbers.
 fn corpus_catalog() -> (Value, Value) {
     const PROVIDERS: &[(&str, &str)] = &[
-        ("opencode", "OpenCode"),
+        ("community", "Community"),
         ("openai", "OpenAI"),
         ("anthropic", "Anthropic"),
         ("github-copilot", "GitHub Copilot"),
@@ -988,7 +918,7 @@ fn corpus_catalog() -> (Value, Value) {
         ("digitalocean", "DigitalOcean"),
     ];
     const MODELS: &[(&str, &str, &str, &str)] = &[
-        ("opencode", "big-pickle", "Big Pickle", "2025-10-17"),
+        ("community", "local-model", "Local Model", "2025-10-17"),
         ("openai", "gpt-6.2-sol", "GPT-6.2 Sol", "2026-11-17"),
         ("openai", "gpt-6.2-astra", "GPT-6.2 Astra", "2026-11-17"),
         ("openai", "gpt-6.1-terra", "GPT-6.1 Terra", "2026-10-26"),
@@ -1015,7 +945,7 @@ fn corpus_catalog() -> (Value, Value) {
         .map(|&(provider, id, name, date)| {
             let released = opencode_util::time::Date::parse(date).unwrap().days() * 86_400_000;
             let mut extra = json!({ "time": { "released": released }, "family": provider });
-            if provider == "opencode" {
+            if provider == "community" {
                 extra["cost"] = json!([{ "input": 0, "output": 0, "cache": { "read": 0, "write": 0 } }]);
             }
             if id == "gpt-6-astra" {
@@ -1063,7 +993,7 @@ fn serve(providers: Value, models: Value) -> (support::Harness, opencode_util::t
     (h, home)
 }
 #[test]
-fn opens_the_free_models_list_without_a_connection_or_a_configured_provider() {
+fn opens_connect_when_only_hosted_models_are_advertised() {
     let dir = "/tmp/opencode/app";
     let free = support::merge(
         support::model("opencode", "free", "Free Model"),
@@ -1098,23 +1028,9 @@ fn opens_the_free_models_list_without_a_connection_or_a_configured_provider() {
             && !local.providers(|providers| providers.is_empty())
     }));
     model::show(&local, None);
-    h.wait_for("Free models");
-}
-
-#[test]
-fn a_closed_go_upsell_is_freed() {
-    let h = mount();
-    let offer = Offer { can_continue: Rc::new(|| true), on_subscribe: Rc::new(|| {}) };
-    go_upsell::offer(&h.tui.local, offer, 1_800_000_000_000.0);
-    h.wait_for("Free limit reached");
-    let marker = Rc::new(());
-    assert!(support::mark(&h.app, h.tui.dialogs.host(), 2, &marker) > 0);
-    let (x, y) = h.find("dismiss");
-    h.app.hover(x, y);
-    h.app.click(x, y);
-    assert!(!h.tui.dialogs.is_open());
-    h.app.render();
-    assert_eq!(Rc::strong_count(&marker), 1);
+    let screen = h.wait_for("Connect an integration");
+    assert!(!screen.contains("Free Model"));
+    assert!(local.current().is_none());
 }
 
 fn assert_no_writes(fixture: &Server) {

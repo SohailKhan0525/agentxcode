@@ -541,7 +541,7 @@ impl From<OpenAiResponsesOptions> for NativeOptions {
 /// OpenAI Responses protocol (`id = "openai-responses"`, HTTP SSE + WebSocket + compaction).
 pub struct OpenAiResponsesProtocol;
 
-/// Construct the OpenAI Responses [`Api`] handle (used by `providers::openai`, `providers::azure`, and `providers::opencode`).
+/// Construct the OpenAI Responses [`Api`] handle (used by `providers::openai` and `providers::azure`).
 pub fn api() -> Api {
     Api::language("responses", Arc::new(OpenAiResponsesProtocol))
 }

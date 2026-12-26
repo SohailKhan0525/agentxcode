@@ -1215,7 +1215,7 @@ let answers = vec![
 | **Opt-in capabilities** | `testing` (enables `opencode_ai::testing`: `TestLlm`, `TestClient`, `compile_request`) |
 | **Transport & TLS** | `reqwest-transport`, `rustls-ring` *(default)*, `native-tls`, `websocket`, `catalog` *(default)* |
 | **Modalities** | `image`, `video`, `speech`, `transcription`, `embedding`, `decision`, `experimental` *(Cloudflare Clairic extraction)* |
-| **Built-in providers** | `openai` *(default)*, `anthropic` *(default)*, `google` *(default)*, `openai-compatible` *(default)*, `alibaba`, `amazon-bedrock`, `anthropic-compatible`, `assemblyai`, `azure`, `baseten`, `byteplus`, `cartesia`, `cerebras`, `cloudflare-ai-gateway`, `cloudflare-workers-ai`, `cohere`, `deepgram`, `deepinfra`, `deepseek`, `digitalocean`, `elevenlabs`, `fireworks`, `google-vertex`, `groq`, `meta`, `minimax`, `mistral`, `moonshot`, `openai-responses`, `opencode`, `openrouter`, `togetherai`, `typesafe-ai`, `venice`, `vercel-ai-gateway`, `volcengine`, `xai`, `zai`, `zai-coding-plan` |
+| **Built-in providers** | `openai` *(default)*, `anthropic` *(default)*, `google` *(default)*, `openai-compatible` *(default)*, `alibaba`, `amazon-bedrock`, `anthropic-compatible`, `assemblyai`, `azure`, `baseten`, `byteplus`, `cartesia`, `cerebras`, `cloudflare-ai-gateway`, `cloudflare-workers-ai`, `cohere`, `deepgram`, `deepinfra`, `deepseek`, `digitalocean`, `elevenlabs`, `fireworks`, `google-vertex`, `groq`, `meta`, `minimax`, `mistral`, `moonshot`, `openai-responses`, `openrouter`, `togetherai`, `typesafe-ai`, `venice`, `vercel-ai-gateway`, `volcengine`, `xai`, `zai`, `zai-coding-plan` |
 
 ## Provider options & HTTP overlays
 

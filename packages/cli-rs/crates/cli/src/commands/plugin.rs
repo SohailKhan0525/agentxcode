@@ -240,18 +240,18 @@ fn add() -> error::Result<()> {
     Ok(())
 }
 
-/// What `plugin add` says of the TUI package `added` when `opencode-native` will not load it: this build has no JS host
+/// What `plugin add` says of the TUI package `added` when `agentxcode` will not load it: this build has no JS host
 /// (ts-feature), or `OPENCODE_PLUGIN_JS` turns it off. With the JS host on it says nothing more, as TS.
 fn not_loaded(added: &str) -> Option<String> {
     #[cfg(not(feature = "ts"))]
     return Some(format!(
-        "opencode-native will not load TUI plugin \"{added}\": this build has no TypeScript plugin support (built \
+        "agentxcode will not load TUI plugin \"{added}\": this build has no TypeScript plugin support (built \
          without the ts feature). The TypeScript client (opencode) loads it as it is."
     ));
     #[cfg(feature = "ts")]
     return opencode_plugin::pipe::turned_off(std::env::var_os("OPENCODE_PLUGIN_JS").as_deref()).then(|| {
         format!(
-            "opencode-native loads TUI plugin \"{added}\" on its JS host, which OPENCODE_PLUGIN_JS turns off: unset it \
+            "agentxcode loads TUI plugin \"{added}\" on its JS host, which OPENCODE_PLUGIN_JS turns off: unset it \
              to load it. The TypeScript client (opencode) loads it as it is."
         )
     });

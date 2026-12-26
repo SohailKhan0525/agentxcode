@@ -19,8 +19,8 @@ pub fn install() {
             return;
         }
         match crate::telemetry::file() {
-            Some(path) => eprintln!("opencode-native {info}\nThe backtrace is in {}", path.display()),
-            None => eprintln!("opencode-native {info}\n{backtrace}"),
+            Some(path) => eprintln!("agentxcode {info}\nThe backtrace is in {}", path.display()),
+            None => eprintln!("agentxcode {info}\n{backtrace}"),
         }
         crate::telemetry::flush();
         std::process::exit(101);

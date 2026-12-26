@@ -1,5 +1,5 @@
 //! In-place cassette conformance tests for OpenAI Responses (HTTP + WebSocket), async tools,
-//! prompt caching, hosted image generation, PDF input/tool-results, and OpenCode Responses.
+//! prompt caching, hosted image generation, and PDF input/tool-results.
 //!
 //! Every cassette in `packages/ai/test/fixtures/recordings/` is replayed in place without copying,
 //! editing, or loosening matching rules.
@@ -10,11 +10,10 @@ use std::sync::Arc;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use opencode_ai::providers::openai::{self, ImageGenerationOptions};
-use opencode_ai::providers::opencode;
 use opencode_ai::{
     AiErrorReason, AssistantContentPart, CachePolicy, Client, FinishReason, MediaAsset, MediaPart,
-    Message, ModelDefinition, NetworkDelivery, NetworkRecovery, Request, RunOptions, StreamEvent,
-    TextPart, ToolCallPart, ToolChoice, ToolDefinition, ToolResultContentPart, ToolResultPart,
+    Message, NetworkDelivery, NetworkRecovery, Request, RunOptions, StreamEvent, TextPart,
+    ToolCallPart, ToolChoice, ToolDefinition, ToolResultContentPart, ToolResultPart,
     ToolResultValue, UserContentPart, WebSocketConnector, WebSocketFallback, WebSocketFrame,
     WebSocketHandshake, WebSocketOptions, WebSocketPool, WebSocketPoolSettings,
 };
@@ -1117,25 +1116,5 @@ async fn replays_pdf_openai_tool_result() {
     let res = client.generate(req).await.unwrap();
     assert_eq!(res.finish.reason, FinishReason::Stop);
     assert!(res.message.text().to_ascii_uppercase().contains(PDF_CODE));
-    transport.assert_exhausted();
-}
-
-// =============================================================================
-// opencode/answers-over-responses (1/1)
-// =============================================================================
-
-#[tokio::test]
-async fn replays_opencode_answers_over_responses() {
-    let (client, transport) = client_for("opencode/answers-over-responses");
-    let model = opencode::OpenCode::from_env()
-        .api_key("fixture")
-        .model_with("gpt-5-nano", ModelDefinition::api("responses"))
-        .unwrap();
-
-    let text = client
-        .text(Request::prompt(model, "Reply with exactly one word: hello").max_tokens(1024))
-        .await
-        .unwrap();
-    assert!(text.to_ascii_lowercase().contains("hello"), "got {text:?}");
     transport.assert_exhausted();
 }

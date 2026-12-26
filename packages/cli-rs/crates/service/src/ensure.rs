@@ -205,7 +205,7 @@ impl Run<'_> {
         }
         if !self.pool.owns(info.pid) && stop::running(info.pid) {
             return Err(Error(format!(
-                "Background service at {} (pid {}) is not responding. Stop it with `opencode service stop`, or pass --server.",
+                "Background service at {} (pid {}) is not responding. Stop it with `agentxcode service stop`, or pass --server.",
                 info.url, info.pid
             )));
         }
@@ -279,7 +279,7 @@ async fn started_elsewhere(
 fn spawn_error(command: &[OsString], error: &std::io::Error) -> String {
     let program = command.first().map(|program| program.to_string_lossy().into_owned()).unwrap_or_default();
     format!(
-        "Failed to start server: {program}: {error}. Install opencode or set {} to the TypeScript opencode binary.",
+        "Failed to start server: {program}: {error}. Install agentxcode-server or set {} to its executable.",
         TsCommand::VAR
     )
 }

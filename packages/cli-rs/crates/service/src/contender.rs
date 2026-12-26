@@ -8,7 +8,8 @@ use crate::spawn::Contender;
 /// STATUS_ILLEGAL_INSTRUCTION: how Windows reports what Unix reports as SIGILL.
 const WINDOWS_ILLEGAL_INSTRUCTION: u32 = 0xC000_001D;
 /// An illegal instruction at startup almost always means the CPU lacks instructions the Bun runtime needs.
-const UNSUPPORTED_CPU_HINT: &str = ". If this happens on every start, this CPU may be too old for OpenCode: https://opencode.ai/docs/troubleshooting#illegal-instruction-at-startup";
+const UNSUPPORTED_CPU_HINT: &str =
+    ". If this happens on every start, this CPU may be too old for the agentxcode server.";
 
 /// What the pool needs to know about one startup attempt.
 pub trait Attempt {

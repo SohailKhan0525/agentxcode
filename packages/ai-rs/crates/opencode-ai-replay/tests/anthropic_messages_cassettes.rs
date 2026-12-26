@@ -1,5 +1,5 @@
 //! In-place cassette conformance tests for Anthropic Messages, Anthropic-compatible,
-//! Anthropic PDF, Anthropic prompt caching, and OpenCode Messages routes.
+//! Anthropic PDF, and Anthropic prompt caching.
 //!
 //! Every test replays the exact TypeScript recording from `packages/ai/test/fixtures/recordings/`
 //! byte for byte. Any wire divergence (URL, method, headers, or canonical JSON body) fails
@@ -10,11 +10,11 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use opencode_ai::providers::{anthropic, anthropic_compatible, opencode};
+use opencode_ai::providers::{anthropic, anthropic_compatible};
 use opencode_ai::{
-    CacheHint, CachePolicy, Client, FinishReason, MediaAsset, MediaPart, Message, ModelDefinition,
-    Request, SystemPart, ToolCallPart, ToolChoice, ToolDefinition, ToolResultContentPart,
-    ToolResultPart, ToolResultValue,
+    CacheHint, CachePolicy, Client, FinishReason, MediaAsset, MediaPart, Message, Request,
+    SystemPart, ToolCallPart, ToolChoice, ToolDefinition, ToolResultContentPart, ToolResultPart,
+    ToolResultValue,
 };
 use opencode_ai_replay::{CassetteTransport, RedactOptions, ReplayOptions};
 use serde_json::{Map, json};
@@ -425,22 +425,5 @@ async fn replays_pdf_anthropic_tool_result() {
     let res = client.generate(req).await.unwrap();
     assert_eq!(res.finish.reason, FinishReason::Stop);
     assert!(res.message.text().to_ascii_uppercase().contains(PDF_CODE));
-    transport.assert_exhausted();
-}
-
-#[tokio::test]
-async fn replays_opencode_answers_over_messages() {
-    let (client, transport) =
-        client_for("opencode/answers-over-messages", ReplayOptions::default());
-    let model = opencode::OpenCode::from_env()
-        .api_key("fixture")
-        .model_with("claude-haiku-5-5", ModelDefinition::api("messages"))
-        .unwrap();
-
-    let text = client
-        .text(Request::prompt(model, "Reply with exactly one word: hello").max_tokens(1024))
-        .await
-        .unwrap();
-    assert!(text.to_ascii_lowercase().contains("hello"), "got {text:?}");
     transport.assert_exhausted();
 }

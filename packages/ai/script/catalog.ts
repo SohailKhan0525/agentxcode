@@ -20,14 +20,6 @@ const PROVIDERS: Record<string, Record<string, readonly [string, string]>> = {
     "@opencode/ai/providers/openai/responses": ["responses", "https://api.openai.com/v1"],
     "@opencode/ai/providers/openai/chat": ["chat-completions", "https://api.openai.com/v1"],
   },
-  opencode: {
-    "@opencode/ai/providers/openai-compatible": ["chat-completions", "https://opencode.ai/inference/openai/v1"],
-    "@opencode/ai/providers/anthropic": ["messages", "https://opencode.ai/inference/anthropic/v1"],
-    "@opencode/ai/providers/openai/responses": ["responses", "https://opencode.ai/inference/openai/v1"],
-    "@opencode/ai/providers/google": ["generate-content", "https://opencode.ai/inference/google/v1beta"],
-    "@opencode/ai/providers/google/interactions": ["interactions", "https://opencode.ai/inference/google/v1beta"],
-    "@opencode/ai/providers/mistral": ["mistral-chat", "https://opencode.ai/inference/openai/v1"],
-  },
 }
 
 type Json = Record<string, unknown>

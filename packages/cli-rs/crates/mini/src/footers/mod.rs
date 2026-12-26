@@ -2029,16 +2029,17 @@ async fn lineage(client: &Client, session: &str, family: &HashSet<String>) -> Di
     Discovery::Unrelated
 }
 
-/// `RunModelSelectBody`'s entries: every model but the deprecated, opencode first, then by provider name, and inside a
+/// `RunModelSelectBody`'s entries: available models grouped by provider name, and inside a
 /// provider in the server's order, newest first (deviation M04-model-order). A query shows each model's provider in the
 /// footer.
 fn model_entries(models: &Models, query: String) -> Vec<Entry<Pick>> {
     let current = models.current.as_ref();
     let searching = !query.trim().is_empty();
-    let mut entries: Vec<(String, Entry<Pick>)> = models
+    let mut entries: Vec<Entry<Pick>> = models
         .providers
         .iter()
         .flatten()
+        .filter(|provider| !opencode_local::model_pref::is_hosted_provider(&provider.id))
         .flat_map(|provider| {
             provider.models.iter().filter(|(_, model)| !model.deprecated).map(move |(id, model)| {
                 let title = if model.name.is_empty() { id.clone() } else { model.name.clone() };
@@ -2046,7 +2047,7 @@ fn model_entries(models: &Models, query: String) -> Vec<Entry<Pick>> {
                     current.is_some_and(|current| current.provider_id == provider.id && current.model_id == *id);
                 let footer = if selected {
                     Some("current".to_owned())
-                } else if model.cost == Some(0.0) && provider.id == "opencode" {
+                } else if model.cost == Some(0.0) {
                     Some("Free".to_owned())
                 } else {
                     (title != *id).then(|| id.clone())
@@ -2058,7 +2059,7 @@ fn model_entries(models: &Models, query: String) -> Vec<Entry<Pick>> {
                 } else {
                     (footer, selected.then_some(Tone::Selection))
                 };
-                let entry = Entry {
+                Entry {
                     keywords,
                     item: Item {
                         display: title,
@@ -2069,20 +2070,17 @@ fn model_entries(models: &Models, query: String) -> Vec<Entry<Pick>> {
                         ..Item::default()
                     },
                     action: Pick::Model(ModelSelection { provider_id: provider.id.clone(), model_id: id.clone() }),
-                };
-                (provider.id.clone(), entry)
+                }
             })
         })
         .collect();
-    entries.sort_by(|(a_id, a), (b_id, b)| {
-        (a_id != "opencode").cmp(&(b_id != "opencode")).then_with(|| {
-            opencode_api::js::locale_compare(
-                a.item.category.as_deref().unwrap_or_default(),
-                b.item.category.as_deref().unwrap_or_default(),
-            )
-        })
+    entries.sort_by(|a, b| {
+        opencode_api::js::locale_compare(
+            a.item.category.as_deref().unwrap_or_default(),
+            b.item.category.as_deref().unwrap_or_default(),
+        )
     });
-    entries.into_iter().map(|(_, entry)| entry).collect()
+    entries
 }
 
 /// `RunSettingsBody`'s entries.

@@ -1,15 +1,11 @@
 //! Exit summary and command to continue the last session.
 
 use crate::prelude::*;
+use crate::routes::home::{LOGO_LEFT, LOGO_RIGHT};
 
 const RESET: &str = "\x1b[0m";
 const BOLD: &str = "\x1b[1m";
 const DIM: &str = "\x1b[90m";
-
-const LOGO_LEFT: [&str; 4] =
-    ["                   ", "█▀▀█ █▀▀█ █▀▀█ █▀▀▄", "█__█ █__█ █^^^ █__█", "▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀~~▀"];
-const LOGO_RIGHT: [&str; 4] =
-    ["             ▄     ", "█▀▀▀ █▀▀█ █▀▀█ █▀▀█", "█___ █__█ █__█ █^^^", "▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀"];
 
 #[derive(Default)]
 pub struct Epilogue {
@@ -46,7 +42,10 @@ pub fn text(tui: &Tui) -> Option<String> {
 
 /// This client's executable name, so a command made with it reopens this client.
 pub(super) fn cli_name() -> String {
-    std::env::var("OPENCODE_CLI_NAME").unwrap_or_else(|_| "opencode-native".to_owned())
+    std::env::var("OPENCODE_CLI_NAME")
+        .ok()
+        .filter(|name| !name.is_empty())
+        .map_or_else(|| "agentxcode".to_owned(), |name| opencode_tui_ui::terminal_text(&name).into_owned())
 }
 
 /// Print the exit text after terminal restoration. Windows console output needs escape processing enabled until the
@@ -129,25 +128,10 @@ fn render(session: Option<(&str, &str)>, updated: Option<&str>, cli: &str) -> Op
 }
 
 fn wordmark(pad: &str) -> Vec<String> {
-    let draw = |line: &str, fg: &str, shadow: &str, bg: &str| -> String {
-        line.chars()
-            .map(|char| match char {
-                '_' => format!("{bg} {RESET}"),
-                '^' => format!("{fg}{bg}▀{RESET}"),
-                '~' => format!("{shadow}▀{RESET}"),
-                ' ' => " ".to_owned(),
-                char => format!("{fg}{char}{RESET}"),
-            })
-            .collect()
-    };
     LOGO_LEFT
-        .iter()
+        .into_iter()
         .zip(LOGO_RIGHT)
-        .map(|(left, right)| {
-            let left = draw(left, DIM, "\x1b[38;5;235m", "\x1b[48;5;235m");
-            let right = draw(right, RESET, "\x1b[38;5;238m", "\x1b[48;5;238m");
-            format!("{pad}{left} {right}")
-        })
+        .map(|(left, right)| format!("{pad}{DIM}{left}{RESET} {BOLD}{right}{RESET}"))
         .collect()
 }
 

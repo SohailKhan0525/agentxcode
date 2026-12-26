@@ -14,7 +14,6 @@ const ANTHROPIC_MESSAGES_PROVIDERS: &[&str] = &[
     "META",
     "MINIMAX",
     "MOONSHOT",
-    "OPENCODE",
     "VERCEL_AI_GATEWAY",
     "ZAI_CODING_PLAN",
 ];
@@ -39,7 +38,6 @@ const OPENAI_CHAT_PROVIDERS: &[&str] = &[
     "MOONSHOT",
     "OPENAI",
     "OPENAI_COMPATIBLE",
-    "OPENCODE",
     "OPENROUTER",
     "TOGETHERAI",
     "VENICE",

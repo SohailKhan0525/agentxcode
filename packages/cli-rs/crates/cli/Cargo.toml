@@ -1,13 +1,13 @@
 [package]
 name = "opencode-cli"
-description = "The opencode-native binary."
+description = "The agentxcode binary."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "opencode-native"
+name = "agentxcode"
 path = "src/main.rs"
 
 # Runs the prompt kit's parity scripts (parity/oracle/C.p-prompts.ts); not shipped.

@@ -1246,12 +1246,7 @@ pub enum ProviderOptions {
     /// Typed options for `OpenAiChat`.
     OpenAiChat(OpenAiChatOptions),
     /// Typed options for `OpenAiResponses`.
-    #[cfg(any(
-        feature = "openai-responses",
-        feature = "openai",
-        feature = "azure",
-        feature = "opencode"
-    ))]
+    #[cfg(any(feature = "openai-responses", feature = "openai", feature = "azure",))]
     OpenAiResponses(Box<crate::protocols::openai_responses::OpenAiResponsesOptions>),
     /// Typed options for `Anthropic`.
     #[cfg(any(
@@ -1265,7 +1260,6 @@ pub enum ProviderOptions {
         feature = "meta",
         feature = "minimax",
         feature = "moonshot",
-        feature = "opencode",
         feature = "vercel-ai-gateway",
         feature = "zai-coding-plan"
     ))]
@@ -1333,12 +1327,7 @@ impl ProviderOptions {
                     | "moonshot-chat"
                     | "minimax-chat"
             ),
-            #[cfg(any(
-                feature = "openai-responses",
-                feature = "openai",
-                feature = "azure",
-                feature = "opencode"
-            ))]
+            #[cfg(any(feature = "openai-responses", feature = "openai", feature = "azure",))]
             Self::OpenAiResponses(_) => matches!(
                 protocol_id,
                 "openai-responses"
@@ -1360,7 +1349,6 @@ impl ProviderOptions {
                 feature = "meta",
                 feature = "minimax",
                 feature = "moonshot",
-                feature = "opencode",
                 feature = "vercel-ai-gateway",
                 feature = "zai-coding-plan"
             ))]
@@ -1414,12 +1402,7 @@ impl ProviderOptions {
     fn variant_name(&self) -> &'static str {
         match self {
             Self::OpenAiChat(_) => "ProviderOptions::OpenAiChat",
-            #[cfg(any(
-                feature = "openai-responses",
-                feature = "openai",
-                feature = "azure",
-                feature = "opencode"
-            ))]
+            #[cfg(any(feature = "openai-responses", feature = "openai", feature = "azure",))]
             Self::OpenAiResponses(_) => "ProviderOptions::OpenAiResponses",
             #[cfg(any(
                 feature = "alibaba",
@@ -1432,7 +1415,6 @@ impl ProviderOptions {
                 feature = "meta",
                 feature = "minimax",
                 feature = "moonshot",
-                feature = "opencode",
                 feature = "vercel-ai-gateway",
                 feature = "zai-coding-plan"
             ))]
@@ -1473,12 +1455,7 @@ impl ProviderOptions {
     pub(crate) fn to_wire_map(&self) -> Map<String, Value> {
         match self {
             Self::OpenAiChat(o) => serialize_options(o),
-            #[cfg(any(
-                feature = "openai-responses",
-                feature = "openai",
-                feature = "azure",
-                feature = "opencode"
-            ))]
+            #[cfg(any(feature = "openai-responses", feature = "openai", feature = "azure",))]
             Self::OpenAiResponses(o) => serialize_options(o.as_ref()),
             #[cfg(any(
                 feature = "alibaba",
@@ -1491,7 +1468,6 @@ impl ProviderOptions {
                 feature = "meta",
                 feature = "minimax",
                 feature = "moonshot",
-                feature = "opencode",
                 feature = "vercel-ai-gateway",
                 feature = "zai-coding-plan"
             ))]
@@ -1535,12 +1511,7 @@ impl From<OpenAiChatOptions> for ProviderOptions {
         Self::OpenAiChat(o)
     }
 }
-#[cfg(any(
-    feature = "openai-responses",
-    feature = "openai",
-    feature = "azure",
-    feature = "opencode"
-))]
+#[cfg(any(feature = "openai-responses", feature = "openai", feature = "azure",))]
 impl From<crate::protocols::openai_responses::OpenAiResponsesOptions> for ProviderOptions {
     fn from(o: crate::protocols::openai_responses::OpenAiResponsesOptions) -> Self {
         Self::OpenAiResponses(Box::new(o))
@@ -1557,7 +1528,6 @@ impl From<crate::protocols::openai_responses::OpenAiResponsesOptions> for Provid
     feature = "meta",
     feature = "minimax",
     feature = "moonshot",
-    feature = "opencode",
     feature = "vercel-ai-gateway",
     feature = "zai-coding-plan"
 ))]

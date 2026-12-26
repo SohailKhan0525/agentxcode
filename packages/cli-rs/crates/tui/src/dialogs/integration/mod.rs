@@ -26,8 +26,7 @@ use crate::local::Local;
 use crate::prelude::*;
 
 /// `INTEGRATION_PRIORITY`: these come first, as "Popular".
-const PRIORITY: [&str; 8] =
-    ["opencode", "opencode-go", "google-ai-plan", "openai", "anthropic", "claude-agent", "github-copilot", "google"];
+const PRIORITY: [&str; 6] = ["google-ai-plan", "openai", "anthropic", "claude-agent", "github-copilot", "google"];
 /// `LISTED_UNDER`: Claude Agent is its own integration and provider. Anthropic's row offers its sign-in and lists its
 /// account, since that is where people look for a Claude subscription.
 const LISTED_UNDER: [(&str, &str); 1] = [("claude-agent", "anthropic")];
@@ -160,10 +159,9 @@ fn listed_under(integration: &IntegrationInfo) -> Option<&'static str> {
     LISTED_UNDER.iter().find(|(id, _)| *id == integration.id.0).map(|(_, under)| *under)
 }
 
-/// `integrationOptions`: popular first, then by name and ID. OpenCode Go connects through OpenCode, so it's only
-/// listed for people who already saved a Go key.
+/// Preserve popular providers and omit the hosted integrations even with stored credentials.
 fn sorted(mut list: Vec<IntegrationInfo>) -> Vec<IntegrationInfo> {
-    list.retain(|integration| integration.id.0 != "opencode-go" || !credentials(integration).is_empty());
+    list.retain(|integration| !opencode_local::model_pref::is_hosted_provider(&integration.id.0));
     let ids: Vec<String> = list.iter().map(|integration| integration.id.0.clone()).collect();
     list.retain(|integration| listed_under(integration).is_none_or(|under| !ids.iter().any(|id| id == under)));
     let priority = |id: &IntegrationID| PRIORITY.iter().position(|name| *name == id.0).unwrap_or(99);
@@ -1506,7 +1504,7 @@ fn connected(flow: &Flow, integration: &IntegrationInfo) {
         };
         local.toasts.show(ToastOptions::new(Variant::Success, message));
         match &flow.on_connected {
-            // One integration can serve several providers, such as OpenCode's workspace models and OpenCode Go, so the
+            // One integration can serve several providers, so the
             // model picker that follows lists all of them rather than the first. A gateway such as LiteLLM has no
             // provider until it discovers its models, so the picker decides once they have had time to arrive.
             Some(on_connected) => on_connected(local, Some(integration.id.0.clone())),
@@ -1544,28 +1542,18 @@ mod tests {
                 integration("opencode", "OpenCode Zen", ""),
                 integration("opencode-go", "OpenCode Go", go),
             ]),
-            [
-                "opencode",
-                "opencode-go",
-                "google-ai-plan",
-                "openai",
-                "anthropic",
-                "github-copilot",
-                "google",
-                "mistral",
-                "custom-z",
-            ]
+            ["google-ai-plan", "openai", "anthropic", "github-copilot", "google", "mistral", "custom-z",]
         );
     }
 
     #[test]
-    fn integration_options_hide_opencode_go_until_a_go_key_is_saved() {
+    fn integration_options_hide_hosted_routes_even_with_a_key() {
         assert_eq!(
             ids(vec![
                 integration("opencode", "OpenCode Zen", ""),
                 integration("opencode-go", "OpenCode Go", r#"{"type":"env","name":"OPENCODE_API_KEY"}"#),
             ]),
-            ["opencode"]
+            Vec::<String>::new()
         );
     }
 }

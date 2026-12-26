@@ -1,8 +1,5 @@
 import { statModel } from "./model-normalization"
 
-const CATALOG_URL = "https://models.opencode.ai/catalog.json"
-const ZEN_MODELS_URL = "https://opencode.ai/zen/v1/models"
-const STATS_PROVIDERS = ["opencode", "opencode-go"] as const
 const cache: { value?: CatalogLabs; expiresAt?: number } = {}
 
 type CatalogLabs = {
@@ -29,14 +26,11 @@ export function fromCatalogSnapshot(snapshot: CatalogSnapshot): CatalogIdentity 
 }
 
 export async function loadCatalogIdentity() {
-  // Lab attribution can use a cached catalog. Each plan needs a fresh public listing.
-  const [labs, zen] = await Promise.all([
-    loadLabs(),
-    fetch(ZEN_MODELS_URL, { signal: AbortSignal.timeout(10_000) })
-      .then(async (response) => (response.ok ? publicZenModels(await response.json()) : undefined))
-      .catch(() => undefined),
-  ])
-  return { catalog: labs.catalog && zen ? { ...labs.catalog, zen } : undefined, stale: labs.stale }
+  const base = process.env.AGENTXCODE_CATALOG_URL?.replace(/\/+$/, "")
+  if (!base) return { catalog: undefined, stale: false }
+  const labs = await loadLabs(`${base}/catalog.json`)
+  // Older stored statistics carry a zen field. New snapshots have no gateway.
+  return { catalog: labs.catalog ? { ...labs.catalog, zen: [] as string[] } : undefined, stale: labs.stale }
 }
 
 export function publicZenModels(value: unknown) {
@@ -47,9 +41,9 @@ export function publicZenModels(value: unknown) {
   })
 }
 
-async function loadLabs() {
+async function loadLabs(url: string) {
   if (cache.value && (cache.expiresAt ?? 0) > Date.now()) return { catalog: cache.value, stale: false }
-  return fetch(CATALOG_URL, { signal: AbortSignal.timeout(10_000) })
+  return fetch(url, { signal: AbortSignal.timeout(10_000) })
     .then(async (response) => {
       if (!response.ok) throw new Error(`Model catalog returned ${response.status}`)
       return catalogIdentity(await response.json())
@@ -69,7 +63,8 @@ export function catalogIdentity(value: unknown): CatalogLabs {
 
   const offerings = new Map<string, string>()
   const candidates = new Map<string, Set<string>>()
-  STATS_PROVIDERS.forEach((providerID) => {
+  // Parsing an archived report never enables a model provider.
+  Object.keys(providers).forEach((providerID) => {
     const provider = providers[providerID]
     if (!record(provider) || !record(provider.models)) return
     Object.entries(provider.models).forEach(([modelID, model]) => {

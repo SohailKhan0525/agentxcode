@@ -152,9 +152,9 @@ mod tests {
             .unwrap();
             Files::new(&paths, channel::DEFAULT).file
         };
-        assert_eq!(resolve(None), PathBuf::from("/h/.local/state/opencode/service.json"));
-        assert_eq!(resolve(Some("")), PathBuf::from("/h/.local/state/opencode/service.json"));
-        assert_eq!(resolve(Some("/tmp/opencode-state")), PathBuf::from("/tmp/opencode-state/opencode/service.json"));
+        assert_eq!(resolve(None), PathBuf::from("/h/.local/state/agentxcode/service.json"));
+        assert_eq!(resolve(Some("")), PathBuf::from("/h/.local/state/agentxcode/service.json"));
+        assert_eq!(resolve(Some("/tmp/opencode-state")), PathBuf::from("/tmp/opencode-state/agentxcode/service.json"));
     }
 
     #[test]

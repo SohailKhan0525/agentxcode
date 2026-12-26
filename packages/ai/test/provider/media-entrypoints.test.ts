@@ -274,17 +274,6 @@ const decisions: ReadonlyArray<Case<DecisionModel>> = [
     provider: "typesafe-ai",
   },
   {
-    name: "opencode",
-    load: async () => {
-      const { model } = await import("@opencode/ai/providers/opencode/decisions")
-      return model("jev", { ...shared, apiKey: "zen-key", baseURL: "https://opencode.ai/inference/systemone/v1" })
-    },
-    url: "https://opencode.ai/inference/systemone/v1/systemone",
-    auth: ["authorization", "Bearer zen-key"],
-    headers: { "typesafe-danger-zone-images": "true" },
-    provider: "opencode",
-  },
-  {
     name: "openrouter",
     load: async () => {
       const { model } = await import("@opencode/ai/providers/openrouter/decisions")
@@ -599,13 +588,13 @@ const videos: ReadonlyArray<Case<VideoModel>> = [
     auth: ["authorization", "Bearer meta-key"],
   },
   {
-    name: "meta (opencode)",
+    name: "meta (custom)",
     load: async () => {
       const { model } = await import("@opencode/ai/providers/meta/videos")
-      return model("muse-video-2.0", { ...shared, apiKey: "zen-key", baseURL: "https://opencode.ai/inference/meta/v1" })
+      return model("muse-video-2.0", { ...shared, apiKey: "proxy-key", baseURL: "https://meta-proxy.test/v1" })
     },
-    url: "https://opencode.ai/inference/meta/v1/videos",
-    auth: ["authorization", "Bearer zen-key"],
+    url: "https://meta-proxy.test/v1/videos",
+    auth: ["authorization", "Bearer proxy-key"],
   },
 ]
 

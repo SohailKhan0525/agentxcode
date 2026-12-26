@@ -18,6 +18,7 @@ import { Location } from "./location.js"
 import { freeze } from "immer"
 import { AISDKNative } from "./aisdk-native.js"
 import { ProviderPackages } from "./provider-packages.js"
+import { hostedProvider, hostedRoute } from "./model-source.js"
 
 export { AISDK_PREFIX, aisdk, isAISDK, mergeHeaders, mergeOverlay, packageName } from "./aisdk-native.js"
 
@@ -326,6 +327,7 @@ const layer = Layer.effect(
         const byID = new Map(connections.map((integration) => [integration.id, integration]))
         const available = Array.from(records.values()).filter((record) => {
           if (record.provider.activation === "disabled") return false
+          if (hostedProvider(record.provider.id) || hostedRoute(record.provider)) return false
           const integration = byID.get(record.provider.integrationID ?? Integration.ID.make(record.provider.id))
           // Never combine the previous account's discovered endpoints/models with a new connection.
           if (

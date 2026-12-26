@@ -1,8 +1,8 @@
 //! Workspace usage limits and account status.
 
 use opencode_api::generated::{
-    ModelInfo, ProviderInfo, UsageLimitsBudget, UsageLimitsBudgetCoverage, UsageLimitsBudgetPer,
-    UsageLimitsBudgetScope, UsageLimitsInfo,
+    ModelInfo, UsageLimitsBudget, UsageLimitsBudgetCoverage, UsageLimitsBudgetPer, UsageLimitsBudgetScope,
+    UsageLimitsInfo,
 };
 use opencode_api::js::locale_compare;
 use opencode_tui_ui::dialog::{DIALOG_LIST_INSET, DialogCx, layout};
@@ -38,14 +38,8 @@ pub enum Level {
     Reached,
 }
 
-pub fn served_by_console(provider: Option<&ProviderInfo>) -> bool {
-    provider.is_some_and(|provider| {
-        provider.integration_id.as_ref().is_some_and(|id| id.0 == "opencode") && provider.id.0 != "opencode-go"
-    })
-}
-
-pub fn model_usage(info: &UsageLimitsInfo, model: &ModelInfo, provider: Option<&ProviderInfo>) -> Option<ModelUsage> {
-    if crate::dialogs::model::is_free(model) {
+pub fn model_usage(info: &UsageLimitsInfo, model: &ModelInfo) -> Option<ModelUsage> {
+    if opencode_local::model_pref::is_hosted_provider(&model.provider_id.0) || crate::dialogs::model::is_free(model) {
         return None;
     }
     let limit = |budget: &UsageLimitsBudget, spent: f64| ModelLimit {
@@ -58,7 +52,8 @@ pub fn model_usage(info: &UsageLimitsInfo, model: &ModelInfo, provider: Option<&
         .iter()
         .filter_map(|budget| {
             if matches!(budget.coverage, UsageLimitsBudgetCoverage::All) {
-                return served_by_console(provider).then(|| limit(budget, budget.spent));
+                // Legacy workspace-wide budgets cover only the hosted gateway.
+                return None;
             }
             let entry = budget
                 .models
@@ -183,7 +178,7 @@ fn list(items: &[String]) -> String {
 impl Local {
     pub fn model_usage(&self, model: &ModelInfo) -> Option<ModelUsage> {
         let info = self.usage()??;
-        model_usage(&info, model, self.provider(&model.provider_id.0).as_ref())
+        model_usage(&info, model)
     }
 }
 
@@ -210,20 +205,16 @@ fn key(model: &ModelInfo) -> String {
 }
 
 fn rows(local: &Local) -> Vec<Row> {
-    // The limits and providers are read once for the catalog, not copied for each model.
     let Some(Some(info)) = local.usage() else { return Vec::new() };
-    let mut rows: Vec<Row> = local.providers(|providers| {
-        local.models(|models| {
-            models
-                .iter()
-                .filter_map(|model| {
-                    let provider = providers.iter().find(|provider| provider.id.0 == model.provider_id.0);
-                    let usage = model_usage(&info, model, provider)?;
-                    let level = level(&usage, model);
-                    Some(Row { model: model.clone(), usage, level })
-                })
-                .collect()
-        })
+    let mut rows: Vec<Row> = local.models(|models| {
+        models
+            .iter()
+            .filter_map(|model| {
+                let usage = model_usage(&info, model)?;
+                let level = level(&usage, model);
+                Some(Row { model: model.clone(), usage, level })
+            })
+            .collect()
     });
     rows.sort_by(|a, b| locale_compare(&a.model.name, &b.model.name));
     rows
@@ -232,9 +223,8 @@ fn rows(local: &Local) -> Vec<Row> {
 fn build(cx: &Rc<DialogCx>, local: &Rc<Local>) -> View {
     let error = cx.theme.text.feedback.error.base;
     let state = local.usage();
-    // Reopen on a state change because signed-out, loading, and ready states use different layouts, and the header
-    // reads differently with a Go allowance.
-    let layout = |local: &Local| local.usage().map(|info| info.map(|info| info.go.is_some()));
+    // The loading, unavailable, and populated states each have a different layout.
+    let layout = |local: &Local| local.usage().map(|info| info.is_some());
     let shown = layout(local);
     let weak = Rc::downgrade(local);
     let reopened = Rc::new(Cell::new(false));
@@ -257,45 +247,30 @@ fn build(cx: &Rc<DialogCx>, local: &Rc<Local>) -> View {
         }
         *relisted.borrow_mut() = rows(&local);
         if let Some(handle) = refresh.borrow().as_ref() {
-            handle.set_options(options(&local, &relisted.borrow(), &selected.borrow(), error));
+            handle.set_options(options(&relisted.borrow(), &selected.borrow(), error));
         }
     })));
     let Some(info) = state else { return message(cx, "Usage", "Loading…", false) };
     let Some(info) = info else {
-        return message(
-            cx,
-            "Usage",
-            "Sign in to OpenCode Console with /connect to see your workspace's usage limits.",
-            true,
-        );
+        return message(cx, "Usage", "No usage limits are available from the current service.", true);
     };
     let resets = listed.borrow().iter().map(|row| row.usage.resets_at).fold(f64::INFINITY, f64::min);
     let description = [
         info.workspace.name.as_ref().map(|name| format!("Workspace: {name}")),
-        (!listed.borrow().is_empty()).then(|| {
-            let label = if info.go.is_some() { "Console limits reset" } else { "Resets" };
-            format!("{label} {}", format_reset(resets))
-        }),
+        (!listed.borrow().is_empty()).then(|| format!("Resets {}", format_reset(resets))),
     ]
     .into_iter()
     .flatten()
     .collect::<Vec<_>>()
     .join(" · ");
-    let mut props = SelectProps::new("Usage", options(local, &listed.borrow(), &None, error));
+    let mut props = SelectProps::new("Usage", options(&listed.borrow(), &None, error));
     props.description = Some(description);
     props.placeholder = Some("Search models".into());
     let (app, muted) = (cx.app.clone(), cx.theme.text.muted);
     props.empty_view = Some(Rc::new(move || {
         View::new(&app)
             .padding_x(DIALOG_LIST_INSET)
-            .child(
-                &Text::new(
-                    &app,
-                    "No limits apply to your models. Paid models stop only if the workspace runs out of credits.",
-                )
-                .fg(muted)
-                .wrap(WrapMode::Word),
-            )
+            .child(&Text::new(&app, "No limits were reported for your models.").fg(muted).wrap(WrapMode::Word))
             .as_any()
     }));
     let weak = Rc::downgrade(local);
@@ -318,7 +293,7 @@ fn build(cx: &Rc<DialogCx>, local: &Rc<Local>) -> View {
         let app = local.app.clone();
         // The footer follows the selection; set the rows after the move finishes.
         let listed = listed.clone();
-        app.defer(move |_| handle.set_options(options(&local, &listed.borrow(), &active.borrow(), error)));
+        app.defer(move |_| handle.set_options(options(&listed.borrow(), &active.borrow(), error)));
     }));
     let (view, select) = select::select(cx, props);
     *handle.borrow_mut() = Some(select);
@@ -327,38 +302,23 @@ fn build(cx: &Rc<DialogCx>, local: &Rc<Local>) -> View {
     view
 }
 
-/// The workspace's Go allowance, then what the Console limits leave each model.
-fn options(local: &Local, rows: &[Row], active: &Option<String>, error: Color) -> Vec<SelectOption<String>> {
-    let go = local.usage().flatten().and_then(|info| info.go.clone());
-    let category = go.is_some().then(|| "Console limits".to_owned());
-    let mut options = go.map_or_else(Vec::new, |go| {
-        [("5-hour", go.rolling), ("Weekly", go.weekly), ("Monthly", go.monthly)]
-            .map(|(title, meter)| {
-                let mut option = SelectOption::new(title, format!("go:{title}"))
-                    .category("OpenCode Go")
-                    .description(format!("resets {}", format_reset(meter.resets_at)))
-                    .footer(format!("{}% used", (meter.percent + 0.5).floor()));
-                option.footer_color = meter.limited.then_some(error);
-                option
-            })
-            .into()
-    });
-    // Spend shared between models would look counted twice on every row, so only the selected one shows it.
-    let first = options.first().map(|option| option.value.clone()).or_else(|| rows.first().map(|row| key(&row.model)));
+/// Show shared spending on the selected row only.
+fn options(rows: &[Row], active: &Option<String>, error: Color) -> Vec<SelectOption<String>> {
+    let first = rows.first().map(|row| key(&row.model));
     let selected = active.clone().or(first);
-    options.extend(rows.iter().map(|row| {
-        let value = key(&row.model);
-        let mut option = SelectOption::new(row.model.name.clone(), value.clone());
-        option.category = category.clone();
-        if selected.as_ref() == Some(&value) {
-            option.footer = Some(format!("{} left", format_dollars(row.usage.left)));
-        }
-        if matches!(row.level, Level::Out | Level::Reached) {
-            option.footer_color = Some(error);
-        }
-        option
-    }));
-    options
+    rows.iter()
+        .map(|row| {
+            let value = key(&row.model);
+            let mut option = SelectOption::new(row.model.name.clone(), value.clone());
+            if selected.as_ref() == Some(&value) {
+                option.footer = Some(format!("{} left", format_dollars(row.usage.left)));
+            }
+            if matches!(row.level, Level::Out | Level::Reached) {
+                option.footer_color = Some(error);
+            }
+            option
+        })
+        .collect()
 }
 
 pub(crate) fn message(cx: &DialogCx, title: &str, text: &str, wrap: bool) -> View {

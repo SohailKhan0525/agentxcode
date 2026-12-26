@@ -1,11 +1,11 @@
 //! Cross-language conformance tests replaying all 14 Google Gemini, Interactions,
-//! Vertex AI, PDF Gemini, and OpenCode Google cassettes from
+//! Vertex AI and PDF Gemini cassettes from
 //! `packages/ai/test/fixtures/recordings/` IN PLACE, byte for byte.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use opencode_ai::providers::{google, google_vertex, opencode};
+use opencode_ai::providers::{google, google_vertex};
 use opencode_ai::{
     Capabilities, Client, FinishReason, HttpRequest, MediaAsset, MediaPart, Message,
     ModelDefinition, Request, StreamEvent, ToolCallPart, ToolChanges, ToolChoice, ToolDefinition,
@@ -684,43 +684,5 @@ async fn replays_pdf_gemini_tool_result() {
             .to_ascii_uppercase()
             .contains(VERIFICATION_CODE)
     );
-    transport.assert_exhausted();
-}
-
-#[tokio::test]
-async fn replays_opencode_answers_over_generate_content() {
-    let (client, transport) = client_for("opencode/answers-over-generate-content");
-    let model = opencode::OpenCode::from_env()
-        .api_key("fixture")
-        .model_with(
-            "gemini-3.5-flash-lite",
-            ModelDefinition::api("generate-content"),
-        )
-        .unwrap();
-
-    let text = client
-        .text(Request::prompt(model, "Reply with exactly one word: hello").max_tokens(1024))
-        .await
-        .unwrap();
-    assert!(text.to_ascii_lowercase().contains("hello"), "got {text:?}");
-    transport.assert_exhausted();
-}
-
-#[tokio::test]
-async fn replays_opencode_answers_over_interactions() {
-    let (client, transport) = client_for("opencode/answers-over-interactions");
-    let model = opencode::OpenCode::from_env()
-        .api_key("fixture")
-        .model_with(
-            "gemini-3.5-flash-lite",
-            ModelDefinition::api("interactions"),
-        )
-        .unwrap();
-
-    let text = client
-        .text(Request::prompt(model, "Reply with exactly one word: hello").max_tokens(1024))
-        .await
-        .unwrap();
-    assert!(text.to_ascii_lowercase().contains("hello"), "got {text:?}");
     transport.assert_exhausted();
 }

@@ -1,16 +1,25 @@
 //! Home route, prompt and footer.
 
-use opencode_tui_ui::theme::tint;
-
 use super::RouteView;
 
 use crate::prelude::*;
 
-pub(crate) const LOGO_LEFT: [&str; 4] =
-    ["                   ", "█▀▀█ █▀▀█ █▀▀█ █▀▀▄", "█__█ █__█ █^^^ █__█", "▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀~~▀"];
-pub(crate) const LOGO_RIGHT: [&str; 4] =
-    ["             ▄     ", "█▀▀▀ █▀▀█ █▀▀█ █▀▀█", "█___ █__█ █__█ █^^^", "▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀"];
-pub(crate) const GO_RIGHT: [&str; 4] = ["    ", "█▀▀█", "█__█", "▀▀▀▀"];
+// Two five-letter halves keep the original two-tone layout, including on phones.
+// Each row is one static run of ASCII, without allocating a span per cell.
+pub(crate) const LOGO_LEFT: [&str; 5] = [
+    " ###   #### ##### #   # #####",
+    "#   # #     #     ##  #   #  ",
+    "##### #  ## ####  # # #   #  ",
+    "#   # #   # #     #  ##   #  ",
+    "#   #  ###  ##### #   #   #  ",
+];
+pub(crate) const LOGO_RIGHT: [&str; 5] = [
+    "#   #  ####  ###  ####  #####",
+    " # #  #     #   # #   # #    ",
+    "  #   #     #   # #   # #### ",
+    " # #  #     #   # #   # #    ",
+    "#   #  ####  ###  ####  #####",
+];
 
 pub struct Home {
     root: View,
@@ -125,49 +134,67 @@ fn padding(width: u16) -> u16 {
     if width < 44 { 1 } else { 2 }
 }
 
-pub(crate) fn paint_logo(app: &App, logo: &View, theme: &Theme, width: u16, height: u16) {
-    logo.clear();
-    let muted = theme.text.muted;
-    let base = theme.text.base;
-    let line = |left: Option<&str>, right: Option<&str>| {
-        let row = View::new(app).row().gap(1);
-        if let Some(left) = left {
-            row.add(&Text::new(app, spans(theme, left, muted, false)).selectable(false));
-        }
-        if let Some(right) = right {
-            row.add(&Text::new(app, spans(theme, right, base, true)).selectable(false));
-        }
-        logo.add(&row);
-    };
-    if height < 12 {
-        return;
+const NAME: &str = "AGENTXCODE";
+const HALF: u32 = LOGO_LEFT[0].len() as u32;
+const FULL: u32 = HALF * 2 + 1;
+
+pub(crate) fn logo_width(width: u16, height: u16) -> u32 {
+    let space = width.saturating_sub(2 * padding(width)) as u32;
+    if height < 10 {
+        return 0;
     }
-    if width < 22 {
-        GO_RIGHT[1..].iter().for_each(|right| line(None, Some(right)));
-        return;
+    if space >= FULL && height >= 16 {
+        return FULL;
     }
-    if width < 44 {
-        LOGO_LEFT[1..].iter().for_each(|left| line(Some(left), None));
-        LOGO_RIGHT.iter().for_each(|right| line(None, Some(right)));
-        return;
+    if space >= HALF && height >= 21 {
+        return HALF;
     }
-    LOGO_LEFT.iter().zip(LOGO_RIGHT).for_each(|(left, right)| line(Some(left), Some(right)));
+    space.min(NAME.len() as u32)
 }
 
-/// `renderLine`: one span per cell, so each shadow cell gets its own colors.
-fn spans(theme: &Theme, line: &str, fg: Color, bold: bool) -> Vec<Span<'static>> {
-    let shadow = tint(theme.background.base, fg, 0.25);
-    let attributes = if bold { Attributes::BOLD } else { Attributes::NONE };
-    line.chars()
-        .map(|char| {
-            let (text, style) = match char {
-                '_' => (' ', Style::new().fg(fg).bg(shadow)),
-                '^' => ('▀', Style::new().fg(fg).bg(shadow)),
-                '~' => ('▀', Style::new().fg(shadow)),
-                ',' => ('▄', Style::new().fg(shadow)),
-                char => (char, Style::new().fg(fg)),
-            };
-            Span::styled(text.to_string(), style.add(attributes))
-        })
-        .collect()
+pub(crate) fn paint_logo(app: &App, logo: &View, theme: &Theme, width: u16, height: u16) {
+    logo.clear();
+    let left = |text: &'static str| Text::new(app, text).fg(theme.text.muted).selectable(false);
+    let right = |text: &'static str| {
+        Text::new(app, Span::styled(text, Style::new().fg(theme.text.base).add(Attributes::BOLD))).selectable(false)
+    };
+    match logo_width(width, height) {
+        0 => {}
+        FULL => {
+            for (a, b) in LOGO_LEFT.into_iter().zip(LOGO_RIGHT) {
+                logo.add(&View::new(app).row().gap(1).child(&left(a)).child(&right(b)));
+            }
+        }
+        HALF => {
+            for line in LOGO_LEFT {
+                logo.add(&left(line));
+            }
+            for line in LOGO_RIGHT {
+                logo.add(&right(line));
+            }
+        }
+        size => {
+            logo.add(&right(&NAME[..size as usize]));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn banner_fits_mobile_and_desktop() {
+        for row in LOGO_LEFT.into_iter().chain(LOGO_RIGHT) {
+            assert!(row.is_ascii());
+            assert_eq!(row.len(), HALF as usize);
+        }
+        assert_eq!(logo_width(95, 27), FULL);
+        assert_eq!(logo_width(36, 24), HALF);
+        assert_eq!(logo_width(36, 19), NAME.len() as u32);
+        assert_eq!(logo_width(80, 8), 0);
+        for width in 0..=100 {
+            assert!(logo_width(width, 26) <= u32::from(width.saturating_sub(2 * padding(width))));
+        }
+    }
 }

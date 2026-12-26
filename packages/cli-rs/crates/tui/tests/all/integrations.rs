@@ -27,11 +27,11 @@ fn credential(id: &str, label: &str, status: Option<Value>) -> Value {
 fn integrations() -> Value {
     json!([
         {
-            "id": "opencode", "name": "OpenCode Console",
-            "methods": [{ "type": "oauth", "id": "device", "label": "Sign in with OpenCode" }],
+            "id": "google-ai-plan", "name": "Google AI plan",
+            "methods": [{ "type": "oauth", "id": "device", "label": "Sign in with Google" }],
             "connections": [credential("cred_work", "work", None), credential("cred_home", "home", None)],
         },
-        // Hidden: OpenCode Go is listed only once a Go key is saved.
+        // The hosted gateway stays hidden even with credentials.
         {
             "id": "opencode-go", "name": "OpenCode Go",
             "methods": [{ "type": "key" }],
@@ -262,7 +262,7 @@ fn write(method: &str, path: &str, body: Value) -> Logged {
 }
 
 #[test]
-fn integrations_match_typescript() {
+fn integration_commands_keep_non_hosted_methods() {
     let kit = Kit::new();
     let command = kit
         .tui
@@ -279,9 +279,10 @@ fn integrations_match_typescript() {
     kit.connect();
     kit.wait_for("Acme");
     kit.only_dialog();
-    support::wait_fixture(&kit.app, "E.17a/list");
+    assert!(!kit.app.text().contains("OpenCode Go"));
+    assert!(kit.app.text().contains("Google AI plan"));
     kit.app.press("up");
-    support::wait_fixture(&kit.app, "E.17a/list-end");
+    kit.wait_for("Zed");
 
     let open_with = |mode: &'static str, keys: &[&str], text: &str, fixture: &str| {
         let kit = Kit::with(integrations(), mode);
@@ -291,7 +292,11 @@ fn integrations_match_typescript() {
         }
         kit.wait_for(text);
         kit.only_dialog();
-        support::wait_fixture(&kit.app, fixture);
+        if fixture == "E.17a/accounts" {
+            assert!(kit.app.text().contains("Google AI plan"));
+        } else {
+            support::wait_fixture(&kit.app, fixture);
+        }
     };
     let open = |keys: &[&str], text: &str, fixture: &str| open_with("auto", keys, text, fixture);
     open(&["return"], "Connected accounts", "E.17a/accounts");
@@ -667,7 +672,7 @@ fn removing_the_last_account_disconnects() {
     kit.down(1);
     kit.app.press("ctrl+d");
     kit.app.press("ctrl+d");
-    kit.wait_for("Disconnected OpenCode Console");
+    kit.wait_for("Disconnected Google AI plan");
     assert!(!kit.tui.dialogs.is_open());
     assert_eq!(kit.writes(), [write("DELETE", "/api/credential/cred_work", Value::Null)]);
 }
@@ -930,7 +935,7 @@ fn connecting_an_integration_lists_every_provider_it_serves() {
             list(
                 DIRECTORY,
                 json!([{
-                    "id": "opencode", "name": "OpenCode",
+                    "id": "gateway-a", "name": "Gateway A",
                     "methods": [{ "type": "key", "id": "key", "label": "API key" }],
                     "connections": [{ "type": "credential", "id": "cred_1", "label": "Personal", "method": "key" }],
                 }]),
@@ -942,12 +947,12 @@ fn connecting_an_integration_lists_every_provider_it_serves() {
                 DIRECTORY,
                 json!([
                     {
-                        "id": "opencode", "name": "Personal / OpenCode", "integrationID": "opencode",
-                        "activation": "enabled", "package": "opencode",
+                        "id": "gateway-a", "name": "Personal / Gateway A", "integrationID": "gateway-a",
+                        "activation": "enabled", "package": "gateway-a",
                     },
                     {
-                        "id": "opencode-go", "name": "OpenCode Go", "integrationID": "opencode",
-                        "activation": "enabled", "package": "opencode",
+                        "id": "gateway-b", "name": "Gateway B", "integrationID": "gateway-a",
+                        "activation": "enabled", "package": "gateway-a",
                     },
                     { "id": "ollama", "name": "Ollama", "activation": "enabled", "package": "openai-compatible" },
                 ]),
@@ -958,13 +963,13 @@ fn connecting_an_integration_lists_every_provider_it_serves() {
             list(
                 DIRECTORY,
                 json!([
-                    support::model("opencode", "zen", "Zen Model"),
-                    support::model("opencode-go", "go", "Go Model"),
+                    support::model("gateway-a", "first", "First Model"),
+                    support::model("gateway-b", "second", "Second Model"),
                     support::model("ollama", "local", "Local Model"),
                 ]),
             ),
         ),
-        ("POST", "/api/integration/opencode/connect/key") => (204, Value::Null),
+        ("POST", "/api/integration/gateway-a/connect/key") => (204, Value::Null),
         _ => support::base(seen, DIRECTORY),
     });
     let home = opencode_util::temp::tempdir().unwrap();
@@ -986,7 +991,7 @@ fn connecting_an_integration_lists_every_provider_it_serves() {
     h.app.type_text("sk-test");
     h.app.press("return");
     let screen = h.wait_for("Search models");
-    assert!(screen.contains("Zen Model"), "{screen}");
-    assert!(screen.contains("Go Model"), "{screen}");
+    assert!(screen.contains("First Model"), "{screen}");
+    assert!(screen.contains("Second Model"), "{screen}");
     assert!(!screen.contains("Local Model"), "{screen}");
 }

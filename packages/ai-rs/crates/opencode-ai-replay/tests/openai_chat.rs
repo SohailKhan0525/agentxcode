@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use opencode_ai::providers::{openai_compatible, opencode};
+use opencode_ai::providers::openai_compatible;
 use opencode_ai::{
     AiErrorReason, AssistantContentPart, Client, Compatibility, FinishReason, HttpOptions,
     MaxTokensField, Message, Request, RunOptions, StreamEvent, ToolCallPart, ToolChoice,
@@ -159,24 +159,6 @@ async fn replays_gemini_parallel_tool_signatures_two_step_loop() {
 }
 
 #[tokio::test]
-async fn replays_opencode_answers_over_chat_completions() {
-    let (client, transport) = client_for(
-        "opencode/answers-over-chat-completions",
-        ReplayOptions::default(),
-    );
-
-    let model = opencode::OpenCode::from_env()
-        .api_key("fixture")
-        .model("deepseek-v4.1-flash");
-    let text = client
-        .text(Request::prompt(model, "Reply with exactly one word: hello").max_tokens(1024))
-        .await
-        .unwrap();
-    assert!(text.to_ascii_lowercase().contains("hello"), "got {text:?}");
-    transport.assert_exhausted();
-}
-
-#[tokio::test]
 async fn replays_cerebras_and_deepinfra_with_small_sse_chunks() {
     // Cerebras with 7-byte chunk splitting to stress incremental SSE & UTF-8 framing.
     let (client, transport) = client_for(
@@ -234,20 +216,35 @@ async fn replays_cerebras_and_deepinfra_with_small_sse_chunks() {
     transport.assert_exhausted();
 }
 
+fn reasoning_chat() -> opencode_ai::Model {
+    use opencode_ai::{Capabilities, ModelDefinition, ReasoningCapabilities, ReasoningEffort};
+    openai_compatible::OpenAiCompatible::new("https://chat.test/v1")
+        .api_key("fixture")
+        .model_with(
+            "deepseek-v4.1-flash",
+            ModelDefinition::api("chat-completions")
+                .capabilities(Capabilities {
+                    system_updates: Some(true),
+                    reasoning: Some(ReasoningCapabilities {
+                        supported: Some(true),
+                        toggle: Some(true),
+                        effort: Some(vec![ReasoningEffort::Low, ReasoningEffort::High]),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                })
+                .compatibility(Compatibility {
+                    reasoning_field: Some("reasoning_content".into()),
+                    ..Default::default()
+                }),
+        )
+        .unwrap()
+}
+
 #[tokio::test]
 async fn passes_unknown_native_options_and_applies_http_body_overlay() {
-    let transport = CassetteTransport::load(
-        "opencode/answers-over-chat-completions",
-        ReplayOptions::default(),
-    )
-    .unwrap();
-    let client = Client::builder()
-        .transport(Arc::new(transport))
-        .build()
-        .unwrap();
-    let model = opencode::OpenCode::from_env()
-        .api_key("fixture")
-        .model("deepseek-v4.1-flash");
+    let client = Client::default();
+    let model = reasoning_chat();
 
     let req = Request::prompt(model, "hi")
         .max_tokens(100)
@@ -327,9 +324,7 @@ async fn text_rejects_non_stop_finish_with_incomplete_and_partial_and_runs_middl
 #[tokio::test]
 async fn merges_typed_chat_options_and_rejects_mismatched_provider_options() {
     let client = Client::builder().build().unwrap();
-    let model = opencode::OpenCode::from_env()
-        .api_key("fixture")
-        .model("deepseek-v4.1-flash");
+    let model = reasoning_chat();
 
     let compiled = client
         .compile_request(
@@ -406,9 +401,7 @@ async fn stream_emits_raw_events_when_include_raw_is_enabled() {
 #[test]
 fn system_updates_capability_emits_standalone_system_message() {
     let client = Client::default();
-    let model = opencode::OpenCode::from_env()
-        .api_key("test")
-        .model("deepseek-v4.1-flash");
+    let model = reasoning_chat();
     let step1 = client
         .compile_request(&Request::messages(
             model.clone(),

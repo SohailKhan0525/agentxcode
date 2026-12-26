@@ -97,7 +97,6 @@ pub struct Local {
     model_index: RefCell<Option<Rc<ModelIndex>>>,
     watch: RefCell<Option<Watch>>,
     pub(crate) layers: RefCell<Vec<Disposer>>,
-    pub(crate) go_memory: RefCell<crate::dialogs::go_upsell::Seen>,
     pub open_url: RefCell<OpenUrl>,
     pub(crate) this: Weak<Local>,
 }
@@ -161,7 +160,6 @@ impl Local {
             model_index: RefCell::default(),
             watch: RefCell::new(None),
             layers: RefCell::new(Vec::new()),
-            go_memory: RefCell::default(),
             open_url: RefCell::new(Rc::new(crate::features::links::open_url)),
             this: this.clone(),
         })
@@ -426,11 +424,13 @@ impl Local {
 
     /// The integration `id`, once the integrations have loaded.
     pub fn integration(&self, id: &str) -> Option<IntegrationInfo> {
+        if model_pref::is_hosted_provider(id) {
+            return None;
+        }
         self.catalog(|data| data?.integration.as_ref()?.iter().find(|item| item.id.0 == id).cloned())
     }
 
-    /// `useUsageLimits().info`, from the store: `None` until loaded, `Some(None)` when the location is not signed in
-    /// to OpenCode Console.
+    /// None while loading and Some(None) when the service reports no usage data.
     pub fn usage(&self) -> Option<Option<UsageLimitsInfo>> {
         self.catalog(|data| data?.usage_limits.clone())
     }
@@ -440,8 +440,7 @@ impl Local {
         // The limits first: without them there is no selection to work out.
         let info = self.usage().flatten()?;
         let model = self.model_info(&self.current()?)?;
-        let provider = self.provider(&model.provider_id.0);
-        let usage = crate::dialogs::usage::model_usage(&info, &model, provider.as_ref())?;
+        let usage = crate::dialogs::usage::model_usage(&info, &model)?;
         Some((model, usage))
     }
 
@@ -454,16 +453,6 @@ impl Local {
             Level::Plenty => None,
             Level::Reached => Some(("Limit reached".to_owned(), true)),
             level => Some((format!("{} left", format_dollars(usage.left)), level == Level::Out)),
-        }
-    }
-
-    /// Load limits when OpenCode Console serves the selected model.
-    pub(crate) fn load_served_usage(&self) {
-        let served = self
-            .current()
-            .is_some_and(|model| crate::dialogs::usage::served_by_console(self.provider(&model.provider_id).as_ref()));
-        if served && self.usage().is_none() {
-            self.load_usage(false);
         }
     }
 
@@ -586,7 +575,15 @@ impl Local {
         if let Some(model) = recent.into_iter().find(|item| self.is_valid(item)) {
             return Some(model);
         }
-        self.models(|models| models.first().map(|first| Model::new(&first.provider_id.0, &first.id)))
+        self.models(|models| {
+            models
+                .iter()
+                .find(|item| {
+                    !model_pref::is_hosted_provider(&item.provider_id.0)
+                        && !matches!(item.status, ModelInfoStatus::Deprecated)
+                })
+                .map(|first| Model::new(&first.provider_id.0, &first.id))
+        })
     }
 
     fn new_session_model(&self) -> Option<Model> {
@@ -644,7 +641,7 @@ impl Local {
                 own.then(|| Self::durable(session)).flatten()
             })
         });
-        if let Some(selected) = selected {
+        if let Some(selected) = selected.filter(|s| !model_pref::is_hosted_provider(&s.model.provider_id)) {
             let info = self.model_info(&selected.model);
             let keep =
                 info.is_none_or(|info| info.variants.iter().any(|item| Some(&item.id) == selected.variant.as_ref()));
@@ -928,6 +925,9 @@ impl ModelIndex {
     fn new(models: Arc<[ModelInfo]>) -> Self {
         let mut by_provider: HashMap<String, HashMap<String, usize>> = HashMap::new();
         for (index, model) in models.iter().enumerate() {
+            if model_pref::is_hosted_provider(&model.provider_id.0) {
+                continue;
+            }
             by_provider.entry(model.provider_id.0.clone()).or_default().entry(model.id.clone()).or_insert(index);
         }
         Self { models, by_provider }
@@ -961,19 +961,21 @@ fn listed(data: Option<&LocationData>) -> impl Iterator<Item = &AgentInfo> + Clo
     primary(data).filter(|agent| !agent.hidden)
 }
 
-/// Any stored or detected connection, or a listed provider with models beyond the keyless OpenCode catalog, such as
-/// one declared only in config. Matches `hasConnectedProvider` in `packages/tui/src/util/connected-provider.ts`.
+/// A credential or configured model from a supported provider, including local servers.
 pub fn has_connected_provider(
     integrations: &[IntegrationInfo],
     providers: &[ProviderInfo],
     models: &[ModelInfo],
 ) -> bool {
-    if integrations.iter().any(|integration| !integration.connections.is_empty()) {
+    if integrations
+        .iter()
+        .any(|integration| !model_pref::is_hosted_provider(&integration.id.0) && !integration.connections.is_empty())
+    {
         return true;
     }
     let providers: HashSet<&str> = providers.iter().map(|provider| provider.id.0.as_str()).collect();
     models.iter().any(|model| {
-        model.provider_id.0 != "opencode"
+        !model_pref::is_hosted_provider(&model.provider_id.0)
             && !matches!(model.status, ModelInfoStatus::Deprecated)
             && providers.contains(model.provider_id.0.as_str())
     })
@@ -1009,7 +1011,17 @@ mod tests {
     }
 
     #[test]
-    fn has_connected_provider_matches_typescript() {
+    fn stale_gateway_models_cannot_be_selected() {
+        let index = ModelIndex::new(
+            vec![model("opencode", "active"), model("opencode-go", "active"), model("ollama", "active")].into(),
+        );
+        assert!(index.get("opencode", "m").is_none());
+        assert!(!index.contains("opencode-go", "m"));
+        assert!(index.contains("ollama", "m"));
+    }
+
+    #[test]
+    fn configured_providers_exclude_hosted_gateways() {
         let opencode = model("opencode", "active");
         let ollama = model("ollama", "active");
         let deprecated = model("ollama", "deprecated");

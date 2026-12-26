@@ -1,4 +1,4 @@
-//! Bundled models.dev provider catalogs (`catalog/openai.json`, `catalog/opencode.json`,
+//! Bundled models.dev provider catalogs (`catalog/openai.json`,
 //! `catalog/anthropic.json`) synchronized via `packages/ai-rs/script/sync-catalog.ts`.
 
 use std::collections::BTreeMap;
@@ -86,12 +86,6 @@ mod bundled {
             .expect("bundled openai.json catalog is valid")
     });
 
-    #[cfg(feature = "opencode")]
-    static OPENCODE: LazyLock<Catalog> = LazyLock::new(|| {
-        Catalog::from_json_str(include_str!("../catalog/opencode.json"))
-            .expect("bundled opencode.json catalog is valid")
-    });
-
     #[cfg(any(test, feature = "anthropic"))]
     static ANTHROPIC: LazyLock<Catalog> = LazyLock::new(|| {
         Catalog::from_json_str(include_str!("../catalog/anthropic.json"))
@@ -102,12 +96,6 @@ mod bundled {
     #[cfg(feature = "openai")]
     pub fn openai() -> &'static Catalog {
         &OPENAI
-    }
-
-    /// Bundled OpenCode models.dev catalog.
-    #[cfg(feature = "opencode")]
-    pub fn opencode() -> &'static Catalog {
-        &OPENCODE
     }
 
     /// Bundled Anthropic models.dev catalog.
@@ -121,8 +109,6 @@ mod bundled {
 pub(crate) use bundled::anthropic;
 #[cfg(all(feature = "catalog", feature = "openai"))]
 pub(crate) use bundled::openai;
-#[cfg(all(feature = "catalog", feature = "opencode"))]
-pub(crate) use bundled::opencode;
 
 #[cfg(all(test, feature = "catalog"))]
 mod tests {

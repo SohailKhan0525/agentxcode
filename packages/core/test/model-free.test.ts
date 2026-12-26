@@ -56,13 +56,12 @@ for (const flag of [undefined, "1"]) {
             editor.models.update(other, local, () => {})
           })
           yield* models.transform((editor) => editor.default.set(providerID, free))
-          const disabled = flag === "1" || flag === "true"
-          expect((yield* models.all()).map((model) => model.id)).toEqual(disabled ? [paid, local] : [free, paid, local])
+          expect((yield* models.all()).map((model) => model.id)).toEqual([local])
           expect(yield* models.available()).toEqual(yield* models.all())
-          expect((yield* models.default())?.id).toBe(disabled ? paid : free)
-          expect((yield* models.get(providerID, free))?.id).toBe(disabled ? undefined : free)
-          expect((yield* models.small(providerID))?.id).toBe(disabled ? undefined : free)
-          if (!disabled) return
+          expect((yield* models.default())?.id).toBe(local)
+          expect(yield* models.get(providerID, free)).toBeUndefined()
+          expect(yield* models.get(providerID, paid)).toBeUndefined()
+          expect(yield* models.small(providerID)).toBeUndefined()
           const session = Session.Info.make({
             id: Session.ID.make("ses_free_model"),
             projectID: Project.ID.global,

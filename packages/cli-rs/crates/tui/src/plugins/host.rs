@@ -223,11 +223,11 @@ impl Host for Tui {
             .is_some_and(opencode_plugin::script::approves)
         {
             let message =
-                "This project wants to run a script plugin inside opencode. Run /plugins to approve or decline it.";
+                "This project wants to run a script plugin inside agentxcode. Run /plugins to approve or decline it.";
             return pending_toast(self, target, message);
         }
         let message =
-            "This project wants to run TypeScript code in opencode's JS host. Run /plugins to approve or decline it.";
+            "This project wants to run TypeScript code in agentxcode's JS host. Run /plugins to approve or decline it.";
         pending_toast(self, target, message);
     }
 

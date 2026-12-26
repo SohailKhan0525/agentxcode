@@ -45,7 +45,7 @@ impl List {
         // The theme names in `localeCompare` base order.
         let mut names = tui.theme.borrow().names();
         names.sort_by_key(|name| name.to_lowercase());
-        let rows: Vec<_> = names.into_iter().map(|name| SelectOption::new(name.clone(), name)).collect();
+        let rows: Vec<_> = names.into_iter().map(|name| SelectOption::new(label(&name).to_owned(), name)).collect();
         tui.dialogs.replace(
             move |cx| {
                 let mut props = SelectProps::new("Themes", rows.clone());
@@ -131,5 +131,14 @@ impl List {
         }
         tui.theme.borrow_mut().config_name(&self.initial);
         tui.theme_changed();
+    }
+}
+
+/// Keep the stored identifier compatible with existing user themes.
+pub(super) fn label(name: &str) -> &str {
+    match name {
+        "opencode" => "agentxcode",
+        "opencode-classic" => "agentxcode-classic",
+        _ => name,
     }
 }

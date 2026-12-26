@@ -28,10 +28,10 @@ fn location_at(directory: &str) -> Value {
 
 fn limits(spent: f64) -> Value {
     json!({
-        "workspace": { "id": "wrk_1", "name": "Acme", "usageURL": "https://opencode.ai/console/wrk_1/usage" },
+        "workspace": { "id": "wrk_1", "name": "Acme", "usageURL": "https://example.test/workspace/usage" },
         "budgets": [{
             "id": "big", "limit": 10, "spent": 0, "scope": "each", "per": "model", "coverage": "models",
-            "models": [{ "providerID": "opencode", "modelID": "big", "name": "Big Pickle", "spent": spent }],
+            "models": [{ "providerID": "sample", "modelID": "big", "name": "Main Model", "spent": spent }],
             "vendors": [], "picked": false, "shared": false, "resetsAt": 1894708800000_i64,
         }],
     })
@@ -41,18 +41,18 @@ fn limits(spent: f64) -> Value {
 fn location_routes(directory: &str, query: Option<&str>, spent: f64) -> Vec<MemoryRoute> {
     let list = |data: Value| json!({ "location": location_at(directory), "data": data });
     let model = json!({
-        "id": "big", "modelID": "big", "providerID": "opencode", "name": "Big Pickle", "status": "active",
+        "id": "big", "modelID": "big", "providerID": "sample", "name": "Main Model", "status": "active",
         "enabled": true, "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
         "cost": [{ "input": 10.0, "output": 30.0, "cache": { "read": 0, "write": 0 } }],
         "limit": { "context": 200000, "output": 32000 }, "time": { "released": 0 }, "variants": [],
     });
     let provider = json!({
-        "id": "opencode", "name": "OpenCode", "integrationID": "opencode", "activation": "auto",
+        "id": "sample", "name": "Sample", "integrationID": "sample", "activation": "auto",
         "package": "@ai-sdk/test",
     });
     let agent = json!({
         "id": "build", "name": "build", "mode": "primary", "hidden": false, "permissions": [],
-        "model": { "providerID": "opencode", "id": "big" },
+        "model": { "providerID": "sample", "id": "big" },
         "request": { "settings": {}, "headers": {}, "body": {} },
     });
     let routes = [
@@ -89,7 +89,7 @@ fn turns(count: u64) -> Vec<Value> {
                         "time": { "created": created } }),
                 json!({
                     "id": format!("msg_{turn:03}b"), "type": "assistant", "agent": "build",
-                    "model": { "providerID": "opencode", "id": "big" },
+                    "model": { "providerID": "sample", "id": "big" },
                     "time": { "created": created + 1000, "completed": created + 2000 }, "finish": "stop",
                     "content": [{ "type": "text", "text": format!("Answer {turn} one.\n\nAnswer {turn} two.\n\nAnswer {turn} three.") }],
                 }),
@@ -192,6 +192,7 @@ fn mount_transport(width: u16, id: &str, config: Value, memory: Memory, transpor
     let h = Harness { app, tui, memory };
     let local = h.tui.local.clone();
     h.wait("the catalog", || local.catalog_ready() && !local.agents().is_empty());
+    local.load_usage(false);
     h
 }
 
@@ -381,7 +382,7 @@ fn the_sidebar_limit_follows_the_selected_model() {
     use opencode_local::model_pref::Model;
     let model = |id: &str, name: &str| {
         json!({
-            "id": id, "modelID": id, "providerID": "opencode", "name": name, "status": "active",
+            "id": id, "modelID": id, "providerID": "sample", "name": name, "status": "active",
             "enabled": true, "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
             "cost": [{ "input": 10.0, "output": 30.0, "cache": { "read": 0, "write": 0 } }],
             "limit": { "context": 200000, "output": 32000 }, "time": { "released": 0 }, "variants": [],
@@ -389,17 +390,17 @@ fn the_sidebar_limit_follows_the_selected_model() {
     };
     let models = json!({
         "location": location_at(DIRECTORY),
-        "data": [model("big", "Big Pickle"), model("small", "Small Pickle")],
+        "data": [model("big", "Main Model"), model("small", "Small Model")],
     });
     let mut routes = routes();
     routes.insert(0, MemoryRoute::json("GET", "/api/model", 200, &models));
     let h = mount_with(170, "ses_a", json!({ "animations": false }), routes);
-    h.wait_for("Running low on Big Pickle");
+    h.wait_for("Running low on Main Model");
     h.tui.toasts.dismiss();
     h.wait_for("$5 remaining");
-    h.tui.local.set(&Model::new("opencode", "small"), false);
+    h.tui.local.set(&Model::new("sample", "small"), false);
     h.wait("the limit to go", || !h.app.text().contains("remaining"));
-    h.tui.local.set(&Model::new("opencode", "big"), false);
+    h.tui.local.set(&Model::new("sample", "big"), false);
     h.wait_for("$5 remaining");
 }
 
@@ -435,10 +436,11 @@ fn the_sidebar_limit_shows_once_the_limits_load() {
     let support::Harness { app, tui } = support::mount(170, 30, deps);
     let h = Harness { app, tui, memory: gated.memory.clone() };
     h.wait_for("Answer 30 three.");
+    h.tui.local.load_usage(false);
     h.wait("the limits request", || gated.asked.load(Ordering::SeqCst));
     h.settle();
     gated.release.add_permits(1);
-    h.wait_for("Running low on Big Pickle");
+    h.wait_for("Running low on Main Model");
     h.tui.toasts.dismiss();
     h.wait_for("$5 remaining");
 }
@@ -526,7 +528,7 @@ fn a_limits_read_made_stale_is_read_again() {
     h.wait("the held limits request", || h.reads(LIMITS) == 1);
     let event: V2Event = serde_json::from_value(json!({
         "id": "evt_credential", "created": 1, "type": "credential.updated",
-        "data": { "integrationID": "opencode", "credentialID": "credential" },
+        "data": { "integrationID": "sample", "credentialID": "credential" },
     }))
     .unwrap();
     h.tui.data.apply(vec![event]);
@@ -551,6 +553,7 @@ fn usage_limits_are_kept_per_location() {
 
     h.tui.navigate(support::session_route("ses_wt"));
     h.wait_for("Worktree work");
+    h.tui.local.load_usage(false);
     h.wait_for("$4 left");
     h.wait("the worktree's limits read", || h.memory.in_flight() == 0);
     assert_eq!(h.location_reads(), [Some(DIRECTORY.to_owned()), Some(WORKTREE.to_owned())]);
@@ -574,7 +577,7 @@ fn a_credential_change_reads_the_footer_limits_again() {
     let before = h.limits().len();
     let event: V2Event = serde_json::from_value(json!({
         "id": "evt_credential", "created": 1, "type": "credential.updated",
-        "data": { "integrationID": "opencode", "credentialID": "credential" },
+        "data": { "integrationID": "sample", "credentialID": "credential" },
     }))
     .unwrap();
     h.tui.data.apply(vec![event]);
@@ -618,7 +621,7 @@ fn mount_tall(earlier: usize, prompt: usize, lines: usize, theme: Value) -> Harn
     let mut tall = vec![
         json!({
             "type": "assistant", "id": "assistant-tall", "agent": "build",
-            "model": { "providerID": "opencode", "id": "big" }, "finish": "stop",
+            "model": { "providerID": "sample", "id": "big" }, "finish": "stop",
             "time": { "created": 201, "completed": 203 }, "content": content,
         }),
         json!({ "type": "user", "id": "user-tall", "text": "Tall prompt", "time": { "created": 200 } }),

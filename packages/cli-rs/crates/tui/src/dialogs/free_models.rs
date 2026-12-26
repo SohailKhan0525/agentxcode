@@ -1,6 +1,6 @@
 //! Model picker for users without a connected provider.
 
-use opencode_api::generated::ModelInfoStatus;
+use opencode_api::generated::{ModelInfo, ModelInfoStatus};
 use opencode_local::model_pref::Model;
 use opencode_tui_ui::fuzzy;
 use opencode_tui_ui::select::{ActionRun, SelectAction};
@@ -8,6 +8,12 @@ use opencode_tui_ui::select::{ActionRun, SelectAction};
 use crate::dialogs::model::{self, is_free};
 use crate::local::Local;
 use crate::prelude::*;
+
+pub(super) fn available(model: &ModelInfo) -> bool {
+    !opencode_local::model_pref::is_hosted_provider(&model.provider_id.0)
+        && !matches!(model.status, ModelInfoStatus::Deprecated)
+        && is_free(model)
+}
 
 pub fn show(local: &Rc<Local>) {
     let weak = Rc::downgrade(local);
@@ -63,7 +69,7 @@ fn options(
     let all: Vec<SelectOption<Model>> = local.models(|models| {
         models
             .iter()
-            .filter(|model| !matches!(model.status, ModelInfoStatus::Deprecated) && is_free(model))
+            .filter(|model| available(model))
             .map(|model| {
                 let value = Model::new(&model.provider_id.0, &model.id);
                 let mut option = SelectOption::new(model.name.clone(), value.clone());

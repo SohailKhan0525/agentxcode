@@ -1,3 +1,4 @@
+import { hostedProvider } from "../util/connected-provider"
 /** @jsxImportSource @opentui/solid */
 import { TextAttributes, type InputRenderable, type KeyEvent } from "@opentui/core"
 import { useKeyboard, useRenderer, type JSX } from "@opentui/solid"
@@ -1118,6 +1119,7 @@ export function RunModelSelectBody(props: {
 }) {
   const entries = createMemo<ModelEntry[]>(() =>
     (props.providers() ?? [])
+      .filter((provider) => !hostedProvider(provider.id))
       .flatMap((provider) =>
         Object.entries(provider.models)
           .filter(([, model]) => model.status !== "deprecated")
@@ -1126,7 +1128,7 @@ export function RunModelSelectBody(props: {
             const current = props.current()?.providerID === provider.id && props.current()?.modelID === modelID
             const footer = current
               ? "current"
-              : model.cost?.input === 0 && provider.id === "opencode"
+              : model.cost?.input === 0
                 ? "Free"
                 : title !== modelID
                   ? modelID
@@ -1145,11 +1147,6 @@ export function RunModelSelectBody(props: {
           }),
       )
       .sort((a, b) => {
-        const provider = Number(a.providerID !== "opencode") - Number(b.providerID !== "opencode")
-        if (provider !== 0) {
-          return provider
-        }
-
         const name = a.providerName.localeCompare(b.providerName)
         if (name !== 0) {
           return name

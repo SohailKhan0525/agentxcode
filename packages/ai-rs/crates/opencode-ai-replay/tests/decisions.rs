@@ -15,8 +15,7 @@ use opencode_ai::providers::{
     azure, baseten,
     cloudflare_ai_gateway::{self, CloudflareAiGatewayConfig},
     cloudflare_workers_ai::{self, CloudflareWorkersAiConfig},
-    digitalocean, google, google_vertex, openai, opencode, openrouter, typesafe_ai,
-    vercel_ai_gateway,
+    digitalocean, google, google_vertex, openai, openrouter, typesafe_ai, vercel_ai_gateway,
 };
 use opencode_ai::transport::{BoxFuture, HttpRequest, HttpResponse, Transport, TransportError};
 use opencode_ai::{
@@ -329,20 +328,6 @@ async fn replays_typesafe_decision() {
 }
 
 #[tokio::test]
-async fn replays_opencode_decision() {
-    let (client, transport) = cassette_client(
-        "opencode-decision/decides-choice-score-and-predicate-questions",
-        ReplayOptions::default(),
-    );
-    let model = opencode::OpenCode::from_env()
-        .api_key("fixture")
-        .decision_with("jev-1.13-free", ModelDefinition::api("system-one"))
-        .unwrap();
-    assert_recorded_decision(&client, model, vec![DecisionPart::text(TICKET)]).await;
-    transport.assert_exhausted();
-}
-
-#[tokio::test]
 async fn replays_openrouter_decision() {
     let (client, transport) = cassette_client(
         "openrouter-decision/decides-choice-score-and-predicate-questions",
@@ -591,10 +576,10 @@ async fn decides_through_system_one_with_typesafe_image_assets() {
 #[tokio::test]
 async fn sends_lone_input_object_as_system_one_state_and_maps_boolean_choices_back() {
     let client = mock_client(|req| {
-        assert_eq!(req.url, "https://opencode.test/v1/systemone");
+        assert_eq!(req.url, "https://typesafe.test/v1/systemone");
         assert_eq!(
             req.headers.get("authorization").map(String::as_str),
-            Some("Bearer opencode-key")
+            Some("Bearer typesafe-key")
         );
         assert_eq!(
             req.headers
@@ -633,9 +618,9 @@ async fn sends_lone_input_object_as_system_one_state_and_maps_boolean_choices_ba
         )
     });
 
-    let model = opencode::OpenCode::from_env()
-        .api_key("opencode-key")
-        .base_url("https://opencode.test/v1")
+    let model = typesafe_ai::TypeSafeAi::from_env()
+        .api_key("typesafe-key")
+        .base_url("https://typesafe.test/v1")
         .decision("jev-1.13");
 
     let response = client
@@ -688,7 +673,7 @@ async fn sends_lone_input_object_as_system_one_state_and_maps_boolean_choices_ba
         })
     );
     assert_eq!(
-        response.native.as_ref().unwrap()["opencode"],
+        response.native.as_ref().unwrap()["typesafe"],
         serde_json::from_value::<Map<String, Value>>(json!({
             "model": "jev-1.13.0",
             "usage": { "input_tokens": 10, "output_tokens": 2, "cost": 0.0004 },

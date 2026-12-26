@@ -13,6 +13,7 @@ import { Bus } from "./bus.js"
 import { makeGlobalNode } from "@opencode/util/effect/app-node"
 import { httpClient } from "@opencode/util/effect/app-node-platform"
 import { Model } from "./model.js"
+import { hostedEndpoint, hostedProvider } from "./model-source.js"
 import { AISDKNative } from "./aisdk-native.js"
 import { Provider } from "./provider.js"
 import { Variant } from "./variant.js"
@@ -275,7 +276,7 @@ const normalize = Effect.fnUntraced(function* (catalog: Record<string, unknown>,
   )
   const snapshots = Object.values(source).flatMap((value) => {
     const item = Option.getOrUndefined(decodeProvider(value))
-    if (!item || OPENAI_SUBSCRIPTIONS.includes(item.id)) return []
+    if (!item || hostedProvider(item.id) || OPENAI_SUBSCRIPTIONS.includes(item.id)) return []
     const providerID = Provider.ID.make(item.id)
     // Vertex needs separate handling for location and Express Mode.
     const prefer = providerID !== Provider.ID.googleVertex
@@ -921,7 +922,7 @@ const Cache = Schema.Struct({
   base: Schema.String,
   dateCosts: Schema.Array(DateCostSchema),
 })
-const defaultSource = "https://models.opencode.ai"
+const defaultSource = "https://models.dev"
 
 // The experimental v2 API, limited to the model types opencode keeps, with the hidden OpenAI subscription lists included.
 export const catalogPath = `/experimental/v2.0/api.json?type=${TYPES.join(",")}&include=${OPENAI_SUBSCRIPTIONS.join(",")}`
@@ -931,7 +932,7 @@ export const catalogPath = `/experimental/v2.0/api.json?type=${TYPES.join(",")}&
  * as speeds of a model; without `promotions`, no model says it is on offer.
  */
 export const view = (snapshots: readonly Snapshot[], speeds: boolean, promotions = false): readonly Snapshot[] =>
-  snapshots.map(({ speeds: models, ...snapshot }) => {
+  snapshots.filter((snapshot) => !hostedProvider(snapshot.info.id)).map(({ speeds: models, ...snapshot }) => {
     const listed = speeds && models ? models : snapshot.models
 
     return {
@@ -1081,7 +1082,7 @@ export const layer = (options?: Options) =>
       )
 
       const source = options?.url || defaultSource
-      const fetch = options?.fetch ?? true
+      const fetch = !hostedEndpoint(source) && (options?.fetch ?? true)
       const background = fetch && !process.argv.includes("--get-yargs-completions")
       const scope = yield* Effect.scope
       const useKV = !options?.file
@@ -1165,7 +1166,7 @@ export const layer = (options?: Options) =>
           // A custom mirror may only serve the v1 catalog, which is converted when decoded.
           Effect.catchIf(
             (error) =>
-              source !== defaultSource && HttpClientError.isHttpClientError(error) && error.response?.status === 404,
+              HttpClientError.isHttpClientError(error) && error.response?.status === 404,
             () => request("/api.json"),
           ),
         )
@@ -1238,6 +1239,7 @@ export const layer = (options?: Options) =>
         cached.pipe(Effect.map((snapshots) => view(snapshots, speeds, promotions)))
 
       const refresh: Interface["refresh"] = Effect.fn("ModelsDev.refresh")(function* (force = false) {
+        if (hostedEndpoint(source)) return
         yield* lock
           .withPermit(
             Effect.gen(function* () {

@@ -110,6 +110,8 @@ pub struct Spinner {
 struct SpinnerView {
     app: App,
     glyphs: Vec<Vec<String>>,
+    /// The intrinsic width changes only when frames change, never on animation ticks.
+    max_width: f32,
     default_braille: bool,
     drawn: Rc<Cell<u64>>,
     kitty_tick: Rc<RefCell<Option<ActivityTick>>>,
@@ -158,6 +160,7 @@ impl Spinner {
         let view = SpinnerView {
             app: app.clone(),
             glyphs: split(&SPINNER_FRAMES),
+            max_width: intrinsic_width(&SPINNER_FRAMES),
             default_braille: true,
             drawn: Rc::new(Cell::new(0)),
             kitty_tick: Rc::default(),
@@ -213,6 +216,7 @@ impl Spinner {
         let default_braille = is_default_braille(frames);
         self.widget.update(|view| {
             view.glyphs = split(frames);
+            view.max_width = intrinsic_width(frames);
             view.default_braille = default_braille;
             if !default_braille {
                 view.release_claim();
@@ -258,6 +262,9 @@ impl Spinner {
     }
 
     pub fn set_shimmer(&self, color: Option<Color>) {
+        if self.widget.with(|view| view.shimmer) == color {
+            return;
+        }
         self.widget.update(|view| view.shimmer = color);
         self.restart();
     }
@@ -437,11 +444,7 @@ impl Component for SpinnerView {
 
     fn measure(&self, width: Constraint, height: Constraint) -> (f32, f32) {
         let text = |text: &str| unicode_width::UnicodeWidthStr::width(text) as f32;
-        let glyph = if self.moving() {
-            self.glyphs.iter().map(|glyphs| text(&glyphs.concat())).fold(0.0, f32::max)
-        } else {
-            text(&self.still)
-        };
+        let glyph = if self.moving() { self.max_width } else { text(&self.still) };
         let label = self.label.as_deref().map_or(0.0, |label| 1.0 + text(label));
         (width.apply(glyph + label), height.apply(1.0))
     }
@@ -458,6 +461,10 @@ pub fn one_cell_color(motion: &OneCellMotion, color: Color) -> SpinnerColor {
     }
 }
 
+fn intrinsic_width<S: AsRef<str>>(frames: &[S]) -> f32 {
+    frames.iter().map(|frame| unicode_width::UnicodeWidthStr::width(frame.as_ref())).max().unwrap_or(0) as f32
+}
+
 fn frame_width(painter: &Painter<'_>, glyphs: &[Vec<String>]) -> u32 {
     glyphs.iter().map(|glyphs| glyphs.iter().map(|glyph| painter.text_width(glyph)).sum()).max().unwrap_or(0)
 }
@@ -470,5 +477,18 @@ fn split<S: AsRef<str>>(frames: &[S]) -> Vec<Vec<String>> {
 impl Widget for Spinner {
     fn element(&self) -> &Element {
         self.widget.element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frame_width_preserves_terminal_cells() {
+        assert_eq!(intrinsic_width(&SPINNER_FRAMES), 1.0);
+        assert_eq!(intrinsic_width(&["x", "abc", "界界"]), 4.0);
+        assert_eq!(intrinsic_width(&["e\u{301}"]), 1.0);
+        assert_eq!(intrinsic_width::<&str>(&[]), 0.0);
     }
 }

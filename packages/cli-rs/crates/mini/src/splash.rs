@@ -16,11 +16,11 @@ pub fn entry_layout(width: usize, version: &str, detail: &str, mono: bool) -> (S
     if !detail.is_empty() {
         paths.push(detail.to_owned());
     }
-    let mut label = take_width("oc mini", width);
+    let mut label = take_width("agentxcode mini", width);
     let (mut current_version, mut path) = (String::new(), String::new());
     let mut metadata = String::new();
     let mut stages: Vec<(Option<String>, Option<String>, Option<String>)> =
-        vec![(Some(format!("{} oc mini", if mono { "[O]" } else { "▪" })), None, None)];
+        vec![(Some(format!("{} agentxcode mini", if mono { "[X]" } else { "▪" })), None, None)];
     if !leaf.is_empty() {
         stages.push((None, None, Some(leaf.to_owned())));
     }
@@ -38,7 +38,7 @@ pub fn entry_layout(width: usize, version: &str, detail: &str, mono: bool) -> (S
             if next_version.is_empty() { String::new() } else { format!(" v{next_version}") },
             if next_path.is_empty() { String::new() } else { format!("{separator}{next_path}") }
         );
-        if (next_label.clone() + &next_metadata).width() > width {
+        if next_label.width() + next_metadata.width() > width {
             break;
         }
         (label, current_version, path, metadata) = (next_label, next_version, next_path, next_metadata);
@@ -49,10 +49,11 @@ pub fn entry_layout(width: usize, version: &str, detail: &str, mono: bool) -> (S
 fn take_width(text: &str, width: usize) -> String {
     let mut taken = String::new();
     for c in text.chars() {
-        if (taken.clone() + &c.to_string()).width() > width {
+        taken.push(c);
+        if taken.width() > width {
+            taken.pop();
             break;
         }
-        taken.push(c);
     }
     taken
 }
@@ -80,19 +81,18 @@ pub fn title(text: Option<&str>, mono: bool) -> String {
     opencode_tui_ui::select::truncate(&value, TITLE_LIMIT)
 }
 
-/// The `go.right` logo without its blank first row; `_` is a full cell, `^` a half block over the shadow, `~` a
-/// half block in the shadow.
-const MARK: [&str; 3] = ["█▀▀█", "█__█", "▀▀▀▀"];
+/// Compact exit mark with a shadow behind the center stroke.
+const MARK: [&str; 3] = ["█  █", " ^^ ", "█  █"];
 
-/// `exitSplash`: the banner written when mini closes: the logo, the session's title, and `Continue opencode mini
+/// `exitSplash`: the banner written when mini closes: the logo, the session's title, and `Continue agentxcode mini
 /// -s <id>`. A terminal too narrow for the row writes the command alone, wrapped.
 pub fn exit(app: &App, width: u32, title: &str, session_id: &str, theme: &SplashTheme, mono: bool) -> View {
     let width = width.max(1);
-    let mark: &[&str] = if mono { &["[O]"] } else { &MARK };
+    let mark: &[&str] = if mono { &["[X]"] } else { &MARK };
     let top = 1;
     let body = mark[0].chars().count() as u32 + 2;
     let (session, label) = ("Session  ", "Continue ");
-    let command = format!("opencode mini -s {session_id}");
+    let command = format!("agentxcode mini -s {session_id}");
     let wide = body as usize + (label.to_owned() + &command).width() <= width as usize;
     let command_height = if wide { 1 } else { (command.width() as u32).div_ceil(width) };
     let height = top + if wide { (mark.len() as u32).max(2) } else { command_height };
@@ -106,9 +106,7 @@ pub fn exit(app: &App, width: u32, title: &str, session_id: &str, theme: &Splash
             let spans: Vec<Span> = row
                 .chars()
                 .map(|char| match char {
-                    '_' => " ".fg(theme.left).bg(theme.left_shadow),
                     '^' => "▀".fg(theme.left).bg(theme.left_shadow),
-                    '~' => "▀".fg(theme.left_shadow),
                     char => char.to_string().fg(theme.left),
                 })
                 .collect();

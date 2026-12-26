@@ -2,7 +2,7 @@
 //!
 //! `cargo run -p opencode-service --example connect [-- --print-logs] [--server URL]
 //! [--standalone] [--no-autostart]`. Without a running service it starts the TypeScript one
-//! (`OPENCODE_TS_BIN`, else `opencode`).
+//! (`AGENTXCODE_SERVER_BIN`, then `OPENCODE_TS_BIN`, else the bundled server or `agentxcode-server`).
 
 use opencode_api::transport::Reqwest;
 use opencode_local::paths::Paths;

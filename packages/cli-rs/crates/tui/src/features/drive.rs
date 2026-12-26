@@ -25,7 +25,7 @@ pub fn run(manifest: Manifest, options: AppOptions, launch: Launch) -> opentui::
     let version = launch.args.version.clone();
     crate::app::run_on(app, launch, |tui| {
         let server = start(tui, manifest.ui_addr(), version, manifest.recording.as_deref())?;
-        eprintln!("opencode drive ui websocket: {}", server.url());
+        eprintln!("agentxcode drive ui websocket: {}", server.url());
         Ok(())
     })
 }

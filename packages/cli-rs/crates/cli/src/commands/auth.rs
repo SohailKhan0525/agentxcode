@@ -111,7 +111,7 @@ pub(super) fn location() -> error::Result<Option<LocationQueryInput>> {
     Ok(Some(here()?))
 }
 
-/// `loadIntegrations`: waits for the plugins that add integrations, then the integrations, OpenCode Go first.
+/// `loadIntegrations`: waits for the plugins that add integrations, then lists the integrations available to this client.
 pub(super) fn load_integrations(server: &Server) -> error::Result<Vec<IntegrationInfo>> {
     let location = location()?;
     let mut integrations = server.run(async {
@@ -119,7 +119,7 @@ pub(super) fn load_integrations(server: &Server) -> error::Result<Vec<Integratio
         let list = server.client().integration_list(&IntegrationListInput { location }).await?;
         Ok::<_, error::Error>(list.data)
     })?;
-    integrations.sort_by_key(|integration| integration.id.as_str() != "opencode-go");
+    integrations.retain(available);
     Ok(integrations)
 }
 
@@ -573,8 +573,7 @@ pub(super) fn resolve_integration<'a>(
 // ---------------------------------------------------------------------------------------------------------------
 
 // Picker order under “Popular”.
-const PRIORITY: [&str; 8] =
-    ["opencode-go", "opencode", "google-ai-plan", "openai", "anthropic", "claude-agent", "github-copilot", "google"];
+const PRIORITY: [&str; 6] = ["google-ai-plan", "openai", "anthropic", "claude-agent", "github-copilot", "google"];
 
 fn login(context: &Context, args: &AuthLoginArgs) -> error::Result<()> {
     if args.target.is_none() {
@@ -645,7 +644,12 @@ fn is_web_url(target: &str) -> error::Result<bool> {
     }
 }
 
-// OpenCode Go connects through OpenCode, so it's only offered to people who already saved a Go key.
+// Filter a remote or older server as well as the bundled service. Never
+// inspect or remove the user's saved credentials for these integrations.
+fn available(integration: &IntegrationInfo) -> bool {
+    !matches!(integration.id.as_str(), "opencode" | "opencode-go" | "opencode-zen")
+}
+
 fn login_choices(integrations: &[IntegrationInfo]) -> Vec<IntegrationChoice> {
     let mcp = |integration: &IntegrationInfo| {
         integration.metadata.as_ref().and_then(|metadata| metadata.get("source")).and_then(Value::as_str) == Some("mcp")
@@ -656,10 +660,7 @@ fn login_choices(integrations: &[IntegrationInfo]) -> Vec<IntegrationChoice> {
     let mut choices: Vec<&IntegrationInfo> = integrations
         .iter()
         .filter(|integration| !connect_methods(integration).is_empty())
-        .filter(|integration| {
-            integration.id.as_str() != "opencode-go"
-                || integration.connections.iter().any(|connection| matches!(connection, ConnectionInfo::Credential(_)))
-        })
+        .filter(|integration| available(integration))
         .collect();
     choices.sort_by(|a, b| {
         mcp(b)
@@ -1714,8 +1715,6 @@ mod tests {
             [
                 ("github", "MCP", false),
                 ("linear", "MCP", false),
-                ("opencode-go", "Popular", true),
-                ("opencode", "Popular", false),
                 ("google-ai-plan", "Popular", false),
                 ("openai", "Popular", false),
                 ("anthropic", "Popular", false),
@@ -1728,7 +1727,7 @@ mod tests {
     }
 
     #[test]
-    fn login_choices_hide_opencode_go_until_a_go_key_is_saved() {
+    fn hosted_integrations_stay_hidden_even_with_saved_credentials() {
         let integration = |id: &str, connection: &str| -> IntegrationInfo {
             serde_json::from_str(&format!(
                 r#"{{"id":"{id}","name":"{id}","methods":[{{"type":"key"}}],"connections":[{connection}]}}"#
@@ -1741,11 +1740,8 @@ mod tests {
                 .map(|choice| choice.value)
                 .collect()
         };
-        assert_eq!(values(r#"{"type":"env","name":"OPENCODE_API_KEY"}"#), ["opencode"]);
-        assert_eq!(
-            values(r#"{"type":"credential","id":"go","label":"Go","method":"key"}"#),
-            ["opencode-go", "opencode"]
-        );
+        assert!(values(r#"{"type":"env","name":"OPENCODE_API_KEY"}"#).is_empty());
+        assert!(values(r#"{"type":"credential","id":"go","label":"Go","method":"key"}"#).is_empty());
     }
 
     #[test]

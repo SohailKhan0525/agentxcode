@@ -413,8 +413,6 @@ pub mod moonshot;
 pub mod openai;
 #[cfg(feature = "openai-compatible")]
 pub mod openai_compatible;
-#[cfg(feature = "opencode")]
-pub mod opencode;
 #[cfg(feature = "openrouter")]
 pub mod openrouter;
 #[cfg(feature = "togetherai")]
@@ -490,8 +488,6 @@ pub use moonshot::Moonshot;
 pub use openai::OpenAi;
 #[cfg(feature = "openai-compatible")]
 pub use openai_compatible::OpenAiCompatible;
-#[cfg(feature = "opencode")]
-pub use opencode::OpenCode;
 #[cfg(feature = "openrouter")]
 pub use openrouter::OpenRouter;
 #[cfg(feature = "togetherai")]

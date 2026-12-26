@@ -17,7 +17,7 @@ use opencode_util::temp::tempdir;
 use super::{CLIENT, Failure, Fs, OLD, SERVER_VERSION, SWEEP, lock, replace, sweep, sweep_if_idle};
 
 const DIR: &str = "/install";
-/// The staging folder, so its backup is `.opencode-native-old/.opencode-upgrade-1`.
+/// The staging folder, so its backup is `.agentxcode-old/.opencode-upgrade-1`.
 const ID: &str = ".opencode-upgrade-1";
 const RELEASE: [&str; 4] = [CLIENT, SERVER, SERVER_VERSION, "licenses/LICENSE"];
 
@@ -244,7 +244,7 @@ fn version(number: u8) -> Files {
 /// Files of the user's in the install folder, which nothing may touch: theirs, a backup a failed upgrade kept, and a
 /// folder that only looks temporary.
 fn user() -> Files {
-    let files = [("notes.txt", "the user's"), ("opencode-native-backup-0/opencode", "kept"), (".tmp-1/x", "not ours")];
+    let files = [("notes.txt", "the user's"), ("agentxcode-backup-0/opencode", "kept"), (".tmp-1/x", "not ours")];
     files.into_iter().map(|(path, data)| (path.into(), data.into())).collect()
 }
 

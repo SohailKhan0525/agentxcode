@@ -18,7 +18,7 @@ use opencode_ai::apis;
 use opencode_ai::providers::anthropic::{
     self, AnthropicOptions, AnthropicThinking, ThinkingBlockBinding,
 };
-use opencode_ai::providers::{anthropic_compatible, opencode};
+use opencode_ai::providers::anthropic_compatible;
 use opencode_ai::{
     AiErrorReason, AssistantContentPart, AssistantMessage, AuthSource, CacheHint,
     CacheMessagesPolicy, CachePolicy, CachePolicyObject, Capabilities, Client, CompactionPart,
@@ -2228,7 +2228,7 @@ fn anthropic_mid_conversation_tool_updates_in_place_vs_folded() {
 // =============================================================================
 
 #[test]
-fn provider_auth_headers_for_anthropic_compatible_and_opencode() {
+fn provider_auth_headers_for_anthropic_compatible() {
     let client = compile_client();
 
     let a_key = client
@@ -2293,29 +2293,6 @@ fn provider_auth_headers_for_anthropic_compatible_and_opencode() {
         compat_missing.reason(),
         AiErrorReason::Authentication
     ));
-
-    // OpenCode: Bearer on chat-completions, x-api-key on messages
-    let oc = opencode::OpenCode::from_env().api_key("oc-key");
-    let oc_chat = client
-        .compile_request(&Request::prompt(oc.model("deepseek-v4.1-flash"), "hi"))
-        .unwrap();
-    assert_eq!(
-        oc_chat.http_request.headers["authorization"],
-        "Bearer oc-key"
-    );
-
-    let oc_msg = client
-        .compile_request(&Request::prompt(
-            oc.model_with("claude-haiku-5-5", ModelDefinition::api("messages"))
-                .unwrap(),
-            "hi",
-        ))
-        .unwrap();
-    assert_eq!(oc_msg.http_request.headers["x-api-key"], "oc-key");
-    assert_eq!(
-        oc_msg.http_request.url,
-        "https://opencode.ai/inference/anthropic/v1/messages"
-    );
 
     // Custom provider with env auth + per-API header override keeps provider env_vars
     // while applying the API's x-api-key header and no prefix.

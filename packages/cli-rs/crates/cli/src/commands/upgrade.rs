@@ -1,4 +1,4 @@
-//! `upgrade` replaces this opencode-native's folder with a `cli-rs-v` release from GitHub (deviation D01-upgrade).
+//! `upgrade` replaces this agentxcode's folder with a `cli-rs-v` release from GitHub (deviation D01-upgrade).
 
 mod install;
 mod version;
@@ -35,8 +35,8 @@ const TARGETS: [&str; 5] = [
     "aarch64-apple-darwin",
     "x86_64-pc-windows-msvc",
 ];
-const RELEASES: &str = "https://github.com/anomalyco/opencode/releases/download";
-const TAGS: &str = "https://api.github.com/repos/anomalyco/opencode/git/matching-refs/tags/cli-rs-v";
+const RELEASES: &str = "https://github.com/SohailKhan0525/agentxcode/releases/download";
+const TAGS: &str = "https://api.github.com/repos/SohailKhan0525/agentxcode/git/matching-refs/tags/cli-rs-v";
 /// How long GitHub may leave a request, or a download, without a byte.
 const STALL: Duration = Duration::from_secs(30);
 const INTERRUPTED: &str = "Interrupted; nothing was changed";
@@ -44,7 +44,7 @@ const INTERRUPTED: &str = "Interrupted; nothing was changed";
 pub fn run(_context: &Context, args: &UpgradeArgs) -> error::Result<()> {
     if args.method.is_some() {
         bail!(
-            "opencode-native updates from its own releases and takes no --method; `opencode upgrade --method` updates \
+            "agentxcode updates from its own releases and takes no --method; `agentxcode-server upgrade --method` updates \
              a separate TypeScript install"
         );
     }
@@ -52,7 +52,7 @@ pub fn run(_context: &Context, args: &UpgradeArgs) -> error::Result<()> {
         args.target.as_deref().map(|text| Version::parse(text).with_context(|| format!("{text} is not a version")));
     let wanted = wanted.transpose()?;
     if !TARGETS.contains(&TARGET) {
-        bail!("opencode-native has no releases for {TARGET}; rebuild it from source to update it");
+        bail!("agentxcode has no releases for {TARGET}; rebuild it from source to update it");
     }
     let paths = Paths::from_env()?;
     // Ctrl+C and SIGTERM stop a download or an unpack, never a swap: teardown waits until the upgrade has finished or
@@ -100,19 +100,19 @@ async fn release(
         None => latest(paths).await?,
     };
     if wanted.is_none() && Version::parse(VERSION).is_some_and(|current| current >= version) {
-        return print(&format!("opencode-native {VERSION} is up to date\n"));
+        return print(&format!("agentxcode {VERSION} is up to date\n"));
     }
-    let name = format!("opencode-native-{version}-{TARGET}");
+    let name = format!("agentxcode-{version}-{TARGET}");
     let expected = checksum(&sums, &format!("{name}.tar.gz"))
         .with_context(|| format!("Release {version} has no archive for {TARGET}"))?;
     let Some(install) = install else {
         let next = match development() {
             true => "rebuild this development build to update it".to_owned(),
-            false => format!("`opencode-native upgrade {version}` installs it"),
+            false => format!("`agentxcode upgrade {version}` installs it"),
         };
-        return print(&format!("opencode-native {version} is available (this is {VERSION}); {next}\n"));
+        return print(&format!("agentxcode {version} is available (this is {VERSION}); {next}\n"));
     };
-    eprintln!("Downloading opencode-native {version} for {TARGET}...");
+    eprintln!("Downloading agentxcode {version} for {TARGET}...");
     let staging = install.staging.path();
     let archive = staging.join(format!("{name}.tar.gz"));
     let digest = download(&format!("{RELEASES}/cli-rs-v{version}/{name}.tar.gz"), &archive).await?;
@@ -139,7 +139,7 @@ async fn release(
     replaced?;
     // The files it replaced, but on Windows the programs that still run, which a later start deletes.
     install::sweep(&RealFs, &install.dir);
-    print(&format!("Installed opencode-native {version} in {} (was {VERSION})\n", install.dir.display()))
+    print(&format!("Installed agentxcode {version} in {} (was {VERSION})\n", install.dir.display()))
 }
 
 /// A build without a release version, which `upgrade` does not replace.
@@ -158,14 +158,14 @@ struct Install {
 impl Install {
     fn prepare(paths: &Paths) -> error::Result<Install> {
         if development() {
-            bail!("This opencode-native is a development build ({VERSION}); rebuild it to update it");
+            bail!("This agentxcode is a development build ({VERSION}); rebuild it to update it");
         }
-        // The real folder: a link on `PATH` to a release's opencode-native updates that release.
-        let executable = opencode_util::bundle::executable().context("opencode-native cannot find itself")?;
-        let dir = executable.parent().context("opencode-native has no folder")?.to_owned();
+        // The real folder: a link on `PATH` to a release's agentxcode updates that release.
+        let executable = opencode_util::bundle::executable().context("agentxcode cannot find itself")?;
+        let dir = executable.parent().context("agentxcode has no folder")?.to_owned();
         install::check_dir(executable, &dir)?;
         let lock = install::lock(&paths.locks()).map_err(|error| match error {
-            lock::Error::Timeout(_) => err!("Another opencode-native upgrade is running"),
+            lock::Error::Timeout(_) => err!("Another agentxcode upgrade is running"),
             error => error.into(),
         })?;
         // What a killed upgrade left.
@@ -201,9 +201,9 @@ async fn latest(paths: &Paths) -> error::Result<(Version, String)> {
         }
         (403 | 429, _) => bail!(
             "GitHub's API limits requests without a token. Set GITHUB_TOKEN, or name the version: \
-             opencode-native upgrade <version>"
+             agentxcode upgrade <version>"
         ),
-        (status, _) => bail!("GitHub answered {status} for the list of opencode-native releases"),
+        (status, _) => bail!("GitHub answered {status} for the list of agentxcode releases"),
     };
     let refs: Vec<Ref> = serde_json::from_str(&body)?;
     if let Some(etag) = etag
@@ -220,7 +220,7 @@ async fn latest(paths: &Paths) -> error::Result<(Version, String)> {
             return Ok((version, sums));
         }
     }
-    bail!("opencode-native has no published release")
+    bail!("agentxcode has no published release")
 }
 
 /// GitHub's last answer to [`latest`] that came with an ETag, which a 304 repeats.
@@ -274,7 +274,7 @@ async fn download(url: &str, path: &Path) -> error::Result<String> {
 }
 
 fn get(url: &str) -> reqwest::RequestBuilder {
-    http_client().get(url).header(reqwest::header::USER_AGENT, format!("opencode-native/{VERSION}"))
+    http_client().get(url).header(reqwest::header::USER_AGENT, format!("agentxcode/{VERSION}"))
 }
 
 async fn send(request: reqwest::RequestBuilder) -> error::Result<reqwest::Response> {
@@ -306,7 +306,7 @@ async fn stop_services(paths: &Paths, server: &Path) -> bool {
         })
         .collect();
     if !files.is_empty() {
-        eprintln!("Stopping the background service, which runs the opencode being replaced...");
+        eprintln!("Stopping the background service, which runs the agentxcode-server being replaced...");
     }
     let transport = std::sync::Arc::new(opencode_api::transport::Reqwest::default());
     let mut stopped = false;

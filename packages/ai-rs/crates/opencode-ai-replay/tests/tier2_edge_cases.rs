@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use opencode_ai::providers::{
-    alibaba, google_vertex, meta, minimax, mistral, moonshot, openai, opencode, openrouter, zai,
+    alibaba, google_vertex, meta, minimax, mistral, moonshot, openai, openrouter, zai,
     zai_coding_plan,
 };
 use opencode_ai::transport::BoxFuture;
@@ -553,11 +553,16 @@ fn meta_lifts_tool_result_audio_but_not_images_on_meta_and_gateways() {
         )
     };
 
-    // A gateway's Muse model (OpenCode Zen, on the OpenAI Responses protocol) gets the Meta workaround.
-    let zen = opencode::OpenCode::from_env()
-        .api_key("fixture")
-        .model("muse-wonder-1.0");
-    let input = client.compile_request(&request(zen)).unwrap().body["input"].clone();
+    // A gateway's Muse model (on the OpenAI Responses protocol) gets the Meta workaround.
+    let proxy =
+        opencode_ai::providers::openai_compatible::OpenAiCompatible::new("https://proxy.test/v1")
+            .api_key("fixture")
+            .model_with(
+                "muse-wonder-1.0",
+                opencode_ai::ModelDefinition::api("responses"),
+            )
+            .unwrap();
+    let input = client.compile_request(&request(proxy)).unwrap().body["input"].clone();
     let input = input.as_array().unwrap();
     assert_eq!(
         input[2]["output"],

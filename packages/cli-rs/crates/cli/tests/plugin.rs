@@ -1,5 +1,5 @@
 #![cfg(script)]
-//! Tests for `opencode-native plugin types` and `opencode-native plugin check` on script plugins.
+//! Tests for `agentxcode plugin types` and `agentxcode plugin check` on script plugins.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -17,7 +17,7 @@ fn cli() -> Command {
     let root = cli_rs_root();
     let bins =
         [root.as_path(), root.parent().unwrap().parent().unwrap()].map(|base| base.join("node_modules").join(".bin"));
-    let client = Path::new(env!("CARGO_BIN_EXE_opencode-native"));
+    let client = Path::new(env!("CARGO_BIN_EXE_agentxcode"));
     let path = std::env::var_os("PATH").unwrap_or_default();
     // Without the build directories cargo adds: on Windows they make `PATH` longer than `cmd.exe` reads, and `tsc.cmd`
     // then finds no `node`.
@@ -202,7 +202,7 @@ fn plugin_check_accepts_init_js_and_custom_entry() {
 fn plugin_check_reports_missing_tsc() {
     let hello = hello_example();
     let missing_tsc = if cfg!(windows) { r"C:\nonexistent\tsc" } else { "/nonexistent/tsc" };
-    let output = Command::new(env!("CARGO_BIN_EXE_opencode-native"))
+    let output = Command::new(env!("CARGO_BIN_EXE_agentxcode"))
         .args(["plugin", "check", hello.to_str().unwrap()])
         .env("OPENCODE_TSC", missing_tsc)
         .output()

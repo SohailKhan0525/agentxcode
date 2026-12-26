@@ -29,12 +29,7 @@ use crate::schema::messages::Message;
 use crate::schema::messages::{SystemPart, ToolResultPart};
 #[cfg(any(test, any_language_protocol))]
 use crate::schema::options::NativeMetadata;
-#[cfg(any(
-    feature = "openai",
-    feature = "azure",
-    feature = "amazon-bedrock",
-    feature = "opencode"
-))]
+#[cfg(any(feature = "openai", feature = "azure", feature = "amazon-bedrock",))]
 use crate::schema::options::NativeOptions;
 use crate::schema::options::ToolSchemaSanitizer;
 #[cfg(any(
@@ -44,7 +39,6 @@ use crate::schema::options::ToolSchemaSanitizer;
     feature = "openai",
     feature = "azure",
     feature = "amazon-bedrock",
-    feature = "opencode"
 ))]
 use crate::schema::options::deep_merge_json;
 #[cfg(any(test, feature = "openai-responses"))]
@@ -905,12 +899,7 @@ pub fn sanitize_tool_name(
 /// Sets `store: false` for all models and adds GPT-5 reasoning defaults
 /// (`reasoningEffort: "medium"`, `reasoningSummary: "auto"`) for `gpt-5*` models other than
 /// `gpt-5-chat` and `gpt-5-pro`, unless `reasoning_supported` is `Some(false)`.
-#[cfg(any(
-    feature = "openai",
-    feature = "azure",
-    feature = "amazon-bedrock",
-    feature = "opencode"
-))]
+#[cfg(any(feature = "openai", feature = "azure", feature = "amazon-bedrock",))]
 pub fn openai_default_options_for(
     model_id: &str,
     reasoning_supported: Option<bool>,
@@ -1079,12 +1068,7 @@ pub(crate) fn generate_tool_call_id() -> String {
 }
 
 /// Default OpenAI Responses native options per model ID (`statelessResponses` + `openai_default_options_for`).
-#[cfg(any(
-    feature = "openai",
-    feature = "azure",
-    feature = "amazon-bedrock",
-    feature = "opencode"
-))]
+#[cfg(any(feature = "openai", feature = "azure", feature = "amazon-bedrock",))]
 pub fn openai_responses_default_options_for(
     model_id: &str,
     reasoning_supported: Option<bool>,
@@ -1103,7 +1087,7 @@ pub fn openai_responses_default_options_for(
 }
 
 /// Default OpenAI Responses native options per model ID (`statelessResponses` + `openai_default_options`).
-#[cfg(any(feature = "azure", feature = "amazon-bedrock", feature = "opencode"))]
+#[cfg(any(feature = "azure", feature = "amazon-bedrock"))]
 pub fn openai_responses_default_options(model_id: &str) -> NativeOptions {
     openai_responses_default_options_for(model_id, None)
 }
@@ -1467,7 +1451,7 @@ fn plan_tool_updates_with(
     }
 }
 
-/// Meta's Muse models share Meta's Responses quirks directly or through a gateway (OpenCode Zen, OpenRouter). The
+/// Meta's Muse models share Meta's Responses quirks directly or through a gateway (e.g. OpenRouter). The
 /// model carries no lab or family, and a gateway's base URL isn't Meta's, so the provider and model ID are the signal.
 pub(crate) fn served_by_meta(request: &Request) -> bool {
     if request.model.provider() == "meta" {

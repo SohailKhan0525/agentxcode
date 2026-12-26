@@ -29,7 +29,7 @@ impl Fake {
     }
 
     fn run(&self, args: &[&str], stdin: &str, exit: u8) -> (Output, u32) {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_opencode-native"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_agentxcode"))
             .args(args)
             .env("OPENCODE_TS_BIN", self.dir.path().join("opencode"))
             .env("XDG_DATA_HOME", self.dir.path())
@@ -104,7 +104,7 @@ echo "TUI plugin \"$3\" installed and added to $OPENCODE_CONFIG_DIR/cli.json"
     );
     let run = |package: &str, js: Option<&str>| {
         std::fs::write(config.join("cli.json"), r#"{ "plugins": ["old-tui@1.0.0"] }"#).unwrap();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_opencode-native"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_agentxcode"));
         command
             .args(["plugin", "add", package])
             .env("OPENCODE_TS_BIN", &bin)
@@ -127,7 +127,7 @@ echo "TUI plugin \"$3\" installed and added to $OPENCODE_CONFIG_DIR/cli.json"
         let warning = lines.next().unwrap_or_default();
         assert!(
             warning.starts_with(
-                "opencode-native will not load TUI plugin \"opencode-pulse-ticker@0.2.1\": this build has no \
+                "agentxcode will not load TUI plugin \"opencode-pulse-ticker@0.2.1\": this build has no \
                  TypeScript plugin support"
             ),
             "{stdout}"
@@ -144,7 +144,7 @@ echo "TUI plugin \"$3\" installed and added to $OPENCODE_CONFIG_DIR/cli.json"
         let warning = lines.next().unwrap_or_default();
         assert!(
             warning.starts_with(
-                "opencode-native loads TUI plugin \"opencode-pulse-ticker@0.2.1\" on its JS host, which \
+                "agentxcode loads TUI plugin \"opencode-pulse-ticker@0.2.1\" on its JS host, which \
                  OPENCODE_PLUGIN_JS turns off: unset it"
             ),
             "{stdout}"
@@ -181,13 +181,13 @@ fn usage_errors_and_bare_plugin_never_start_the_binary() {
 fn upgrade_runs_no_opencode() {
     let separate = Fake::new();
     let install = Install::new();
-    let client = install.path().join("opencode-native");
+    let client = install.path().join("agentxcode");
     // A hard link, as the client finds what is beside its own real path; a copy where the link cannot be made.
-    std::fs::hard_link(env!("CARGO_BIN_EXE_opencode-native"), &client)
-        .or_else(|_| std::fs::copy(env!("CARGO_BIN_EXE_opencode-native"), &client).map(drop))
+    std::fs::hard_link(env!("CARGO_BIN_EXE_agentxcode"), &client)
+        .or_else(|_| std::fs::copy(env!("CARGO_BIN_EXE_agentxcode"), &client).map(drop))
         .unwrap();
     // It records into `bundled`, the separate install into `args`, both in `DELEGATE_DIR`.
-    write_script(&install.path().join("opencode"), &FAKE.replace("/args", "/bundled"));
+    write_script(&install.path().join("agentxcode-server"), &FAKE.replace("/args", "/bundled"));
     let run = |client: &Path, args: &[&str], ts_bin: bool, path: bool| {
         let mut command = Command::new(client);
         command
@@ -204,16 +204,16 @@ fn upgrade_runs_no_opencode() {
         assert_eq!(ran, [false, false], "an opencode ran for {args:?}");
         output
     };
-    let method = "Error: opencode-native updates from its own releases and takes no --method; `opencode upgrade \
+    let method = "Error: agentxcode updates from its own releases and takes no --method; `opencode upgrade \
                   --method` updates a separate TypeScript install\n";
-    let source = "Error: This opencode-native is a development build (local); rebuild it to update it\n";
+    let source = "Error: This agentxcode is a development build (local); rebuild it to update it\n";
     let rows: [(&Path, &[&str], bool, bool, &str); 4] = [
         // Bundled, with a separate install in both lookups too.
         (&client, &["upgrade", "v1.2.3", "-m", "npm"], true, true, method),
         (&client, &["update", "--method=brew"], true, true, method),
         // `PATH` alone and `OPENCODE_TS_BIN` alone, with nothing beside the binary.
-        (Path::new(env!("CARGO_BIN_EXE_opencode-native")), &["upgrade"], false, true, source),
-        (Path::new(env!("CARGO_BIN_EXE_opencode-native")), &["upgrade"], true, false, source),
+        (Path::new(env!("CARGO_BIN_EXE_agentxcode")), &["upgrade"], false, true, source),
+        (Path::new(env!("CARGO_BIN_EXE_agentxcode")), &["upgrade"], true, false, source),
     ];
     for (client, args, ts_bin, path, expected) in rows {
         let output = run(client, args, ts_bin, path);
@@ -229,7 +229,7 @@ fn upgrade_runs_no_opencode() {
     let output = run(&client, &["upgrade", "--method", "apt"], true, true);
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("apt") && !stderr.contains("opencode-native is"), "{stderr}");
+    assert!(stderr.contains("apt") && !stderr.contains("agentxcode is"), "{stderr}");
 }
 
 /// A new directory in cargo's target directory, on the file system of the test binaries, so they hard-link there.
@@ -257,7 +257,7 @@ impl Drop for Install {
 #[test]
 fn a_missing_binary_says_how_to_fix_it() {
     let data = opencode_util::temp::tempdir().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_opencode-native"))
+    let output = Command::new(env!("CARGO_BIN_EXE_agentxcode"))
         .args(["uninstall", "--dry-run"])
         .env("OPENCODE_TS_BIN", "/nonexistent/opencode")
         .env("XDG_DATA_HOME", data.path())
@@ -267,7 +267,7 @@ fn a_missing_binary_says_how_to_fix_it() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains("Failed to start /nonexistent/opencode: No such file or directory")
-            && stderr.contains("set OPENCODE_TS_BIN"),
+            && stderr.contains("set AGENTXCODE_SERVER_BIN"),
         "{stderr}"
     );
 }
@@ -283,7 +283,7 @@ fn an_interrupt_waits_for_the_remote_access_command() {
         &bin,
         "#!/bin/sh\ntrap 'sleep 0.5; echo done > \"$DELEGATE_DIR/teardown\"; exit 130' INT\necho > \"$DELEGATE_DIR/started\"\nwhile :; do sleep 0.05; done\n",
     );
-    let mut child = Command::new(env!("CARGO_BIN_EXE_opencode-native"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_agentxcode"))
         .args(["service", "set", "remote", "true"])
         .env("OPENCODE_TS_BIN", &bin)
         .env("HOME", dir.path())

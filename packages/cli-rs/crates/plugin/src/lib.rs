@@ -2512,20 +2512,20 @@ impl Entry {
 }
 
 /// Reason a configured script plugin is listed but not loaded.
-pub const SKIPPED: &str = "TypeScript TUI plugins do not run in opencode-native yet";
+pub const SKIPPED: &str = "TypeScript TUI plugins do not run in agentxcode yet";
 /// Why a TypeScript plugin directory the JS host found no TUI module in is not loaded, before what its resolution
 /// said.
 pub const NO_TUI_MODULE: &str = "it has no TUI module";
 pub const SKIPPED_JS_OFF: &str = "TypeScript TUI plugins run on the JS host, which OPENCODE_PLUGIN_JS turns off: unset it to turn the JS host back on";
 /// Why a TypeScript plugin is not loaded in a build without the `ts` feature, which has no JS host at all (ts-feature).
 pub const SKIPPED_NO_TS: &str =
-    "this build of opencode-native has no TypeScript plugin support (built without the ts feature)";
+    "this build of agentxcode has no TypeScript plugin support (built without the ts feature)";
 /// Why a Luau plugin directory is not loaded: Luau was removed.
 pub const SKIPPED_NO_LUAU: &str =
     "Luau plugins are gone: port it to a script plugin (https://opencode.ai/docs/plugins)";
 /// Why a script plugin is not loaded in a build without the `script` feature.
 pub const SKIPPED_NO_SCRIPT: &str =
-    "this build of opencode-native has no script plugin support (built without the script feature)";
+    "this build of agentxcode has no script plugin support (built without the script feature)";
 /// Why a script plugin is not loaded when `OPENCODE_PLUGIN_SCRIPT` turns script plugins off.
 pub const SKIPPED_SCRIPT_OFF: &str =
     "script plugins are turned off by OPENCODE_PLUGIN_SCRIPT: unset it to turn them back on";
@@ -2533,9 +2533,9 @@ pub const SKIPPED_SCRIPT_OFF: &str =
 /// the `ts` feature, which has none to turn on.
 pub const SKIPPED_OFF: &str = if cfg!(feature = "ts") { SKIPPED_JS_OFF } else { SKIPPED_NO_TS };
 /// Why a native plugin library (`plugin.so`, `plugin.dylib`, `plugin.dll`) is not loaded.
-pub const SKIPPED_NATIVE: &str = "opencode-native does not load native plugin libraries";
+pub const SKIPPED_NATIVE: &str = "agentxcode does not load native plugin libraries";
 /// Why an external plugin is not loaded in a run started with `--no-plugins` ([`loader::Loader::without_plugins`]).
-pub const SKIPPED_NO_PLUGINS: &str = "opencode-native started with --no-plugins, which loads no external plugin";
+pub const SKIPPED_NO_PLUGINS: &str = "agentxcode started with --no-plugins, which loads no external plugin";
 /// Why a TypeScript plugin is not loaded when no Bun runs the JS host: neither the local server's opencode binary nor
 /// `bun` on the path.
 pub const SKIPPED_NO_BUN: &str = "TypeScript TUI plugins run on the JS host, which needs Bun: neither the server's opencode nor bun on the path runs it; install Bun 1.4 or newer, or set OPENCODE_BUN to its absolute path";

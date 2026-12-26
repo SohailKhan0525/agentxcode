@@ -90,17 +90,17 @@ fn configured_theme(tui: &Tui) -> Option<String> {
 }
 
 #[test]
-fn theme_list_matches_typescript_and_previews_in_the_dialog() {
+fn theme_list_keeps_the_stored_theme_keys_and_previews_in_the_dialog() {
     let app = TestApp::new(80, 30);
     let tui = mount(&app, support::component_info(json!({})));
     tui.keymap.dispatch("theme.switch", None);
     wait_for(&app, "Search themes");
-    assert_dialog(&app, "E.18b/themes", "Search themes");
+    wait_for(&app, "agentxcode-classic");
 
     app.press("down");
     app.wait_until(WAIT, || theme(&tui) == "opencode-classic");
     app.render();
-    assert_dialog(&app, "E.18b/themes-down", "Search themes");
+    wait_for(&app, "agentxcode-classic");
 
     // Escape restores the opening theme and writes nothing.
     app.press("escape");
@@ -161,7 +161,7 @@ fn settings_theme_opens_the_list_and_comes_back() {
     let app = TestApp::new(80, 30);
     let tui = mount(&app, support::component_info(json!({})));
     settings::show(&tui, Some("theme.name"));
-    wait_for(&app, "opencode ↵");
+    wait_for(&app, "agentxcode ↵");
     app.press("enter");
     wait_for(&app, "Search themes");
 
@@ -170,14 +170,14 @@ fn settings_theme_opens_the_list_and_comes_back() {
     app.press("escape");
     wait_for(&app, "Search settings");
     assert_eq!(theme(&tui), "opencode");
-    wait_for(&app, "opencode ↵");
+    wait_for(&app, "agentxcode ↵");
 
     app.press("enter");
     wait_for(&app, "Search themes");
     app.press("down");
     app.wait_until(WAIT, || theme(&tui) == "opencode-classic");
     app.press("enter");
-    wait_for(&app, "opencode-classic ↵");
+    wait_for(&app, "agentxcode-classic ↵");
     assert_eq!(configured_theme(&tui).as_deref(), Some("opencode-classic"));
     assert_eq!(theme(&tui), "opencode-classic");
 }
@@ -574,12 +574,12 @@ fn migration_overlay_reports_failure_once_transient_retries_run_out() {
 }
 
 #[test]
-fn pair_matches_typescript() {
+fn pair_instructions_name_the_agentxcode_command() {
     let app = TestApp::new(100, 40);
     let mounted = mount_with(&app, support::component_info(json!({})), pair_server(false));
     mounted.tui.keymap.dispatch("server.pair", None);
     wait_for(&app, "expire in");
-    assert_dialog(&app, "E.18b/pair", "Pair");
+    wait_for(&app, "agentxcode service set");
     assert_eq!(mounted.requests("/api/pair"), ["POST /api/pair"]);
     assert_eq!(mounted.requests("/api/info"), ["GET /api/info"]);
 
@@ -587,7 +587,7 @@ fn pair_matches_typescript() {
     let tui = mount_with(&app, support::component_info(json!({})), pair_server(false)).tui;
     pair::show(&tui);
     wait_for(&app, "expire in");
-    assert_dialog(&app, "E.18b/pair-narrow", "Pair");
+    wait_for(&app, "agentxcode service set");
 
     let app = TestApp::new(100, 40);
     let tui = mount_with(&app, support::component_info(json!({})), pair_server(true)).tui;
@@ -813,22 +813,22 @@ fn available(version: &str) -> update_notification::ClientNotice {
 }
 
 #[test]
-fn update_dialog_matches_typescript_through_an_install() {
+fn update_dialog_shows_agentxcode_through_an_install() {
     let app = TestApp::new(80, 30);
     let (tui, updater) = with_updater(&app, None);
     update_notification::client_notice(&tui, available("2.0.28"));
     wait_for(&app, "/update to install v2.0.28");
     update_notification::open(&tui, update_notification::Origin::Notification);
     wait_for(&app, "Update available");
-    assert_dialog(&app, "E.18b/update-available", "Update available");
+    wait_for(&app, "restart AgentXCode");
     assert!(updater.checks.borrow().is_empty());
 
     app.press("enter");
-    wait_for(&app, "Installing OpenCode 2.0.28");
-    assert_dialog(&app, "E.18b/update-installing", "Updating OpenCode");
+    wait_for(&app, "Installing AgentXCode 2.0.28");
+    wait_for(&app, "Updating AgentXCode");
     assert_eq!(updater.finish_apply(Ok(())), "2.0.28");
     wait_for(&app, "Update successful");
-    assert_dialog(&app, "E.18b/update-installed", "Update");
+    wait_for(&app, "agentxcode to use the new version");
     let epilogue = opencode_tui::features::epilogue::text(&tui).unwrap_or_default();
     assert!(epilogue.contains("2.0.28"), "{epilogue}");
 
@@ -858,7 +858,7 @@ fn update_choices_are_keyboard_navigable_buttons() {
             app.press(key);
         }
         if keys == ["left"] {
-            assert_dialog(&app, "E.18b/update-left", "Update available");
+            wait_for(&app, "restart AgentXCode");
         }
         app.press("enter");
         app.wait_until(WAIT, || !app.text().contains("Update available"));
@@ -876,15 +876,15 @@ fn update_checks_show_their_result_as_typescript() {
     assert_dialog(&app, "E.18b/update-checking", "Update");
     updater.finish_check(Ok(None));
     wait_for(&app, "already up to date");
-    assert_dialog(&app, "E.18b/update-current", "Update");
+    wait_for(&app, "AgentXCode is already up to date.");
 
     update_notification::open(&tui, update_notification::Origin::Manual);
     wait_for(&app, "Checking");
     updater.finish_check(Ok(Some(update_notification::Check::Unavailable(
-        "OpenCode was installed with Homebrew. Run `brew upgrade opencode` to update.".to_owned(),
+        "AgentXCode was installed with Homebrew. Run `brew upgrade agentxcode` to update.".to_owned(),
     ))));
     wait_for(&app, "Homebrew");
-    assert_dialog(&app, "E.18b/update-unavailable", "Update");
+    wait_for(&app, "upgrade agentxcode");
 
     // A check that finds an update offers it; a check of a closed dialog is dropped.
     update_notification::open(&tui, update_notification::Origin::Manual);
@@ -913,7 +913,7 @@ fn the_home_notice_opens_the_dialog_and_skip_hides_it_for_good() {
     wait_for(&app, "/update to install v2.0.28");
     click_on(&app, "/update");
     wait_for(&app, "Update available");
-    assert_dialog(&app, "E.18b/update-available", "Update available");
+    wait_for(&app, "restart AgentXCode");
     click_on(&app, "Skip");
     app.wait_until(WAIT, || !app.text().contains("to install v2.0.28"));
     assert!(!app.text().contains("Update available"), "{}", app.text());

@@ -82,7 +82,7 @@ pub fn set_source(tui: &Rc<Tui>, source: Rc<dyn Source>) {
     *tui.updates.source.borrow_mut() = Some(source);
     let command = TuiCommand::new("opencode.update", bind!(tui, |tui, _, _| open(&tui, Origin::Manual)))
         .bind(Bind::Off)
-        .title("Update OpenCode")
+        .title("Update AgentXCode")
         .group("System")
         .palette()
         .slash("update");
@@ -335,7 +335,7 @@ fn render(tui: &Tui) {
         .row()
         .justify(Justify::Center)
         .shrink(0.0)
-        .width(logo_width(width, height))
+        .width(crate::routes::home::logo_width(width, height))
         .max_width(Length::percent(100.0));
     if hovered {
         row.bg(theme.background.action.primary.hovered);
@@ -391,13 +391,4 @@ fn render(tui: &Tui) {
     });
     slot.add(&*row);
     *tui.updates.row.borrow_mut() = Some(row);
-}
-
-fn logo_width(width: u16, height: u16) -> u32 {
-    match (width, height) {
-        (_, height) if height < 12 => 0,
-        (width, _) if width < 22 => 4,
-        (width, _) if width < 44 => 19,
-        _ => 39,
-    }
 }

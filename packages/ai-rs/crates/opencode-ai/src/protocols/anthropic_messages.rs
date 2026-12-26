@@ -1,8 +1,7 @@
 //! Anthropic Messages wire protocol (`POST /messages`, HTTP/SSE).
 //!
 //! Port of `packages/ai/src/protocols/anthropic-messages.ts` — shared by Anthropic,
-//! Anthropic-compatible hosts (MiniMax, Kimi, Alibaba, Z.AI, Meta, ...), Vertex Messages,
-//! and OpenCode Zen/Go Messages routes.
+//! Anthropic-compatible hosts (MiniMax, Kimi, Alibaba, Z.AI, Meta, ...), and Vertex Messages.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};

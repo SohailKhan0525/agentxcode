@@ -1,7 +1,5 @@
-import { Clock, Duration, Effect, Equal, FiberHandle, Option, Random, Schema, Scope, Semaphore, Stream } from "effect"
-import type { IntegrationOAuthMethodRegistration } from "@opencode/plugin/effect/integration"
+import { Duration, Effect, Equal, FiberHandle, Option, Random, Schema, Scope, Semaphore, Stream } from "effect"
 import { define } from "@opencode/plugin/effect/plugin"
-import type { SessionHttpResponse } from "@opencode/plugin/effect/session"
 import {
   FetchHttpClient,
   HttpBody,
@@ -15,7 +13,6 @@ import { App } from "../../app.js"
 import { Bus } from "../../bus.js"
 import { Config } from "../../config.js"
 import { ConfigIntegration } from "../../config/integration.js"
-import { ConfigProviderPlugin } from "../../config/plugin/provider.js"
 import { SkillFile } from "../../config/plugin/skill-file.js"
 import { ConsoleAccess } from "../../console-access.js"
 import { Credential } from "../../credential.js"
@@ -23,7 +20,6 @@ import { Flag } from "../../flag.js"
 import { InstructionDiscovery } from "../../instruction-discovery.js"
 import { Integration } from "../../integration.js"
 import { IntegrationConnection } from "../../integration/connection.js"
-import { Provider } from "../../provider.js"
 import { AbsolutePath } from "../../schema.js"
 import { SharedCache } from "../../shared-cache.js"
 import { Skill } from "../../skill.js"
@@ -33,34 +29,14 @@ import { OpencodeArtifacts } from "./opencode-artifacts.js"
 import { OpencodeWatches } from "./opencode-watches.js"
 import { ProviderRefresh } from "./refresh.js"
 
-const clientID = "opencode-cli"
-const methodID = Integration.MethodID.make("device")
 const pollInterval = Duration.minutes(5)
 const pollJitter = Duration.minutes(1)
-const Device = Schema.Struct({
-  device_code: Schema.String,
-  user_code: Schema.String,
-  verification_uri_complete: Schema.String,
-  expires_in: Schema.Number,
-  interval: Schema.Number,
-})
-const Token = Schema.Struct({
-  access_token: Schema.String,
-  refresh_token: Schema.String,
-  expires_in: Schema.Number,
-  org_id: Schema.optional(Schema.NullOr(Schema.String)),
-})
-const TokenPending = Schema.Struct({ error: Schema.String })
-const DeviceToken = Schema.Union([Token, TokenPending])
-const User = Schema.Struct({ id: Schema.String, email: Schema.String })
-const Org = Schema.Struct({ id: Schema.String, name: Schema.String })
 // Console's 403 when the organization enforces SSO and the user's SSO proof is missing or expired.
 const SsoRequired = Schema.Struct({
   _tag: Schema.Literal("SsoRequired"),
   orgId: Schema.String,
   connectionId: Schema.String,
 })
-const InvalidGrant = Schema.Struct({ error: Schema.Literal("invalid_grant") })
 // Console's 401 when the session behind the access token was revoked or expired.
 const Unauthorized = Schema.Struct({ _tag: Schema.Literal("Unauthorized") })
 // The workspace's instructions arrive whole, its skills as versions whose files download separately.
@@ -101,102 +77,8 @@ class SignedOutError extends Schema.TaggedError<SignedOutError>()("OpencodeConso
   }
 }
 
-function oauth(http: HttpClient.HttpClient) {
-  return {
-    integrationID: Integration.ID.make("opencode"),
-    method: {
-      id: methodID,
-      type: "oauth",
-      label: "OpenCode account",
-      form: [
-        {
-          key: "server",
-          type: "string",
-          format: "uri",
-          hidden: true,
-          default: ConsoleAccess.defaultServer,
-        },
-      ],
-    },
-    authorize: (answer) =>
-      Effect.gen(function* () {
-        const server = yield* normalizeServer(answer.server ?? ConsoleAccess.defaultServer)
-        const device = yield* post(
-          http,
-          `${server}/auth/device/code`,
-          { client_id: clientID, supports_org_scope: true },
-          Device,
-        )
-        const verification = yield* Effect.try({
-          try: () => {
-            const url = new URL(device.verification_uri_complete, `${server}/`)
-            if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("expected HTTP(S)")
-            return url
-          },
-          catch: (cause) =>
-            new Error(`Invalid device verification URL: ${cause instanceof Error ? cause.message : String(cause)}`),
-        })
-        return {
-          mode: "auto" as const,
-          url: verification.href,
-          instructions: `Enter code: ${device.user_code}`,
-          callback: poll(http, server, device.device_code, Duration.seconds(device.interval)),
-        }
-      }),
-    refresh: (credential) =>
-      Effect.gen(function* () {
-        const response = yield* send(http, `${ConsoleAccess.server(credential)}/auth/device/token`, {
-          grant_type: "refresh_token",
-          refresh_token: credential.refresh,
-          client_id: clientID,
-        })
-        if (response.status === 400) {
-          const body = yield* HttpClientResponse.schemaBodyJson(InvalidGrant)(response).pipe(Effect.option)
-          if (Option.isSome(body)) return yield* new SignedOutError()
-        }
-        const token = yield* HttpClientResponse.filterStatusOk(response).pipe(
-          Effect.flatMap(HttpClientResponse.schemaBodyJson(Token)),
-        )
-        // Persist rotated tokens without depending on discovery requests.
-        return {
-          ...credential,
-          access: token.access_token,
-          refresh: token.refresh_token,
-          expires: Date.now() + token.expires_in * 1000,
-          metadata:
-            token.org_id == null
-              ? credential.metadata
-              : {
-                  ...credential.metadata,
-                  orgID: token.org_id,
-                  orgName:
-                    credential.metadata?.orgID === token.org_id && typeof credential.metadata.orgName === "string"
-                      ? credential.metadata.orgName
-                      : token.org_id,
-                },
-        }
-      }),
-    // Revoking the refresh token also ends the sessions issued from it.
-    revoke: (credential) =>
-      http
-        .execute(
-          HttpClientRequest.post(`${ConsoleAccess.server(credential)}/auth/oauth/revoke`).pipe(
-            HttpClientRequest.bodyUrlParams({
-              token: credential.refresh,
-              token_type_hint: "refresh_token",
-              client_id: clientID,
-            }),
-          ),
-        )
-        .pipe(
-          Effect.flatMap(HttpClientResponse.filterStatusOk),
-          // Removal waits on this, so give up quickly; an unrevoked token just expires unused.
-          Effect.timeout("5 seconds"),
-        ),
-    label: (credential) => (typeof credential.metadata?.orgName === "string" ? credential.metadata.orgName : undefined),
-  } satisfies IntegrationOAuthMethodRegistration
-}
-
+// Unregistered by default. This retains the optional non-model workspace hooks
+// without offering sign-in, provider registration or inference through Console.
 export const OpencodePlugin = define<
   | HttpClient.HttpClient
   | Bus.Service
@@ -210,7 +92,6 @@ export const OpencodePlugin = define<
 >({
   id: "opencode.provider.opencode",
   effect: Effect.fn(function* (ctx) {
-    const disableFree = ["1", "true"].includes(process.env.OPENCODE_DISABLE_FREE_MODELS?.toLowerCase() ?? "")
     const client = yield* HttpClient.HttpClient
     // Every request here goes to the Console, which reads the User-Agent to tell which OpenCode a member runs
     // and whether it evaluates the policies it is being sent.
@@ -220,7 +101,6 @@ export const OpencodePlugin = define<
     const discovery = yield* InstructionDiscovery.Service
     const skills = yield* Skill.Service
     const cache = yield* SharedCache.Service
-    const scope = yield* Scope.Scope
     const loading = Semaphore.makeUnsafe(1)
     type ActiveConnection = Effect.Success<ReturnType<typeof ctx.integration.connection.active>>
     let snapshot: {
@@ -236,23 +116,14 @@ export const OpencodePlugin = define<
       `${IntegrationConnection.key(from.connection) ?? ""}:${from.organization ?? ""}`
     // A newer config's skill download replaces one still in flight.
     const skillDownload = yield* FiberHandle.make<void, never>()
-    // Status last reported for the active connection, so inference failures can name the fix.
-    let reported: IntegrationConnection.Status | undefined
-    // When the last Go-active refusal forced a config refresh; later refusals inside the window reuse its answer.
-    let goActiveCheck: number | undefined
-    let explainers: Effect.Success<ReturnType<typeof ctx.session.hook>>[] = []
     const watches = yield* OpencodeWatches.make(ctx, http)
     const artifacts = yield* OpencodeArtifacts.make(ctx, http)
 
     // Every project signed in to the same workspace shares one fetch, reused while it is younger than `maxAge`.
-    const load = Effect.fn("OpencodePlugin.load")(function* (maxAge: Duration.Input = pollInterval, force = false) {
+    const load = Effect.fn("OpencodePlugin.load")(function* (maxAge: Duration.Input = pollInterval) {
       const connection = yield* ctx.integration.connection.active("opencode")
-      if (!connection) {
-        reported = undefined
-        return { remote: undefined, connection, organization: undefined }
-      }
+      if (!connection) return { remote: undefined, connection, organization: undefined }
       const status = (status: IntegrationConnection.Status | undefined) => {
-        reported = status
         return ctx.integration.connection.status({ integrationID: "opencode", connection, status })
       }
       return yield* ctx.integration.connection.resolve(connection).pipe(
@@ -270,7 +141,6 @@ export const OpencodePlugin = define<
             .get({
               key: `opencode-console:${workspace}`,
               interval: maxAge,
-              force,
               // A sign-in error is Console's answer for this sign-in, so it is shared like a config rather than
               // replaced by the last config, as a network failure is.
               load: fetchConfig(http, credential).pipe(
@@ -328,16 +198,7 @@ export const OpencodePlugin = define<
         ),
       )
     })
-    // The Console document as config layered it. Its providers apply at this plugin's position in the provider chain,
-    // while the rest of the document merges through config.
-    let integrated: ConfigIntegration.Document | undefined
-    const integrate = Effect.fnUntraced(function* (document: ConfigIntegration.Document | undefined) {
-      const result = yield* config.integration?.(Integration.ID.make("opencode"), document) ??
-        Effect.succeed({ _tag: "Cleared" as const })
-      integrated = result._tag === "Cleared" ? undefined : result.document
-      return result
-    })
-    // Policies and providers ride on the snapshot, so a credential switch, disconnect, or 404 replaces them too.
+    // Only apply non-model workspace settings.
     const publish = Effect.fnUntraced(function* (next: typeof snapshot) {
       // The config merges as one integration document, which config loads right after managed policies.
       const document =
@@ -351,9 +212,10 @@ export const OpencodePlugin = define<
               : next.connection,
           organization: next.organization,
           // `make` keeps only the standard config keys, so instructions and skills stay here.
-          info: next.remote,
+          info: { ...next.remote, providers: undefined, model: undefined },
         })
-      const result = yield* integrate(document)
+      const result = yield* config.integration?.(Integration.ID.make("opencode"), document) ??
+        Effect.succeed({ _tag: "Cleared" as const })
       const allowed = result._tag === "Applied"
       yield* syncInstructionsAndSkills(next, allowed)
       const watching = allowed && next.remote?.watches === true && (yield* flags.enabled("console_watches"))
@@ -487,42 +349,10 @@ export const OpencodePlugin = define<
       editor.update("opencode", (integration) => {
         integration.name = "OpenCode"
       })
-      editor.method.update(oauth(http))
-      editor.method.update({ integrationID: "opencode", method: { type: "key", label: "API key (service account)" } })
     })
 
     snapshot = yield* load()
     yield* publish(snapshot)
-    yield* ctx.provider.transform((providers) => {
-      if (integrated) ConfigProviderPlugin.integrate(providers, integrated)
-    })
-    yield* ctx.provider.transform((providers) => {
-      const item = providers.get(Provider.ID.opencode)
-      if (!item) return
-      const hasKey = Boolean(process.env.OPENCODE_API_KEY || snapshot.connection || item.provider.settings?.apiKey)
-      providers.update(item.provider.id, (provider) => {
-        if (!hasKey && !disableFree) {
-          provider.activation = "enabled"
-          provider.settings = { ...provider.settings, apiKey: "public" }
-        }
-      })
-    })
-    yield* ctx.model.transform((models) => {
-      const item = models.provider.get(Provider.ID.opencode)
-      if (!item) return
-      const hasKey = Boolean(
-        process.env.OPENCODE_API_KEY ||
-          snapshot.connection ||
-          (item.provider.settings?.apiKey && item.provider.settings.apiKey !== "public"),
-      )
-      if (hasKey) return
-      for (const model of models.list(item.provider.id)) {
-        if (!model.cost.some((cost) => cost.input > 0)) continue
-        models.update(item.provider.id, model.id, (draft) => {
-          draft.enabled = false
-        })
-      }
-    })
     // The Console's config selects its provider only when the workspace enabled hosted search and the member's policy
     // allows it; otherwise its searches fail, so the provider is offered only then. The selection still merges as
     // config, where the user's own choice wins.
@@ -540,102 +370,19 @@ export const OpencodePlugin = define<
     const apply = Effect.fn("OpencodePlugin.apply")(function* (next: typeof snapshot) {
       snapshot = next
       yield* publish(next)
-      yield* guard(next)
       yield* Effect.all(
         [ctx.provider.reload(), ctx.websearch.reload(), ctx.mcp.reload(), discovery.reload(), skills.reload()],
         { concurrency: 5, discard: true },
       )
     })
     const refresh = () => loading.withPermit(load().pipe(Effect.andThen(apply)))
-    // Annotated: `apply` re-registers the hooks that call `check`, which would otherwise make inference circular.
-    const check = (maxAge?: Duration.Input): Effect.Effect<void> =>
+    const check = () =>
       loading.withPermit(
         Effect.gen(function* () {
-          const next = yield* load(maxAge)
+          const next = yield* load()
           if (!Equal.equals(snapshot, next)) yield* apply(next)
         }),
       )
-    // Annotated for the same reason `check` is: `apply` re-registers the hooks that call this.
-    // Returns false when a config load already holds the permit. Waiting for it would make the refusal outlast the
-    // 8s bound, and that load applies the same snapshot when it finishes.
-    const refreshGoActive = (): Effect.Effect<boolean> =>
-      loading
-        .withPermitsIfAvailable(1)(
-          Effect.gen(function* () {
-            const next = yield* load(Duration.seconds(30), true).pipe(Effect.timeout(Duration.seconds(8)))
-            if (!Equal.equals(snapshot, next)) yield* apply(next)
-          }),
-        )
-        .pipe(
-          Effect.map(Option.isSome),
-          Effect.catchCause((cause) =>
-            Effect.logWarning("failed to refresh Console config after a Go-active refusal", { cause }).pipe(
-              Effect.as(true),
-            ),
-          ),
-        )
-
-    // Usage limits ask for a reload when Console starts reporting Go for the workspace, since the config fetched before
-    // the subscription still lacks its provider. A config that already lists Go needs nothing.
-    const refreshRequests = yield* ProviderRefresh.Service
-    yield* refreshRequests.register(
-      "opencode",
-      Effect.suspend(() =>
-        snapshot.remote?.providers?.["opencode-go"] === undefined
-          ? refreshGoActive().pipe(Effect.asVoid)
-          : Effect.void,
-      ),
-    )
-
-    // Console inference rejects a missing SSO sign-in with a generic 401/403. Re-check the Console config, which
-    // reports the reason, and replace the response with instructions when the connection needs the user.
-    // A client retrying rejected inference would otherwise send one config request per failed response.
-    const explain = Effect.fnUntraced(function* (event: SessionHttpResponse) {
-      // A free-limit refusal that names OpenCode Go means this client is still on a free model in a workspace with Go.
-      // Re-check the Console config now so the Go provider and models arrive without waiting for the next poll.
-      if (event.response.status === 429) {
-        const body = yield* Effect.tryPromise({
-          try: () => event.response.clone().text(),
-          catch: () => "",
-        }).pipe(
-          Effect.timeout(Duration.seconds(2)),
-          Effect.orElseSucceed(() => ""),
-        )
-        if (!body.includes("FreeLimitGoActiveError")) return
-        const now = yield* Clock.currentTimeMillis
-        if (goActiveCheck !== undefined && now - goActiveCheck < Duration.toMillis(Duration.seconds(30))) return
-        goActiveCheck = now
-        // Refresh now even when the poll cached a config moments ago: this refusal can arrive before the purchase's
-        // config did. Bound only the fetch: a catalog reload that already saved the new config must run to completion,
-        // or later checks would see it unchanged and skip the reload.
-        if (!(yield* refreshGoActive())) goActiveCheck = undefined
-        return
-      }
-      if (event.response.status !== 401 && event.response.status !== 403) return
-      yield* check(Duration.seconds(30))
-      const status = reported
-      if (!status) return
-      void event.response.body?.cancel()
-      event.response = Response.json(
-        {
-          error: {
-            type: "authentication_error",
-            message: `${status.message}.`,
-          },
-        },
-        { status: event.response.status },
-      )
-    })
-    // Hooks are scoped per provider so requests to unrelated providers skip the HTTP hook path.
-    const guard = Effect.fn("OpencodePlugin.guard")(function* (next: typeof snapshot) {
-      yield* Effect.forEach(explainers, (registration) => registration.dispose, { discard: true })
-      explainers = yield* Effect.forEach(
-        next.connection ? new Set([Provider.ID.opencode, ...Object.keys(next.remote?.providers ?? {})]) : [],
-        (providerID) => ctx.session.hook("http.response", explain, { providerID }).pipe(Scope.provide(scope)),
-      )
-    })
-    yield* guard(snapshot)
-
     // Console config can change independently of local credential activity, so re-fetch
     // periodically and only rebuild the catalog and search providers when the snapshot differs.
     // Only while connected: a signed-out location runs no timer and no credential lookups.
@@ -861,89 +608,4 @@ function normalizeServer(input: unknown) {
     catch: (cause) =>
       new Error(`Invalid OpenCode server URL: ${cause instanceof Error ? cause.message : String(cause)}`),
   })
-}
-
-function poll(http: HttpClient.HttpClient, server: string, deviceCode: string, interval: Duration.Duration) {
-  const loop = (wait: Duration.Duration): Effect.Effect<Credential.OAuth, unknown> =>
-    Effect.gen(function* () {
-      yield* Effect.sleep(wait)
-      const result = yield* post(
-        http,
-        `${server}/auth/device/token`,
-        {
-          grant_type: "urn:ietf:params:oauth:grant-type:device_code",
-          device_code: deviceCode,
-          client_id: clientID,
-        },
-        DeviceToken,
-        false,
-      )
-      if ("access_token" in result) return yield* credential(http, server, result)
-      if (result.error === "authorization_pending") return yield* loop(wait)
-      if (result.error === "slow_down") {
-        return yield* loop(Duration.sum(wait, Duration.seconds(5)))
-      }
-      return yield* Effect.fail(new Error(`Device authorization failed: ${result.error}`))
-    })
-  return loop(interval)
-}
-
-function credential(http: HttpClient.HttpClient, server: string, token: typeof Token.Type) {
-  return Effect.gen(function* () {
-    const [user, orgs] = yield* Effect.all(
-      [
-        get(http, `${server}/api/user`, token.access_token, User),
-        get(http, `${server}/api/orgs`, token.access_token, Schema.Array(Org)),
-      ],
-      { concurrency: 2 },
-    )
-    const org =
-      token.org_id == null
-        ? orgs.toSorted((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))[0]
-        : orgs.find((org) => org.id === token.org_id)
-    if (token.org_id != null && !org) {
-      return yield* Effect.fail(new Error(`OpenCode organization not found: ${token.org_id}`))
-    }
-    return Credential.OAuth.make({
-      type: "oauth" as const,
-      methodID,
-      access: token.access_token,
-      refresh: token.refresh_token,
-      expires: Date.now() + token.expires_in * 1000,
-      metadata: {
-        server,
-        accountID: user.id,
-        email: user.email,
-        orgID: org?.id,
-        orgName: org?.name,
-      },
-    })
-  })
-}
-
-function get<S extends Schema.Top>(http: HttpClient.HttpClient, url: string, token: string, schema: S) {
-  return HttpClient.filterStatusOk(http)
-    .execute(HttpClientRequest.get(url).pipe(HttpClientRequest.acceptJson, HttpClientRequest.bearerToken(token)))
-    .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(schema)))
-}
-
-function post<S extends Schema.Top>(
-  http: HttpClient.HttpClient,
-  url: string,
-  body: Record<string, string | boolean>,
-  schema: S,
-  statusOk = true,
-) {
-  return send(http, url, body).pipe(
-    Effect.flatMap((response) => (statusOk ? HttpClientResponse.filterStatusOk(response) : Effect.succeed(response))),
-    Effect.flatMap(HttpClientResponse.schemaBodyJson(schema)),
-  )
-}
-
-function send(http: HttpClient.HttpClient, url: string, body: Record<string, string | boolean>) {
-  return HttpClientRequest.post(url).pipe(
-    HttpClientRequest.acceptJson,
-    HttpClientRequest.schemaBodyJson(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean])))(body),
-    Effect.flatMap((request) => http.execute(request)),
-  )
 }

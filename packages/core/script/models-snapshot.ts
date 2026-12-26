@@ -2,6 +2,7 @@ import { gzipSync } from "node:zlib"
 import type { BunPlugin } from "bun"
 import { Effect, Schema } from "effect"
 import { ModelsDev } from "../src/models-dev"
+import { hostedEndpoint, hostedProvider } from "../src/model-source"
 
 // A floor, not equality: guards against an error page or a truncated body
 // that still parses as a small object.
@@ -9,7 +10,8 @@ const MINIMUM_PROVIDERS = 100
 export const committedSnapshot = new URL("../src/models-dev/snapshot.txt", import.meta.url)
 
 export async function fetchModelsSnapshot() {
-  const source = process.env.OPENCODE_MODELS_URL || "https://models.opencode.ai"
+  const source = process.env.OPENCODE_MODELS_URL || "https://models.dev"
+  if (hostedEndpoint(source)) throw new Error("Choose a non-hosted model catalog with OPENCODE_MODELS_URL")
   const url = `${source}${ModelsDev.catalogPath}`
   const response = await fetch(url, { signal: AbortSignal.timeout(30_000) })
   if (!response.ok) throw new Error(`${url} returned ${response.status} ${response.statusText}`)
@@ -42,7 +44,7 @@ function trim(text: string) {
   const catalog = Schema.decodeUnknownSync(Catalog)(text)
   return JSON.stringify(
     Object.fromEntries(
-      Object.entries(catalog).map(([id, provider]) => [
+      Object.entries(catalog).filter(([id]) => !hostedProvider(id)).map(([id, provider]) => [
         id,
         {
           ...provider,

@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- AgentXCode removes the OpenCode inference provider and bundled catalog. Direct providers and generic protocols remain available.
+
 ### Added
 
 - **Anthropic Messages and Bedrock Converse:** attached the `thinking-display-titles-2026-12-01` beta only when `thinking.display` is `"titles"`.

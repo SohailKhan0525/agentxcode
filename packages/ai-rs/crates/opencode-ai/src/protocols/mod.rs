@@ -19,7 +19,6 @@ pub mod alibaba_responses;
     feature = "meta",
     feature = "minimax",
     feature = "moonshot",
-    feature = "opencode",
     feature = "vercel-ai-gateway",
     feature = "zai-coding-plan"
 ))]
@@ -35,7 +34,6 @@ pub mod anthropic_messages;
     feature = "meta",
     feature = "minimax",
     feature = "moonshot",
-    feature = "opencode",
     feature = "vercel-ai-gateway",
     feature = "zai-coding-plan"
 ))]
@@ -147,7 +145,6 @@ pub mod open_responses;
     feature = "moonshot",
     feature = "openai",
     feature = "openai-compatible",
-    feature = "opencode",
     feature = "openrouter",
     feature = "togetherai",
     feature = "venice",
@@ -183,7 +180,6 @@ pub mod openai_embeddings;
     feature = "openai",
     feature = "openai-compatible",
     feature = "openai-responses",
-    feature = "opencode",
     feature = "openrouter",
     feature = "togetherai",
     feature = "venice",

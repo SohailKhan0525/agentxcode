@@ -535,42 +535,6 @@ const asset = Media.url("https://files.example.com/report.pdf", {
 await ai.write(asset, "./report.pdf") // also ai.bytes(asset), ai.base64(asset), ai.dataUrl(asset), ai.chunks(asset), ai.materialize(asset)
 ```
 
-## OpenCode
-
-`opencode()` is OpenCode's pay-as-you-go API, authenticated with `OPENCODE_API_KEY`. A [bundled](#bundled-models) model
-uses the API models.dev recommends for it; any other model defaults to Chat Completions. Name another API with `{ api }`.
-Each API reaches its own OpenCode endpoint with the auth header it expects.
-
-```ts
-import { opencode } from "@opencode/ai/providers"
-
-const provider = opencode({ apiKey: process.env.OPENCODE_API_KEY })
-
-provider.model("kimi-k3") // chat-completions
-provider.model("claude-opus-5-5") // messages, from its bundled entry
-provider.model("claude-opus-4-7", { api: "messages" })
-provider.model("gpt-5.5", { api: "responses" })
-provider.model("gemini-3.5-flash", { api: "generate-content" }) // or "interactions"
-provider.image("gpt-image-2", { api: "openai-images" }) // or "google-images", "interactions-images", "xai-images"
-provider.video("grok-imagine-video-1.5", { api: "xai-video" }) // or "google-interactions-video", "minimax-video", "seedance-video"
-provider.embedding("bge-m3")
-provider.transcription("gpt-transcribe")
-provider.decision("jev-1.14") // or { api: "openai-decisions" }
-```
-
-| API                                                                                                            | Endpoint                                        |
-| -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| `chat-completions`, `responses`, `mistral-chat`                                                                | `https://opencode.ai/inference/openai/v1`       |
-| `openai-images`, `openai-embeddings`, `openai-transcription`, `openai-decisions`                               | `https://opencode.ai/inference/openai/v1`       |
-| `messages`                                                                                                     | `https://opencode.ai/inference/anthropic/v1`    |
-| `generate-content`, `interactions`, `google-images`, `interactions-images`, `google-interactions-video` | `https://opencode.ai/inference/google/v1beta`   |
-| `xai-images`, `xai-video`                                                                                      | `https://opencode.ai/inference/xai/v1`          |
-| `minimax-video`                                                                                                | `https://opencode.ai/inference/minimax`         |
-| `seedance-video`                                                                                               | `https://opencode.ai/inference/byteplus/api/v3` |
-| `system-one`                                                                                                   | `https://opencode.ai/inference/systemone/v1`    |
-
-Each model's [models.dev](https://models.dev) entry lists the APIs it serves.
-
 ## Venice AI
 
 `venice()` provides native Chat Completions with streaming tools and reasoning. `venice().model(id)` selects
@@ -664,14 +628,12 @@ import {
   cloudflareAIGateway,
   cloudflareWorkersAI,
   digitalocean,
-  opencode,
   openrouter,
   typesafeAI,
   vercelAIGateway,
 } from "@opencode/ai/providers"
 
 typesafeAI().decision("jev-latest")
-opencode().decision("jev-1.13")
 openrouter().decision("typesafe/jev-1.13")
 vercelAIGateway().decision("typesafe-ai/jev")
 baseten().decision("decision-models/baseten-elephant-9b-latest")
@@ -683,7 +645,7 @@ cloudflareAIGateway({ accountId }).decision("typesafe/jev")
 OpenAI, Azure OpenAI and Vercel AI Gateway use OpenAI's `/v1/decisions` API. On Azure, pass the deployment name to
 `azure({ resourceName }).decision(deploymentName)`. Google and Vertex AI use `google-decisions`, for example
 `googleVertex({ project, location: "global" }).decision("gemini-decision-2")`.
-TypeSafe, OpenCode, OpenRouter, Baseten, DigitalOcean and `openaiCompatible({ baseURL })` use System One (`/systemone`),
+TypeSafe, OpenRouter, Baseten, DigitalOcean and `openaiCompatible({ baseURL })` use System One (`/systemone`),
 and Cloudflare sends the System One body through `/ai/run`.
 
 ## Embeddings
@@ -1474,8 +1436,8 @@ same and emits `generation-progress` events, then one `video` event per video an
 To manage the job yourself, `start` submits it and returns `{ id }` at once, and the caller decides when to read its
 `status`, fetch its `result`, or `cancel` it. Every call after `start` takes the model and the job's `id`, the
 provider's job ID as a string you can store and read back from another process, so recovering after a restart is the
-same call as a normal status read. Models come from the video APIs of the `xai`, `openrouter`, `volcengine`, `byteplus`, `minimax`, `google`, `meta`, and
-`opencode` providers (`provider.video(id)` and so on). `duration` must be a positive finite number (`> 0`), else the
+same call as a normal status read. Models come from the video APIs of the `xai`, `openrouter`, `volcengine`, `byteplus`, `minimax`, `google`, and
+`meta` providers (`provider.video(id)` and so on). `duration` must be a positive finite number (`> 0`), else the
 request fails with `InvalidRequest` before sending.
 
 <!-- example: media/video.effect#video -->
@@ -1618,8 +1580,7 @@ const bytes = await ai.bytes(videos[0])
 
 Speech (text-to-speech) is one request whose response is parsed incrementally, so every route supports both
 `ai.speech.generate` (the whole file) and `ai.speech.stream` (audio chunks as they arrive). Models come from the speech
-APIs of the `openai`, `google`, `googleVertex`, `elevenlabs`, `cartesia`, `deepgram`, `xai`, and `openaiCompatible` providers,
-and of `opencode`, whose speech models all speak OpenAI's speech API at OpenCode's inference.
+APIs of the `openai`, `google`, `googleVertex`, `elevenlabs`, `cartesia`, `deepgram`, `xai`, and `openaiCompatible` providers.
 Common fields (`voice`, `format`, `speed`, `language`, `instructions`, `timestamps`) lower natively or fail with a
 typed `AIError` before any network call; `speed` must be a positive finite number (`> 0`), and provider-native controls
 live under `native`, inferred from the selected model. Streams emit `audio-delta` events (interleaved with `timestamps`
@@ -1706,7 +1667,7 @@ Deepgram and ElevenLabs answer inline, and AssemblyAI is queued. `ai.transcripti
 work on all of them, polling queued routes like images and video. `ai.transcription.start`, `status`, `result` and `cancel`
 address a queued job by the provider's job ID, like video, and fail with `Unsupported` elsewhere; `cancel`
 also fails with it on AssemblyAI, which has no cancel endpoint. Models come from the transcription APIs of the `openai`, `google`, `googleVertex`, `deepgram`, `elevenlabs`,
-`assemblyai`, `openaiCompatible`, and `opencode` providers. Common fields (`language`, `prompt`,
+`assemblyai`, and `openaiCompatible` providers. Common fields (`language`, `prompt`,
 `timestamps: "none" | "segment" | "word"`, `diarize`, `speakers`) lower natively or fail with a typed `AIError` before
 any network call; `speakers` must be a positive integer (`> 0`), and a route may return more than asked.
 
@@ -2282,7 +2243,7 @@ const gateway = cloudflareAIGateway({ accountId, gatewayApiKey: process.env.CLOU
 
 For a provider that needs no key, such as a local server, pass `apiKey: false`: the package skips the environment lookup and sends no auth header (Amazon Bedrock and Google Vertex keep their own auth).
 
-Included LLM providers: OpenAI, Anthropic, Google (Gemini), Google Vertex, Amazon Bedrock (Converse and Mantle), Azure OpenAI, Alibaba, Baseten, Cerebras, Cohere, Cloudflare AI Gateway, Cloudflare Workers AI, DeepInfra, DeepSeek, DigitalOcean, Fireworks, Groq, Meta, MiniMax, Mistral, Moonshot, OpenRouter, TogetherAI, Venice, Vercel AI Gateway, xAI, Z.ai, and Z.ai Coding Plan. TypeSafe AI exposes decision models only. OpenCode serves every API format its models use (see [OpenCode](#opencode)). Generic Chat Completions, Responses, and Anthropic Messages-compatible entrypoints support custom endpoints.
+Included LLM providers: OpenAI, Anthropic, Google (Gemini), Google Vertex, Amazon Bedrock (Converse and Mantle), Azure OpenAI, Alibaba, Baseten, Cerebras, Cohere, Cloudflare AI Gateway, Cloudflare Workers AI, DeepInfra, DeepSeek, DigitalOcean, Fireworks, Groq, Meta, MiniMax, Mistral, Moonshot, OpenRouter, TogetherAI, Venice, Vercel AI Gateway, xAI, Z.ai, and Z.ai Coding Plan. TypeSafe AI exposes decision models only. Generic Chat Completions, Responses, and Anthropic Messages-compatible entrypoints support custom endpoints.
 
 Each named provider owns its module, endpoint and authentication. Providers with the same wire format share the protocol module's API:
 
@@ -2376,7 +2337,7 @@ Additional provider entrypoints include:
 
 ### Bundled models
 
-`openai`, `anthropic` and `opencode` bundle their [models.dev](https://models.dev) models (chat and image). `model(id)`
+`openai` and `anthropic` bundle their [models.dev](https://models.dev) models (chat and image). `model(id)`
 — and any other kind accessor such as `image(id)` — with a bundled ID builds the model on the API models.dev
 recommends for it; chat entries also populate capabilities, compatibility, `limits`, `cost` (models.dev's v2 pricing,
 keys in camelCase) and `modalities`. IDs autocomplete, any string is accepted, and `provider.models` lists the bundled
@@ -2385,15 +2346,15 @@ IDs. Unknown IDs build on that kind's first API as before.
 A second argument defines the model instead, and the bundled entry for the ID is not read: what the definition leaves
 out stays unknown, and nothing is merged in. `{ api }` alone is such a definition, so it builds the model as before.
 Connection settings (`apiKey`, `baseURL`, ...) are provider settings, not a definition, so they keep the bundled entry.
-Package paths (`@opencode/ai/providers/<P>`'s `model`) never read it—hosts that load them bring their own catalog—except `@opencode/ai/providers/opencode`, whose `model(id, settings)` delegates to `opencode(settings).model(id)` so bundled OpenCode models still select their API and endpoint.
+Package paths (`@opencode/ai/providers/<P>`) use the host’s own catalog.
 
 ```ts
-import { opencode } from "@opencode/ai/providers"
+import { anthropic } from "@opencode/ai/providers"
 
-const bundled = opencode().model("claude-opus-5-5") // messages, limits.context 1000000
-const proxied = opencode({ baseURL: "https://proxy.example.com/v1" }).model("claude-opus-5-5") // still bundled
-const defined = opencode().model("claude-opus-5-5", { api: "messages", limits: { context: 200_000 } }) // only this
-const fresh = opencode().model("claude-opus-6", { api: "messages" }) // not bundled yet
+const bundled = anthropic().model("claude-opus-5-5") // messages, limits.context 1000000
+const proxied = anthropic({ baseURL: "https://proxy.example.com/v1" }).model("claude-opus-5-5") // still bundled
+const defined = anthropic().model("claude-opus-5-5", { api: "messages", limits: { context: 200_000 } }) // only this
+const fresh = anthropic().model("claude-opus-6", { api: "messages" }) // not bundled yet
 ```
 
 `bun run catalog [path-or-url]` (or `bun script/catalog.ts [path-or-url]`) regenerates `src/providers/catalog/*.json` and syncs the Rust copies in `packages/ai-rs/crates/opencode-ai/catalog/*.json` from models.dev's v2 catalog.

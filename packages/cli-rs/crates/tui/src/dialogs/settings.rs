@@ -720,6 +720,9 @@ fn values(tui: &Tui, setting: &Setting) -> Option<Vec<Value>> {
 
 pub fn display(tui: &Tui, setting: &Setting) -> String {
     let current = value(tui, setting);
+    if setting.is_theme() {
+        return super::theme_list::label(current.as_str().unwrap_or_default()).to_owned();
+    }
     if let Some(range) = setting.range {
         return (range.format)(current.as_f64().unwrap_or(f64::NAN));
     }

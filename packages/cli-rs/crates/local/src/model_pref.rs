@@ -9,6 +9,12 @@ use crate::lock;
 use crate::storage::write_json_atomic;
 use crate::watch::{self, Watch};
 
+/// The upstream inference gateways. Decide by provider ID, never by model name:
+/// direct subscriptions can serve many of the very same models.
+pub fn is_hosted_provider(id: &str) -> bool {
+    ["opencode", "opencode-go"].iter().any(|name| id.eq_ignore_ascii_case(name))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Model {
     pub provider_id: String,
@@ -148,7 +154,12 @@ impl ModelPreferences {
     }
 
     pub fn load(&self) -> Preference {
-        preference(&self.read())
+        // Keep the on-disk document intact for tools that share it.
+        let mut view = preference(&self.read());
+        view.recent.retain(|item| !is_hosted_provider(&item.provider_id));
+        view.favorite.retain(|item| !is_hosted_provider(&item.provider_id));
+        view.variant.retain(|key, _| !key.split_once('/').is_some_and(|(provider, _)| is_hosted_provider(provider)));
+        view
     }
 
     pub fn add_recent(&self, model: &Model) -> Result<(), lock::Error> {
@@ -216,6 +227,29 @@ impl ModelPreferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hides_gateway_preferences_without_touching_the_file_or_the_same_model_elsewhere() {
+        let state = opencode_util::temp::tempdir().unwrap();
+        let repository = ModelPreferences::new(state.path());
+        let source = serde_json::json!({
+            "recent": [
+                {"providerID": "opencode", "modelID": "gpt-5-nano"},
+                {"providerID": "openai", "modelID": "gpt-5-nano"}
+            ],
+            "favorite": [{"providerID": "opencode-go", "modelID": "deepseek-v4-flash"}],
+            "variant": {"opencode-go/deepseek-v4-flash": "high", "custom/model": "low"}
+        })
+        .to_string();
+        std::fs::write(repository.path(), &source).unwrap();
+        let view = repository.load();
+        assert_eq!(view.recent, [Model::new("openai", "gpt-5-nano")]);
+        assert!(view.favorite.is_empty());
+        assert_eq!(view.variant.len(), 1);
+        assert_eq!(view.variant["custom/model"], "low");
+        assert_eq!(std::fs::read_to_string(repository.path()).unwrap(), source);
+        assert!(!is_hosted_provider("opencode-compatible"));
+    }
 
     #[test]
     fn cycles_variants_like_typescript() {

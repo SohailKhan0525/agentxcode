@@ -1,12 +1,7 @@
-#[cfg(all(
-    feature = "openai",
-    feature = "openai-compatible",
-    feature = "opencode",
-    feature = "catalog",
-))]
+#[cfg(all(feature = "openai", feature = "openai-compatible", feature = "catalog",))]
 mod example {
     use opencode_ai::apis;
-    use opencode_ai::providers::{openai, openai_compatible, opencode};
+    use opencode_ai::providers::{openai, openai_compatible};
     use opencode_ai::{AuthSource, ModelDefinition, Provider, Result};
 
     pub fn run() -> Result<Vec<String>> {
@@ -22,8 +17,6 @@ mod example {
             openai_compatible::OpenAiCompatible::with_id("local", "http://localhost:8080/v1")
                 .no_auth()
                 .model_with("gpt-oss-120b", ModelDefinition::api("responses"))?,
-            opencode::OpenCode::from_env().model("gpt-5-nano"),
-            opencode::OpenCode::from_env().model("deepseek-v4.1-flash"),
         ];
 
         // The built-in wire APIs, to serve from a provider of your own. The first API of each kind is its default.
@@ -55,12 +48,7 @@ mod example {
     }
 }
 
-#[cfg(all(
-    feature = "openai",
-    feature = "openai-compatible",
-    feature = "opencode",
-    feature = "catalog",
-))]
+#[cfg(all(feature = "openai", feature = "openai-compatible", feature = "catalog",))]
 fn main() -> opencode_ai::Result<()> {
     for line in example::run()? {
         println!("{line}");
@@ -68,19 +56,13 @@ fn main() -> opencode_ai::Result<()> {
     Ok(())
 }
 
-#[cfg(not(all(
-    feature = "openai",
-    feature = "openai-compatible",
-    feature = "opencode",
-    feature = "catalog",
-)))]
+#[cfg(not(all(feature = "openai", feature = "openai-compatible", feature = "catalog",)))]
 fn main() {}
 
 #[cfg(all(
     test,
     feature = "openai",
     feature = "openai-compatible",
-    feature = "opencode",
     feature = "catalog",
 ))]
 mod tests {
@@ -100,12 +82,12 @@ mod tests {
         assert!(
             lines
                 .iter()
-                .any(|l| l == "opencode/gpt-5-nano Language responses")
+                .any(|l| l == "local/gpt-oss-120b Language responses")
         );
         assert!(
             lines
                 .iter()
-                .any(|l| l == "opencode/deepseek-v4.1-flash Language chat-completions")
+                .any(|l| l == "local/llama-3.3-70b Language chat-completions")
         );
         assert!(
             lines
