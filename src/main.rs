@@ -1,3 +1,5 @@
+mod context;
+mod external;
 mod model;
 mod protocol;
 mod providers;
@@ -55,7 +57,7 @@ fn usage() {
         "agentxcode {VERSION}
 Terminal coding assistant · local by default
 
-  agentxcode                     Start the interactive interface
+  agentxcode [DIRECTORY]         Start the interactive interface\n  agentxcode -m PROVIDER/ID      Start with a specific model\n  agentxcode --agent plan        Choose a starting agent
   agentxcode run 'PROMPT'        Ask the selected model or run a /command
   agentxcode run -               Read one prompt from stdin
   agentxcode providers           Browse providers and key names offline
@@ -73,9 +75,34 @@ and AGENTXCODE_BASE_URL to change the loopback HTTP server. Set\nAGENTXCODE_PROV
 }
 
 fn start() -> Result<()> {
-    let mut argv = env::args().skip(1);
-    let cmd = argv.next().unwrap_or_default();
-    let args: Vec<_> = argv.collect();
+    let mut argv = env::args().skip(1).peekable();
+    let mut model_opt = None;
+    let mut agent_opt = None;
+    let mut cmd = String::new();
+    while let Some(a) = argv.next() {
+        match a.as_str() {
+            "-m" | "--model" => model_opt = Some(argv.next().context("Expected PROVIDER/ID")?),
+            "--agent" => agent_opt = Some(argv.next().context("Expected an agent name")?),
+            "run" if cmd.is_empty() => cmd = a,
+            _ if cmd == "run" => {
+                let rest: Vec<_> = std::iter::once(a).chain(argv).collect();
+                return execute(cmd, rest, model_opt, agent_opt);
+            }
+            _ => {
+                cmd = a;
+                break;
+            }
+        }
+    }
+    execute(cmd, argv.collect(), model_opt, agent_opt)
+}
+
+fn execute(
+    cmd: String,
+    args: Vec<String>,
+    model_opt: Option<String>,
+    agent_opt: Option<String>,
+) -> Result<()> {
     let terminal = io::stdin().is_terminal()
         && io::stdout().is_terminal()
         && !env::var("TERM").is_ok_and(|v| v == "dumb");
@@ -94,6 +121,36 @@ fn start() -> Result<()> {
         }
         _ => {}
     }
+    let is_directory = !cmd.is_empty()
+        && terminal
+        && args.is_empty()
+        && !matches!(
+            cmd.as_str(),
+            "run"
+                | "doctor"
+                | "models"
+                | "providers"
+                | "setup"
+                | "files"
+                | "memory"
+                | "grep"
+                | "read"
+                | "hash"
+                | "stats"
+                | "lines"
+                | "outline"
+                | "ask"
+                | "agent"
+                | "edit"
+                | "create"
+                | "review"
+                | "tui"
+                | "open"
+        )
+        && std::path::Path::new(&cmd).is_dir();
+    if is_directory {
+        env::set_current_dir(&cmd)?;
+    }
     let root = env::current_dir()?;
     let home = env::var_os("AGENTXCODE_HOME")
         .filter(|s| !s.is_empty())
@@ -110,7 +167,17 @@ fn start() -> Result<()> {
         })
         .context("Set AGENTXCODE_HOME for local state")?;
     let mut session = Session::new(root, home.clone());
-    let input = match cmd.as_str() {
+    if let Some(arg) = model_opt {
+        let (provider, id) = arg.split_once('/').context("Use --model PROVIDER/ID")?;
+        session.choose(providers::lookup(provider)?, id, None, None)?;
+    }
+    if let Some(agent) = agent_opt {
+        session.set_agent(&agent)?;
+    }
+    if is_directory {
+        return tui::run(session);
+    }
+    let mut input = match cmd.as_str() {
         "" | "tui" | "open" => {
             ensure!(args.is_empty(), "Use agentxcode tui");
             ensure!(
@@ -165,11 +232,29 @@ fn start() -> Result<()> {
             args.join(" ")
         }
         "providers" | "setup" | "memory" | "models" | "files" | "grep" | "read" | "outline"
-        | "stats" | "hash" | "lines" | "ask" | "agent" | "review" => {
+        | "stats" | "hash" | "lines" | "ask" | "agent" | "review" | "edit" | "create" => {
             format!("/{cmd} {}", args.join(" "))
         }
         _ => bail!("Unknown command. Try agentxcode --help"),
     };
+    if cmd == "run"
+        && let Some(line) = input.trim().strip_prefix('/')
+    {
+        let (name, arg) = split(line);
+        let canonical = session::canonical(name)
+            .context("Unknown command. Use /help or try a direct agentxcode command.")?;
+        match canonical {
+            "editor" | "settings" | "exit" | "copy" | "open" | "cd" => {
+                bail!("Open agentxcode in a terminal to use this action.")
+            }
+            "connect" if arg.is_empty() => input = "/providers".into(),
+            "themes" if arg.is_empty() => {
+                println!("reef\niris\nember");
+                return Ok(());
+            }
+            _ => input = format!("/{canonical} {arg}"),
+        }
+    }
     let cancel = AtomicBool::new(false);
     let mut stdout = io::stdout().lock();
     let mut error = Ok(());

@@ -26,10 +26,7 @@ fn client() -> Result<Client> {
 }
 
 fn authorize(request: RequestBuilder, anthropic: bool, key: &str) -> Result<RequestBuilder> {
-    ensure!(
-        !key.is_empty() && key.bytes().all(|b| b.is_ascii_graphic()),
-        "Check the provider API key."
-    );
+    crate::providers::validate_key(key)?;
     if anthropic {
         let mut value =
             HeaderValue::from_str(key).map_err(|_| anyhow!("Check the provider API key."))?;
@@ -260,7 +257,7 @@ struct Model {
 fn model_ids(catalog: Catalog) -> Result<Vec<String>> {
     ensure!(
         !catalog.has_more,
-        "Too many provider models. Use /model ID."
+        "Too many provider models. Select a model with /models."
     );
     let mut ids: Vec<_> = catalog
         .data

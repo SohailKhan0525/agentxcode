@@ -22,7 +22,7 @@ fn parse(reply: &str) -> Result<Action> {
         .and_then(|s| s.strip_suffix("```"))
         .unwrap_or(text);
     let action: Action = serde_json::from_str(text).context(
-        "The local model did not return a valid tool request. Try /ask with explicit paths",
+        "The local model did not return a valid tool request. Try attaching a file with @path",
     )?;
     ensure!(
         matches!(
@@ -48,11 +48,11 @@ impl Session {
     ) -> Result<()> {
         ensure!(
             !task.is_empty(),
-            "Use /agent TASK to allow project search and reading"
+            "Enter a task to start a local project investigation"
         );
         ensure!(
             self.provider()?.local(),
-            "Automatic project lookups require /connect local. Use /ask PATH | QUESTION to share selected files with this provider."
+            "Automatic project lookups require a local model. Choose Local in /connect or attach individual files with @path."
         );
         self.select_model(cancel)?;
         let mut messages = self.messages(TOOLS, task);

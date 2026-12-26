@@ -1,33 +1,36 @@
-# agentxcode security
+# agentxcode 4.2 security
 
 ## Choose a trusted destination
 
-Local mode is the default. Startup, `doctor`, project browsing, local notes, `/providers` and bundled provider catalogs work offline. Merely setting a provider key does not select a provider.
+Local mode is the default. Startup, `agentxcode doctor`, `agentxcode providers`, local tools and bundled provider catalogs work offline. A provider key alone never selects a service.
 
-For local models, the client accepts HTTP on `127.0.0.1`, `localhost` pinned to IPv4 loopback, or `[::1]`. Without an explicit URL or local key, discovery checks ports 11434, 1234 and 8080. It requests model IDs, then pins the first nonempty compatible server in the session. A local process can impersonate a server on an unused port. For sensitive work, start a server you control, set `AGENTXCODE_BASE_URL` and `AGENTXCODE_MODEL` explicitly and check the destination before chatting. If you require offline inference, use downloaded weights and disable remote routing in the model server itself. A loopback server can independently log or forward requests.
+- **Local models.** The HTTP client accepts `127.0.0.1`, `localhost` pinned to IPv4 loopback, and `[::1]`. Without a configured URL or local key, discovery checks ports 11434, 1234 and 8080 for model IDs. Another process can occupy a port. Start a trusted server, set `AGENTXCODE_BASE_URL` and `AGENTXCODE_MODEL`, and disable forwarding in the server if you require offline inference. Only the configured local base receives `AGENTXCODE_API_KEY`.
+- **Remote models.** Select a provider through `/connect`, `/models`, `-m PROVIDER/ID` or `AGENTXCODE_PROVIDER`. The client verifies HTTPS certificates, bypasses environment proxies, rejects redirects and never retries a prompt with another provider. For a custom provider, verify the operator of `AGENTXCODE_REMOTE_URL` before supplying `AGENTXCODE_REMOTE_KEY`. A gateway can forward requests elsewhere.
+- **Live listings.** Refresh or `--live` contacts the requested provider for IDs. OpenRouter, Hugging Face and NVIDIA public listings omit credentials. Other remote listings use that provider’s key. A listing cannot change the configured endpoint.
 
-Opt into remote chat with `/connect NAME`, `/model NAME ID` or `AGENTXCODE_PROVIDER` plus a model ID. Remote requests use certificate-verified HTTPS. All model clients bypass environment proxies and reject redirects. If your network intercepts TLS, connections may fail. The client has no certificate-verification bypass. There is no automatic failover from one provider to another.
+## Protect your keys and prompts
 
-Each provider uses a dedicated environment key. `AGENTXCODE_API_KEY` is reserved for the configured local base. A custom service has a separate URL and key. Use only trusted HTTPS domains, never embed secrets in URLs, and check who runs a gateway before using it. Blocking known branded routes cannot identify every service behind a third-party proxy. The offline catalog supplies names only. It cannot alter the configured endpoints.
+Enter a key only in the masked field opened by `/connect`, or supply its provider-specific environment variable before launch. A key entered there takes precedence for that provider and stays in process memory. agentxcode omits it from files, prompt recall and child environments. Switching providers, exiting or choosing **Forget session key** in `/settings` drops the session key. This leaves any environment key intact. Masking protects the on-screen field only. Clipboard history, compromised terminals and memory inspection can still expose a key. Rotate an exposed key.
 
-A live provider listing requires `--live` and sends a model-list request. OpenRouter, Hugging Face and NVIDIA public listings omit credentials. Other providers may require the corresponding key. Browsing a list never switches the active provider.
+The active model receives your prompt, retained turns and selected files. This includes files selected by the `ask`, `review` and `edit` CLI commands. Earlier turns may contain attachment text. `/btw` also sends context but leaves the side question and response out of subsequent turns. `/compact` sends context for summarization. Check provider pricing and retention rules. OpenAI requests set `store` to `false`, which cannot guarantee deletion of provider logs.
 
-## Control what leaves your device
+Check pasted prompts and stdin before using `agentxcode run -`. They can contain commands or `@file` references. Attachments are limited to six files or ranges and 64 KiB of selected text. Sensitive filename and token checks can miss secrets. Local Explore mode and `agentxcode agent` allow up to six automatic read-only lookups. Searches skip hidden paths and common build directories, scan up to 2,000 entries and return up to 100 hits. Keep secrets outside the project. Git ignore rules provide no access control.
 
-A prompt sends retained conversation context to the active model. `/ask`, `/review PATH` and `/edit` send the selected files. `/create` sends the requested names and instructions. `/compact` sends current context for summarization. Follow your provider’s terms, pricing and data retention rules. OpenAI requests set `store` to `false`. This option cannot guarantee deletion of provider logs.
+## Review changes and external commands
 
-Switching providers resets the active context, tasks and edit history. Resolve any pending proposal first. Local checkpoints keep their existing paths. Remote checkpoints are separated by working directory, provider and endpoint. Users of the same service and machine account share that scope. Prefer a private `AGENTXCODE_HOME` for each user or account.
+Only Build can apply, undo or redo proposed file changes. Inspect the diff before saving. Whole-file mentions can become edit targets. Ranges such as `@main.rs#10-20` are read-only. Project file checks reject traversal, hidden paths, links, non-regular files and invalid UTF-8. Saves recheck originals and replace files individually. Rollback is best effort. Concurrent changes or a crash can interrupt a batch. Keep backups.
 
-Automatic read-only `/agent` investigation is local only. An explicit request permits up to six lookups, including text searches. The scan skips hidden paths and common build directories, examines up to 2,000 entries and returns at most 100 hits. Git ignore patterns provide no access control. Keep sensitive data outside any project you let a model inspect.
+**Shell commands and editors run with your permissions, without a sandbox.** They can read credentials from files, use the network and modify files outside the project in any agent mode. Both start with a limited environment that omits provider keys. Trust the executable, search path, project and editor plugins before proceeding.
 
-## Protect credentials and files
+- `!command` requires interactive confirmation. The shell interprets the whole line, including pipes and redirections. Input is limited to 2,048 bytes, stdin is closed, and execution has a 30-second timeout and 64 KiB output cap. Cancellation cannot reverse side effects. The model has no shell tool. agentxcode keeps the command and output out of model context.
+- `/editor` opens a private temporary draft with `VISUAL` or `EDITOR` without shell expansion. The editor may save backups or sync content. Inspect the returned draft before sending.
 
-Checkpoints and notes are unencrypted. Keep credentials out of prompts, command history and attached files. Use private environment variables or a local secret manager. The TUI masks common credential patterns in provider commands and omits configuration commands from recall. This is a best-effort check. Never rely on it to recognize every token. If a key is exposed, revoke and rotate it.
+## Manage local data
 
-Use `/new` to discard active context. Named checkpoints remain on disk. `/delete NAME` removes a checkpoint and `/memory forget KEY` removes a note. Only pipe trusted input to `run -` because it accepts slash commands.
+Checkpoints, notes and Markdown exports are plaintext under `AGENTXCODE_HOME` (default `~/.agentxcode`). Use a private directory per user or account. Checkpoints are scoped by project and, for remote sessions, provider and endpoint. Accounts at the same endpoint share this scope.
 
-Only code mode permits applying or reverting a project change. Review the full diff and test saved changes. File checks reject hidden paths, traversal, links, non-regular files and invalid UTF-8. Changes are checked against the original contents before writing. A save uses a temporary file and rename per path, with rollback on ordinary batch errors. A power failure or a second process changing files concurrently can interrupt a batch. These checks provide no operating-system sandbox. Keep backups or use version control.
+`/new` clears active context but keeps recent sessions in memory. `/rename` saves a named checkpoint. Use **Ctrl+P → Delete saved session** to remove a checkpoint. Run `agentxcode memory forget KEY` to remove a note. `/export` creates a new local file under `exports/` without uploading it. Delete exports separately. `/copy` requests clipboard access through the terminal. Clipboard managers may retain the answer.
 
-The npm preinstall script links or copies the executable already inside the package. It performs no download. With `--ignore-scripts` the package uses a Node launcher. The application includes no shell execution tool.
+The npm preinstall script links or copies a bundled executable without downloading code. With `--ignore-scripts`, the package uses a Node launcher.
 
-Report security issues privately to the repository owner. Redact sensitive paths, prompts, tokens and file contents from reproduction steps.
+Report vulnerabilities privately to the repository owner. Redact sensitive paths, prompts, tokens and file contents.

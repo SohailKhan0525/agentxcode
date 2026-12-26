@@ -11,8 +11,8 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-const MAX_BYTES: usize = 64 * 1024;
-const MAX_FILES: usize = 6;
+pub(crate) const MAX_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_FILES: usize = 6;
 const MAX_ENTRIES: usize = 2000;
 const MAX_RESULTS: usize = 100;
 
@@ -61,6 +61,66 @@ fn valid_part(part: &str) -> bool {
         && !part.ends_with([' ', '.'])
         && !part.contains([':', '\\'])
         && !part.contains(unsafe_char)
+}
+
+// Apply the same filename policy to autocomplete and typed attachments.
+// Normal workspace path and link checks still run on each actual read.
+pub(crate) fn attachment_path(name: &str) -> bool {
+    !name.is_empty()
+        && !name.ends_with('/')
+        && name.split('/').all(|part| {
+            if part == "." {
+                return true;
+            }
+            if part.is_empty() || !valid_part(part) {
+                return false;
+            }
+            let lower = part.to_ascii_lowercase();
+            let stem = lower.split('.').next().unwrap_or_default();
+            let suffix = lower.rsplit('.').next().unwrap_or_default();
+            let data_file = !part.contains('.')
+                || matches!(
+                    suffix,
+                    "json"
+                        | "yaml"
+                        | "yml"
+                        | "env"
+                        | "txt"
+                        | "csv"
+                        | "toml"
+                        | "ini"
+                        | "xml"
+                        | "config"
+                        | "properties"
+                );
+            !(data_file
+                && matches!(
+                    stem,
+                    "credentials"
+                        | "credential"
+                        | "secrets"
+                        | "secret"
+                        | "kubeconfig"
+                        | "service-account"
+                        | "service_account"
+                        | "serviceaccount"
+                        | "netrc"
+                        | "passwords"
+                        | "token"
+                        | "tokens"
+                ))
+                && !matches!(stem, "id_rsa" | "id_dsa" | "id_ecdsa" | "id_ed25519")
+                && !matches!(
+                    lower.as_str(),
+                    "target" | "node_modules" | "dist" | "build" | "coverage" | "__pycache__"
+                )
+                && !lower.starts_with("client_secret")
+                && !lower.contains("firebase-adminsdk")
+                && !matches!(
+                    suffix,
+                    "pem" | "key" | "env" | "p12" | "pfx" | "jks" | "ppk" | "kdbx" | "keystore"
+                )
+        })
 }
 
 // Check every component, including the parent of a file that does not yet exist.
@@ -117,7 +177,11 @@ pub fn snapshot(root: &Path, name: &str) -> Result<String> {
     capture(&target(root, name)?)?.with_context(|| format!("File not found: {name}"))
 }
 
-fn browse(root: &Path, arg: &str, grep: bool) -> Result<String> {
+pub(crate) fn attachment_names(root: &Path, filter: &str) -> Result<Vec<String>> {
+    Ok(scan(root, filter, false, true)?.0)
+}
+
+fn scan(root: &Path, arg: &str, grep: bool, attachments: bool) -> Result<(Vec<String>, bool)> {
     ensure!(!grep || !arg.is_empty(), "Supply search text");
     let needle = arg.to_lowercase();
     let mut dirs = VecDeque::from([PathBuf::new()]);
@@ -151,10 +215,13 @@ fn browse(root: &Path, arg: &str, grep: bool) -> Result<String> {
                 continue;
             }
             let rel = dir.join(name);
+            let path = rel.to_string_lossy().replace('\\', "/");
+            if attachments && !attachment_path(&path) {
+                continue;
+            }
             if meta.is_dir() {
                 dirs.push_back(rel);
             } else if meta.is_file() {
-                let path = rel.to_string_lossy();
                 if grep {
                     let Ok(text) = snapshot(root, &path) else {
                         continue;
@@ -172,7 +239,19 @@ fn browse(root: &Path, arg: &str, grep: bool) -> Result<String> {
                         }
                     }
                 } else if path.to_lowercase().contains(&needle) {
-                    results.push(path.into_owned());
+                    if attachments {
+                        if meta.len() > MAX_BYTES as u64 {
+                            continue;
+                        }
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::fs::MetadataExt;
+                            if meta.nlink() != 1 {
+                                continue;
+                            }
+                        }
+                    }
+                    results.push(path);
                     if results.len() == MAX_RESULTS {
                         break 'walk;
                     }
@@ -181,7 +260,13 @@ fn browse(root: &Path, arg: &str, grep: bool) -> Result<String> {
         }
     }
     results.sort();
-    if count > MAX_ENTRIES || results.len() == MAX_RESULTS {
+    let truncated = count > MAX_ENTRIES || results.len() == MAX_RESULTS;
+    Ok((results, truncated))
+}
+
+fn browse(root: &Path, arg: &str, grep: bool) -> Result<String> {
+    let (mut results, truncated) = scan(root, arg, grep, false)?;
+    if truncated {
         results.push("Scan limit reached".into());
     }
     if results.is_empty() {
@@ -230,7 +315,7 @@ pub fn local(root: &Path, cmd: &str, arg: &str) -> Result<String> {
         return browse(root, arg, cmd == "grep");
     }
     if cmd == "lines" {
-        let usage = "Use /lines 1-10 PATH";
+        let usage = "Use agentxcode lines 1-10 PATH";
         let (range, path) = arg.split_once(' ').context(usage)?;
         let (start, end) = range.split_once('-').context(usage)?;
         let (start, end) = (
@@ -331,6 +416,20 @@ pub struct Proposal {
 
 impl Proposal {
     pub fn prepare(root: &Path, names: &[&str], create: bool) -> Result<Self> {
+        let proposal = Self::capture_files(root, names)?;
+        for change in &proposal.changes {
+            if create {
+                ensure!(change.before.is_none(), "{} already exists", change.name);
+            } else {
+                ensure!(change.before.is_some(), "File not found: {}", change.name);
+            }
+        }
+        Ok(proposal)
+    }
+
+    /// New and existing targets may be mixed in a prompt. Capture the original
+    /// contents here so the preview and conflict check use the very same bytes.
+    pub(crate) fn capture_files(root: &Path, names: &[&str]) -> Result<Self> {
         ensure!((1..=MAX_FILES).contains(&names.len()), "Choose 1–6 files");
         let root = root.canonicalize()?;
         let mut changes = vec![];
@@ -342,11 +441,6 @@ impl Proposal {
             ensure!(!seen.contains(&key), "Duplicate path: {name}");
             seen.push(key);
             let before = capture(&path)?;
-            if create {
-                ensure!(before.is_none(), "{name} already exists");
-            } else {
-                ensure!(before.is_some(), "File not found: {name}");
-            }
             bytes += before.as_ref().map_or(0, String::len);
             ensure!(bytes <= MAX_BYTES, "Selected files exceed 64 KiB");
             changes.push(Change {
@@ -360,6 +454,12 @@ impl Proposal {
             changes,
             ready: false,
         })
+    }
+
+    pub(crate) fn originals(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
+        self.changes
+            .iter()
+            .map(|c| (c.name.as_str(), c.before.as_deref()))
     }
 
     pub fn context(&self) -> String {
@@ -412,6 +512,29 @@ impl Proposal {
             replacements.extend(pairs);
         }
 
+        self.replace_text(replacements, self.changes.len() > 1)
+    }
+
+    /// A Build answer may edit a subset of the supplied files. It cannot add
+    /// an extra path, repeat a name, or turn a read-only range into a target.
+    pub(crate) fn complete_subset(mut self, pairs: Vec<(String, String)>) -> Result<Self> {
+        let count = pairs.len();
+        let replacements: BTreeMap<_, _> = pairs.into_iter().collect();
+        self.changes.retain(|c| replacements.contains_key(&c.name));
+        ensure!(
+            count > 0 && count == replacements.len() && self.changes.len() == count,
+            "Proposed paths must match unique whole-file mentions"
+        );
+        self.replace_text(replacements, true)?;
+        Ok(self)
+    }
+
+    fn replace_text(
+        &mut self,
+        mut replacements: BTreeMap<String, String>,
+        strip_lf: bool,
+    ) -> Result<()> {
+        ensure!(!self.ready, "Already reviewed");
         let mut bytes = 0;
         let mut proposed = self.changes.clone();
         for c in &mut proposed {
@@ -426,7 +549,7 @@ impl Proposal {
                         .any(|ch| unsafe_char(ch) && !matches!(ch, '\t' | '\n')),
                 "Expected non-empty text without control codes"
             );
-            if self.changes.len() > 1 && body.ends_with('\n') {
+            if strip_lf && body.ends_with('\n') {
                 body.pop();
             }
             if c.before.as_ref().is_none_or(|s| s.ends_with('\n')) {

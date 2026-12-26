@@ -113,10 +113,10 @@ test("doctor refuses a remote provider before making a request", t => {
 test("local file commands use the caller's directory and neutralize control codes", t => {
   const { cwd, invoke } = fixture(t)
   writeFileSync(join(cwd, "demo"), "start\x1b[2J\x07\u202eend")
-  assert.match(invoke(["run", "/files"]), /^demo$/m)
-  const text = invoke(["run", "/read demo"])
+  assert.match(invoke(["files"]), /^demo$/m)
+  const text = invoke(["read", "demo"])
   assert.equal(text, "startend")
-  assert.equal(invoke(["run", "-"], 0, { input: "/read demo\n" }), text)
+  assert.match(invoke(["run", "-"], 1, { input: "/read demo\n" }), /Unknown command/)
 })
 
 test("memory respects home isolation, limits and explicit clearing", t => {
@@ -205,8 +205,8 @@ test("provider discovery stays offline, redacts keys and cannot activate remote 
   env.AGENTXCODE_API_KEY = "local-private"
   env.AGENTXCODE_BASE_URL = "http://127.0.0.1:1/v1"
   const offline = invoke(["models"])
-  assert.match(offline, /\/setup/)
-  assert.match(offline, /\/providers/)
+  assert.match(offline, /\/models/)
+  assert.match(offline, /\/connect/)
   assert.doesNotMatch(offline, /os error|tcp connect|client error/i)
   assert.match(invoke(["models", "local", "--live"], 1), /Cannot reach/)
   const providers = invoke(["providers"])
@@ -232,7 +232,7 @@ test("invalid remote configuration fails closed and never borrows another provid
   assert.equal(JSON.parse(invoke(["doctor", "--json"])).local, false)
   assert.match(invoke(["run", "hello"], 1), /OPENAI_API_KEY/)
   assert.match(invoke(["models", "openai", "--live"], 1), /OPENAI_API_KEY/)
-  assert.match(invoke(["agent", "investigate"], 1), /\/connect local/)
+  assert.match(invoke(["agent", "investigate"], 1), /\/connect/)
   env.AGENTXCODE_PROVIDER = "custom"
   env.AGENTXCODE_REMOTE_URL = "https://api.kilo.ai/gateway"
   assert.match(invoke(["doctor"], 1), /AGENTXCODE_REMOTE_URL/)

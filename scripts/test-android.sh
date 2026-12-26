@@ -18,6 +18,6 @@ test "\$(./agentxcode --version)" = "$version"
 ./agentxcode memory set device android
 test "\$(./agentxcode memory get device)" = android
 echo "fn hello() {}" > demo.rs
-./agentxcode run "/grep hello" | grep "demo.rs:1"
+./agentxcode grep hello | grep "demo.rs:1"
 ./agentxcode outline demo.rs | grep hello
 EOF

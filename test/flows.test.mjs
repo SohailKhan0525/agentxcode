@@ -96,10 +96,10 @@ test('local commands make no request and /ask includes only the selected file', 
   const f = await fixture(t)
   await writeFile(join(f.cwd, 'note file'), 'specific context')
   await writeFile(join(f.cwd, 'other'), 'unrelated content')
-  assert.equal(await f.run(['run', '/read note file']), 'specific context')
-  assert.match(await f.run(['run', '/grep specific']), /note file:1/)
+  assert.equal(await f.run(['read', 'note file']), 'specific context')
+  assert.match(await f.run(['grep', 'specific']), /note file:1/)
   assert.equal(f.requests.length, 0)
-  await f.run(['run', '/ask note file | explain this'])
+  await f.run(['ask', 'note file | explain this'])
   assert.equal(f.requests.length, 1)
   const { messages } = f.requests[0].body
   assert.match(messages.at(-1).content, /explain this/)
@@ -113,7 +113,7 @@ test('agent reads a file only after requesting it and uses the result to answer'
     return JSON.stringify(hasContext ? { tool: 'answer', arg: 'found it' } : { tool: 'read', arg: 'note' })
   })
   await writeFile(join(f.cwd, 'note'), 'project fact')
-  assert.match(await f.run(['run', '/agent inspect note']), /found it/)
+  assert.match(await f.run(['agent', 'inspect note']), /found it/)
   assert.equal(f.requests.length, 2)
   assert.doesNotMatch(JSON.stringify(f.requests[0].body), /project fact/)
   assert.match(JSON.stringify(f.requests[1].body), /project fact/)
@@ -127,7 +127,7 @@ test('agent rejects mutation requests and allows at most six lookups', async t =
   for (const [action, count, message] of [['write', 1, /unsupported tool/], ['read', 7, /limit/]]) {
     tool = action
     const before = f.requests.length
-    const { code, signal, stderr } = await f.start(['run', '/agent inspect note']).done
+    const { code, signal, stderr } = await f.start(['agent', 'inspect note']).done
     assert.equal(signal, null)
     assert.equal(code, 1)
     assert.match(stderr, message)
@@ -140,7 +140,7 @@ test('one-shot edit previews a diff, never writes and cannot apply an earlier pr
   const f = await fixture(t, () => '```txt\nnew content\n```')
   const note = join(f.cwd, 'note')
   await writeFile(note, 'old content\n')
-  const preview = await f.run(['run', '/edit note | update'])
+  const preview = await f.run(['edit', 'note | update'])
   assert.match(preview, /^-old content$/m)
   assert.match(preview, /^\+new content$/m)
   assert.equal((await f.start(['run', '/apply']).done).code, 1)
@@ -155,7 +155,7 @@ test('partial stream cannot produce a proposed edit', async t => {
   })
   const note = join(f.cwd, 'note')
   await writeFile(note, 'original\n')
-  const result = await f.start(['run', '/edit note | change']).done
+  const result = await f.start(['edit', 'note | change']).done
   assert.equal(result.code, 1)
   assert.doesNotMatch(result.stdout, /^\+truncated$/m)
   assert.equal(await readFile(note, 'utf8'), 'original\n')

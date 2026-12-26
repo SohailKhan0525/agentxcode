@@ -27,11 +27,21 @@ use ratatui::{prelude::*, widgets::Block};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use crate::{COMMANDS, Session, clean, split};
+use crate::{
+    COMMANDS, Session, clean,
+    providers::{self, Provider},
+    split,
+};
+#[path = "dialogs.rs"]
+mod dialogs;
+#[path = "picker.rs"]
+mod picker;
+use dialogs::Flow;
+use picker::{Item, Kind, Outcome, Picker};
 
 const MAX_INPUT: usize = 8192;
 const MAX_LOG: usize = 1024 * 1024;
-const MODES: [&str; 4] = ["code", "plan", "debug", "review"];
+const MODES: [&str; 2] = ["code", "plan"];
 
 /// Wrap without splitting graphemes. Preserve whitespace and code indentation.
 /// The editor and code views wrap at the edge. Prose can break at spaces.
@@ -97,13 +107,17 @@ struct Editor {
 
 impl Editor {
     fn set(&mut self, text: String) {
-        self.rejected = false;
-        self.cursor = text.len();
-        self.text = text;
+        self.rejected = text.len() > MAX_INPUT;
+        self.text = if self.rejected {
+            String::new()
+        } else {
+            clean(&text)
+        };
+        self.cursor = self.text.len();
     }
 
     fn insert(&mut self, input: &str) {
-        self.rejected = input.len() > MAX_INPUT - self.text.len();
+        self.rejected = input.len() > MAX_INPUT.saturating_sub(self.text.len());
         if self.rejected {
             return;
         }
@@ -126,14 +140,17 @@ impl Editor {
             .unwrap_or_default()
     }
 
-    // Keys belong in the environment. Hide likely secrets as soon as they
+    // Keys belong only in the credential dialog or environment. Hide likely secrets as soon as they
     // enter a configuration draft, including bracketed multiline pastes.
     fn credential(&self) -> Option<usize> {
+        if crate::context::guard_text(&self.text).is_err() {
+            return Some(0);
+        }
         let (cmd, args) = self.command();
         let mut rest = args;
         let count = match cmd {
             "model" => 2,
-            "connect" | "provider" => 1,
+            "connect" | "auth" | "login" | "provider" => 1,
             "models" => 3,
             "providers" | "setup" => 0,
             _ => return None,
@@ -351,9 +368,34 @@ impl Log {
     }
 }
 
+struct Listing {
+    service: Provider,
+    base: Option<String>,
+    ids: Vec<String>,
+}
+
+enum Job {
+    Run(String),
+    Discover(Provider, Option<String>, Option<String>),
+    Shell(String),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Effect {
+    Prompt,
+    Output,
+    Quiet,
+    Discover,
+    Fresh,
+    Restore,
+    Undo,
+    Redo,
+    Preview,
+}
+
 enum Message {
     Part(String),
-    Done(Status, Result<()>),
+    Done(Box<Session>, Result<Option<Listing>>),
 }
 
 // The worker owns conversation history and file snapshots. Rendering only
@@ -381,13 +423,15 @@ impl From<&Session> for Status {
 }
 
 struct Request {
-    input: String,
+    job: Job,
+    session: Box<Session>,
     quiet: bool,
     cancel: Arc<AtomicBool>,
     tx: mpsc::SyncSender<Message>,
 }
 
 struct Work {
+    effect: Effect,
     rx: Receiver<Message>,
     cancel: Arc<AtomicBool>,
     started: Instant,
@@ -396,11 +440,19 @@ struct Work {
 struct App {
     session: Status,
     requests: mpsc::SyncSender<Request>,
-    startup: Option<(Session, Receiver<Request>)>,
+    startup: Option<Receiver<Request>>,
+    idle: Option<Box<Session>>,
+    modal: Option<Picker>,
+    flow: Flow,
+    leader: bool,
+    editing: bool,
+    copy: Option<String>,
+    recent_models: Vec<String>,
+    mention: Option<usize>,
     dir: String,
     color: bool,
     editor: Editor,
-    palette_draft: Option<Editor>,
+
     selected: usize,
     history: Vec<String>,
     index: usize,
@@ -412,8 +464,7 @@ struct App {
 }
 
 impl App {
-    fn new(session: Session) -> Self {
-        let dir = env::current_dir().unwrap_or_default();
+    fn project_label(dir: &std::path::Path) -> String {
         let home = env::var_os("HOME").or_else(|| env::var_os("USERPROFILE"));
         let path = home
             .and_then(|h| {
@@ -421,16 +472,29 @@ impl App {
                     .ok()
                     .map(|rel| std::path::Path::new("~").join(rel))
             })
-            .unwrap_or(dir);
+            .unwrap_or_else(|| dir.to_owned());
+        clean(&path.to_string_lossy()).replace(['\n', '\t'], " ")
+    }
+
+    fn new(session: Session) -> Self {
+        let dir = Self::project_label(&session.root);
         let (requests, receiver) = mpsc::sync_channel(1);
         Self {
             session: Status::from(&session),
             requests,
-            startup: Some((session, receiver)),
-            dir: clean(&path.to_string_lossy()).replace(['\n', '\t'], " "),
+            startup: Some(receiver),
+            idle: Some(Box::new(session)),
+            modal: None,
+            flow: Flow::default(),
+            leader: false,
+            editing: false,
+            copy: None,
+            recent_models: vec![],
+            mention: None,
+            dir,
             color: env::var_os("NO_COLOR").is_none(),
             editor: Editor::default(),
-            palette_draft: None,
+
             selected: 0,
             history: vec![],
             index: 0,
@@ -443,7 +507,7 @@ impl App {
     }
 
     fn matches(&self) -> Vec<(&'static str, &'static str)> {
-        if self.history.get(self.index) == Some(&self.editor.text) && self.palette_draft.is_none() {
+        if self.history.get(self.index) == Some(&self.editor.text) {
             return vec![];
         }
         let Some(prefix) = self.editor.text.strip_prefix('/') else {
@@ -485,89 +549,142 @@ impl App {
         if input.is_empty() {
             return;
         }
-        let command = split(&input).0;
-        let private = matches!(
-            command,
-            "/memory" | "/connect" | "/provider" | "/model" | "/models" | "/providers" | "/setup"
-        );
         let blocked = self.editor.credential().is_some();
         self.editor = Editor::default();
         self.draft = Editor::default();
-        self.palette_draft = None;
         self.log.scroll = 0;
         self.index = self.history.len();
         if blocked {
             self.log.push(
                 Role::Error,
-                "Use provider and model names only. Set API keys in your environment.",
+                "Use /connect and enter an API key only in its masked field.",
             );
             return;
         }
-        match input.as_str() {
-            "/quit" | "/exit" => {
-                self.exit = true;
-                return;
+        if let Some(line) = input.strip_prefix('/') {
+            let (name, arg) = split(line);
+            match crate::session::canonical(name) {
+                Some(cmd) => self.command(cmd, arg),
+                None => self.log.push(
+                    Role::Error,
+                    "Unknown command. Type / for commands or Ctrl+P for actions.",
+                ),
             }
-            "/clear" => {
-                self.log = Log::default();
-                return;
-            }
-            "/new" => {
-                self.history.clear();
-                self.index = 0;
-                self.log = Log::default();
-            }
-            _ => {}
+            return;
         }
-        if !private && input != "/new" && self.history.last() != Some(&input) {
+        if let Some(command) = input.strip_prefix('!') {
+            self.confirm_shell(command.trim());
+            return;
+        }
+        if self.session.pending {
+            self.editor.set(input);
+            self.review_changes();
+            return;
+        }
+        if let Some(s) = &self.idle
+            && let Ok(p) = s.provider()
+            && !p.local()
+            && (s.model == "auto" || !s.ready(p))
+        {
+            self.editor.set(input);
+            self.open_provider(p, false);
+            return;
+        }
+        if self.history.last() != Some(&input) {
             if self.history.len() == 64 {
                 self.history.remove(0);
             }
             self.history.push(input.clone());
-            self.index = self.history.len();
         }
-        self.log
-            .push(Role::User, if private { command } else { &input });
-        let role = match command {
-            "/help" | "/connect" | "/provider" | "/providers" | "/model" | "/models" | "/setup" => {
-                Role::Advice
-            }
-            _ => Role::Answer,
-        };
-        self.log.push(role, "");
-        self.start(input, false);
+        self.index = self.history.len();
+        self.log.push(Role::User, &input);
+        self.log.push(Role::Answer, "");
+        self.launch(Job::Run(input), Effect::Prompt);
     }
 
-    fn start(&mut self, input: String, quiet: bool) {
+    fn action(&mut self, input: String, effect: Effect) {
+        self.log.scroll = 0;
+        if !matches!(effect, Effect::Fresh | Effect::Restore | Effect::Quiet) {
+            self.log.push(Role::Advice, "");
+        }
+        self.launch(Job::Run(input), effect);
+    }
+
+    // The session moves to one sleeping worker only while a request is in
+    // progress. Modal input and secrets never share a protocol with chat text.
+    fn launch(&mut self, job: Job, effect: Effect) {
+        let Some(session) = self.idle.take() else {
+            return;
+        };
         let (tx, rx) = mpsc::sync_channel(64);
         let cancel = Arc::new(AtomicBool::new(false));
         self.work = Some(Work {
             rx,
             cancel: cancel.clone(),
             started: Instant::now(),
+            effect,
         });
-        if let Some((mut session, receiver)) = self.startup.take() {
-            // Spawn on first use, then sleep on the channel between requests.
+        if let Some(receiver) = self.startup.take() {
             thread::spawn(move || {
-                for request in receiver {
-                    let result = session.run(
-                        &request.input,
-                        |chunk| {
-                            if !request.quiet {
-                                let _ = request.tx.send(Message::Part(chunk.to_owned()));
+                for Request {
+                    mut session,
+                    job,
+                    quiet,
+                    cancel,
+                    tx,
+                } in receiver
+                {
+                    let result = match job {
+                        Job::Run(input) => session
+                            .run(
+                                &input,
+                                |chunk| {
+                                    if !quiet {
+                                        let _ = tx.send(Message::Part(chunk.to_owned()));
+                                    }
+                                },
+                                &cancel,
+                            )
+                            .map(|()| None),
+                        Job::Discover(service, base, pending_key) => {
+                            if service.local() {
+                                crate::model::models(base.as_deref(), &cancel).map(|(url, ids)| {
+                                    Some(Listing {
+                                        service,
+                                        base: Some(url),
+                                        ids,
+                                    })
+                                })
+                            } else {
+                                service
+                                    .live_ids(
+                                        pending_key.as_deref().or_else(|| session.key_for(service)),
+                                        &cancel,
+                                    )
+                                    .map(|ids| {
+                                        Some(Listing {
+                                            service,
+                                            base: None,
+                                            ids,
+                                        })
+                                    })
                             }
-                        },
-                        &request.cancel,
-                    );
-                    let _ = request
-                        .tx
-                        .send(Message::Done(Status::from(&session), result));
+                        }
+                        Job::Shell(command) => {
+                            crate::external::shell(&session.root, &command, &cancel).map(|reply| {
+                                let _ = tx.send(Message::Part(reply));
+                                None
+                            })
+                        }
+                    };
+                    let _ = tx.send(Message::Done(session, result));
                 }
             });
         }
-        // If the worker stopped, dropping tx lets receive report the error.
+        let quiet = matches!(effect, Effect::Quiet | Effect::Fresh | Effect::Restore);
         let _ = self.requests.send(Request {
-            input,
+            session,
+            job,
             quiet,
             cancel,
             tx,
@@ -575,48 +692,82 @@ impl App {
     }
 
     fn receive(&mut self) -> bool {
-        let Some(work) = &self.work else {
-            return false;
-        };
+        let Some(work) = &self.work else { return false };
         let mut parts = String::new();
-        let mut finished = false;
-        let mut error = None;
+        let mut done = None;
+        let effect = work.effect;
         for _ in 0..256 {
             match work.rx.try_recv() {
                 Ok(Message::Part(text)) => parts.push_str(&text),
                 Ok(Message::Done(session, result)) => {
-                    self.session = session;
-                    error = result.err().map(|err| {
-                        if work.cancel.load(Ordering::Relaxed) {
-                            "Stopped".into()
-                        } else {
-                            format!("{err:#}")
-                        }
-                    });
-                    finished = true;
+                    self.session = Status::from(session.as_ref());
+                    self.idle = Some(session);
+                    done = Some(result);
                     break;
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
-                    error = Some("Worker stopped unexpectedly".to_owned());
-                    finished = true;
+                    done = Some(Err(anyhow::anyhow!("Worker stopped. Restart agentxcode.")));
                     break;
                 }
             }
         }
+        let stopped = work.cancel.load(Ordering::Relaxed);
         if !parts.is_empty() {
             self.log.append(&parts);
         }
-        if let Some(err) = error {
-            if self.log.entries.back().is_some_and(|e| e.text.is_empty()) {
-                self.log.entries.pop_back();
+        let Some(result) = done else {
+            return !parts.is_empty();
+        };
+        self.work = None;
+        if self.exit {
+            return true;
+        }
+        if self.log.entries.back().is_some_and(|e| e.text.is_empty()) {
+            self.log.entries.pop_back();
+        }
+        match result {
+            _ if stopped && effect == Effect::Discover => {
+                self.flow = Flow::default();
+                self.log.push(Role::Advice, "Stopped");
             }
-            self.log.push(Role::Error, &err);
+            Ok(Some(listing)) if !stopped => self.listed(listing),
+            Err(_) if stopped => self.log.push(Role::Advice, "Stopped"),
+            Err(err) if matches!(effect, Effect::Discover) => self.unavailable(&format!("{err}")),
+            Err(err) => {
+                if effect == Effect::Prompt
+                    && self.session.model == "auto"
+                    && self.session.provider == "local"
+                    && self.editor.text.is_empty()
+                    && (err.to_string().contains("/connect")
+                        || err.to_string().contains("local model"))
+                {
+                    if let Some(prompt) = self.history.last() {
+                        self.editor.set(prompt.clone());
+                    }
+                    self.connect("Choose a provider");
+                }
+                self.log.push(Role::Error, &format!("{err:#}"));
+            }
+            Ok(_) => match effect {
+                Effect::Fresh => self.clear_view(),
+                Effect::Restore => self.show_session(),
+                Effect::Undo => {
+                    if let Some(s) = self.idle.as_mut()
+                        && let Some(prompt) = s.restored_prompt.take()
+                    {
+                        self.editor.set(prompt);
+                    }
+                }
+                Effect::Redo => self.editor = Editor::default(),
+                Effect::Prompt | Effect::Preview if self.session.pending => {
+                    self.log.scroll = 0;
+                    self.review_changes();
+                }
+                _ => {}
+            },
         }
-        if finished {
-            self.work = None;
-        }
-        finished || !parts.is_empty()
+        true
     }
 
     fn stop(&mut self, quit: bool) {
@@ -628,6 +779,27 @@ impl App {
 
     fn handle(&mut self, event: Event) {
         if self.exit {
+            return;
+        }
+        if self.modal.is_some() {
+            if let Event::Key(key) = event
+                && key.code == KeyCode::Char('q')
+                && key.modifiers.contains(KeyModifiers::CONTROL)
+            {
+                self.stop(true);
+                return;
+            }
+            let modal = self.modal.as_mut().unwrap();
+            let outcome = match event {
+                Event::Key(key) => modal.key(key),
+                Event::Paste(text) => {
+                    modal.paste(&text);
+                    Outcome::Stay
+                }
+                Event::Mouse(event) => modal.mouse(event),
+                _ => Outcome::Stay,
+            };
+            self.outcome(outcome);
             return;
         }
         match event {
@@ -644,7 +816,62 @@ impl App {
 
     fn key(&mut self, key: KeyEvent) {
         use KeyCode::*;
+        if self.modal.is_some() {
+            self.handle(Event::Key(key));
+            return;
+        }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if self.leader {
+            self.leader = false;
+            match key.code {
+                Char('m') => self.command("models", ""),
+                Char('a') => self.command("agents", ""),
+                Char('l') => self.command("sessions", ""),
+                Char('u') => self.command("undo", ""),
+                Char('r') => self.command("redo", ""),
+                Char('n') => self.command("new", ""),
+                Char('e') => self.command("editor", ""),
+                Char('t') => self.command("themes", ""),
+                _ => {}
+            }
+            return;
+        }
+        if self.work.is_none() {
+            match key.code {
+                Char('x') if ctrl => {
+                    self.leader = true;
+                    return;
+                }
+                Char('p') if ctrl => {
+                    self.actions();
+                    return;
+                }
+                Char('o') if ctrl => {
+                    self.command("sessions", "");
+                    return;
+                }
+                F(2) => {
+                    self.cycle_model();
+                    return;
+                }
+                Char('@')
+                    if !ctrl
+                        && self.editor.text[..self.editor.cursor]
+                            .chars()
+                            .next_back()
+                            .is_none_or(char::is_whitespace) =>
+                {
+                    let pos = self.editor.cursor;
+                    self.editor.insert("@");
+                    if !self.editor.rejected {
+                        self.mention = Some(pos);
+                        self.files();
+                    }
+                    return;
+                }
+                _ => {}
+            }
+        }
         let choices = self.matches();
         let menu = !choices.is_empty();
         let sel = self.selected.min(choices.len().saturating_sub(1));
@@ -654,16 +881,8 @@ impl App {
             Char('c') if ctrl => self.stop(false),
             Char('q') if ctrl => self.stop(true),
             Char('l') if ctrl && self.work.is_none() => self.log = Log::default(),
-            Char('p') if ctrl => {
-                if let Some(saved) = self.palette_draft.take() {
-                    *edit = saved;
-                } else {
-                    self.palette_draft = Some(edit.clone());
-                    edit.set("/".into());
-                }
-            }
             Esc if self.work.is_some() => self.stop(false),
-            Esc => *edit = self.palette_draft.take().unwrap_or_default(),
+            Esc => *edit = Editor::default(),
             PageUp => self.log.scroll = self.log.scroll.saturating_add(self.page),
             PageDown => self.log.scroll = self.log.scroll.saturating_sub(self.page),
             Up | Down if menu => {
@@ -675,16 +894,17 @@ impl App {
             }
             Up | Down => self.recall(key.code == Up),
             Enter
-                if key
-                    .modifiers
-                    .intersects(KeyModifiers::ALT | KeyModifiers::SHIFT) =>
+                if key.modifiers.intersects(
+                    KeyModifiers::ALT | KeyModifiers::SHIFT | KeyModifiers::CONTROL,
+                ) =>
             {
                 edit.insert("\n")
             }
             Char('j') if ctrl => edit.insert("\n"),
-            Tab | Enter if menu && (key.code == Tab || choices[sel].0 != &edit.text[1..]) => {
-                edit.set(format!("/{} ", choices[sel].0));
-                self.palette_draft = None;
+            Tab if menu => edit.set(format!("/{} ", choices[sel].0)),
+            Enter if menu && self.work.is_none() => {
+                edit.set(format!("/{}", choices[sel].0));
+                self.submit();
             }
             Tab | BackTab if self.work.is_none() && !edit.text.starts_with('/') => {
                 let i = MODES
@@ -696,7 +916,7 @@ impl App {
                 } else {
                     1
                 };
-                self.start(format!("/{}", MODES[(i + by) % MODES.len()]), true);
+                self.action(format!("/{}", MODES[(i + by) % MODES.len()]), Effect::Quiet);
             }
             Enter => self.submit(),
             Home => edit.cursor = edit.text[..edit.cursor].rfind('\n').map_or(0, |i| i + 1),
@@ -945,21 +1165,21 @@ impl App {
             );
             return;
         }
+        if self.leader {
+            f.render_widget(
+                "m models  a agents  l sessions  n new  e editor  u undo  r redo".fg(p.accent),
+                area,
+            );
+            return;
+        }
         if self.session.pending && !menu {
-            spans.extend([
-                "/diff".fg(p.gold),
-                " review   ".fg(p.muted),
-                "/apply".fg(p.text),
-                " save   ".fg(p.muted),
-                "/drop".fg(p.text),
-                " discard".fg(p.muted),
-            ]);
+            spans.extend(["ctrl+p".fg(p.gold), "  Review changes".fg(p.muted)]);
         } else if menu {
             spans.extend([
                 "↑↓".fg(p.text),
                 " move   ".fg(p.muted),
-                "tab".fg(p.text),
-                " complete   ".fg(p.muted),
+                "enter".fg(p.text),
+                " select   ".fg(p.muted),
                 "esc".fg(p.text),
                 " close".fg(p.muted),
             ]);
@@ -968,7 +1188,7 @@ impl App {
                 spans.extend(["ctrl+j".fg(p.text), " newline   ".fg(p.muted)]);
             }
             if area.width >= 30 {
-                spans.extend(["tab".fg(p.text), " mode   ".fg(p.muted)]);
+                spans.extend(["tab".fg(p.text), " agents   ".fg(p.muted)]);
             }
             spans.extend(["ctrl+p".fg(p.text), " commands".fg(p.muted)]);
         }
@@ -1068,7 +1288,8 @@ impl App {
             "plan" => "Plan",
             "debug" => "Debug",
             "review" => "Review",
-            _ => "Code",
+            "explore" => "Explore",
+            _ => "Build",
         };
         let mut info = vec![
             mode.fg(p.accent).bold(),
@@ -1081,15 +1302,17 @@ impl App {
         let meta = Line::from(info);
         f.render_widget(meta, line(inner, card.bottom() - 1 - u16::from(!compact)));
         self.hints(f, line(area, card.bottom()), p, !choices.is_empty());
-        if home && choices.is_empty() && area.bottom() + 2 < bottom && width >= 44 {
-            let text = if width < 59 {
-                "  Use /files to explore your project"
+        if home && choices.is_empty() && area.bottom() + 1 < bottom && width >= 24 {
+            let text = if width < 38 {
+                "  /connect · /models"
+            } else if width < 63 {
+                "  /connect provider · /models"
             } else {
-                "  Use /files to explore your project without a model"
+                "  /connect a provider, /models to choose, @ to attach a file"
             };
             f.render_widget(
                 Line::from(vec!["✦ Tip".fg(p.gold), text.fg(p.muted)]).centered(),
-                line(area, area.bottom() + 2),
+                line(area, (area.bottom() + 2).min(bottom - 1)),
             );
         }
 
@@ -1107,6 +1330,9 @@ impl App {
                 Rect::new(pad, bottom, room, 1),
             );
         }
+        if let Some(modal) = &mut self.modal {
+            modal.draw(f, p);
+        }
     }
 }
 
@@ -1115,6 +1341,7 @@ impl Drop for Restore {
     fn drop(&mut self) {
         let _ = execute!(
             io::stdout(),
+            event::DisableMouseCapture,
             DisableBracketedPaste,
             Show,
             LeaveAlternateScreen
@@ -1136,10 +1363,47 @@ pub fn run(session: Session) -> Result<()> {
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     let mut app = App::new(session);
     let mut redraw = true;
+    let mut mouse = false;
     loop {
         redraw |= app.receive();
         if app.exit && app.work.is_none() {
             break;
+        }
+        if app.editing {
+            app.editing = false;
+            execute!(
+                io::stdout(),
+                event::DisableMouseCapture,
+                DisableBracketedPaste,
+                Show,
+                LeaveAlternateScreen
+            )?;
+            mouse = false;
+            terminal::disable_raw_mode()?;
+            let root = &app.idle.as_ref().unwrap().root;
+            let result = crate::external::edit(root, &app.editor.text);
+            terminal::enable_raw_mode()?;
+            execute!(io::stdout(), EnterAlternateScreen, EnableBracketedPaste)?;
+            terminal.clear()?;
+            match result {
+                Ok(text) => app.editor.set(text),
+                Err(err) => app.log.push(Role::Error, &format!("{err:#}")),
+            }
+            redraw = true;
+        }
+        if let Some(text) = app.copy.take() {
+            use base64::{Engine, engine::general_purpose::STANDARD};
+            use std::io::Write;
+            write!(io::stdout(), "\x1b]52;c;{}\x07", STANDARD.encode(text))?;
+            io::stdout().flush()?;
+        }
+        if app.modal.is_some() != mouse {
+            mouse = !mouse;
+            if mouse {
+                execute!(io::stdout(), event::EnableMouseCapture)?;
+            } else {
+                execute!(io::stdout(), event::DisableMouseCapture)?;
+            }
         }
         if redraw {
             terminal.draw(|f| app.draw(f))?;
@@ -1201,7 +1465,7 @@ mod tests {
                 && frame.contains("Ask anything")
         );
         assert!(
-            frame.contains("Code")
+            frame.contains("Build")
                 && frame.contains("ctrl+p")
                 && frame.contains(&app.session.provider)
         );
@@ -1231,7 +1495,7 @@ mod tests {
         for (w, h) in [(100, 28), (36, 18)] {
             let frame = screen(&mut app, w, h);
             assert!(frame.contains("AGENTXCODE"));
-            assert!(frame.contains("Code  anthropic  test-model"));
+            assert!(frame.contains("Build  anthropic  test-model"));
             for part in LARGE[1] {
                 assert!(frame.contains(part), "{frame}");
             }
@@ -1299,6 +1563,7 @@ mod tests {
     #[test]
     fn configuration_keys_are_hidden_blocked_and_never_recalled() {
         for input in [
+            "accidentally pasted sk-INVALID_SECRET_12345678901234567890",
             "/connect openai sk-INVALID_SECRET",
             " /provider sk-INVALID_SECRET ",
             "/model openai\nsk-INVALID_SECRET",
@@ -1336,12 +1601,80 @@ mod tests {
     }
 
     #[test]
+    fn restored_drafts_and_file_shortcuts_respect_prompt_limits() {
+        let mut app = app();
+        app.editor.set("\x1b[31ma\nb".into());
+        assert_eq!(app.editor.text, "a\nb");
+        app.editor.set("a".repeat(MAX_INPUT + 1));
+        assert!(app.editor.rejected && app.editor.text.is_empty());
+        app.editor.set(" ".repeat(MAX_INPUT));
+        app.key(KeyCode::Char('@').into());
+        assert!(app.modal.is_none() && app.mention.is_none());
+        app.editor.set("Explain ".into());
+        app.key(KeyCode::Char('@').into());
+        app.handle(Event::Paste("missing file.rs#3-7".into()));
+        app.key(KeyCode::Enter.into());
+        assert_eq!(app.editor.text, "Explain @\"missing file.rs\"#3-7");
+    }
+
+    #[test]
+    fn masked_key_and_model_choice_are_transactional() {
+        let mut app = app();
+        let provider = providers::lookup("mimo").unwrap();
+        app.editor.set("my draft".into());
+        for confirm in [false, true] {
+            app.command("connect", "mimo");
+            if app.modal.as_ref().unwrap().kind == Kind::Actions {
+                app.key(KeyCode::Down.into());
+                app.key(KeyCode::Enter.into());
+            }
+            assert_eq!(app.modal.as_ref().unwrap().kind, Kind::Key);
+            app.handle(Event::Paste("dummy-test-secret".into()));
+            assert!(!screen(&mut app, 36, 19).contains("dummy"));
+            app.key(KeyCode::Enter.into());
+            assert_eq!(app.modal.as_ref().unwrap().kind, Kind::Models);
+            app.handle(Event::Paste("mimo-v2.6-flash".into()));
+            app.key(KeyCode::Enter.into());
+            assert_eq!(app.modal.as_ref().unwrap().kind, Kind::Confirm);
+            assert_eq!(app.idle.as_ref().unwrap().key_for(provider), None);
+            if confirm {
+                app.key(KeyCode::Down.into());
+            }
+            app.key(KeyCode::Enter.into());
+            assert!(app.modal.is_none() && app.work.is_none());
+            assert_eq!(app.editor.text, "my draft");
+            assert_eq!(
+                app.idle.as_ref().unwrap().key_for(provider),
+                confirm.then_some("dummy-test-secret")
+            );
+            assert!(app.history.is_empty());
+        }
+        assert_eq!(app.session.model, "mimo-v2.6-flash");
+        app.actions();
+        app.outcome(Outcome::Submit("forget".to_owned()));
+        assert_eq!(app.session.provider, "local");
+        assert!(app.idle.as_ref().unwrap().key_for(provider).is_none());
+    }
+
+    #[test]
+    fn returning_to_a_short_result_resets_the_scroll_offset() {
+        let mut app = app();
+        app.log.push(Role::Advice, &"preview\n".repeat(30));
+        screen(&mut app, 36, 19);
+        assert!(app.log.scroll > 0);
+        app.action("/tasks".into(), Effect::Output);
+        wait_for_response(&mut app);
+        let result = app.log.entries.back().unwrap().text.clone();
+        assert!(screen(&mut app, 36, 19).contains(result.trim()));
+    }
+
+    #[test]
     fn palette_tab_and_recall_preserve_the_draft() {
         let mut app = app();
         app.editor.set("unsent".into());
         app.key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL));
         app.handle(Event::Paste("fil".into()));
-        assert!(screen(&mut app, 80, 24).contains("/files"));
+        assert!(screen(&mut app, 80, 24).contains("Attach file"));
         app.key(KeyCode::Esc.into());
         assert_eq!(app.editor.text, "unsent");
         app.history = vec!["/plan".into(), "/files".into()];
@@ -1352,9 +1685,9 @@ mod tests {
         app.key(KeyCode::Down.into());
         app.key(KeyCode::Down.into());
         assert_eq!(app.editor.text, "unsent");
-        app.editor.set("/fil".into());
+        app.editor.set("/mod".into());
         app.key(KeyCode::Tab.into());
-        assert_eq!(app.editor.text, "/files ");
+        assert_eq!(app.editor.text, "/models ");
     }
 
     #[test]
@@ -1425,19 +1758,12 @@ mod tests {
     #[test]
     fn worker_preserves_session_and_opens_help_at_the_first_page() {
         let mut app = app();
-        for input in ["/todo Check phone layout", "/tasks", "/help"] {
+        for input in ["/agents plan", "/status", "/help"] {
             app.editor.set(input.into());
             app.submit();
             wait_for_response(&mut app);
-            if input == "/tasks" {
-                assert!(
-                    app.log
-                        .entries
-                        .back()
-                        .unwrap()
-                        .text
-                        .contains("Check phone layout")
-                );
+            if input == "/status" {
+                assert!(app.log.entries.back().unwrap().text.contains("plan"));
             }
         }
         let first = screen(&mut app, 36, 18);
@@ -1446,6 +1772,34 @@ mod tests {
         app.key(KeyCode::PageDown.into());
         let next = screen(&mut app, 36, 18);
         assert!(app.log.scroll < offset && next != first);
+    }
+
+    #[test]
+    fn project_picker_isolates_sessions_and_drafts() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        #[cfg(windows)]
+        let root = std::path::absolute(dir.path())?;
+        #[cfg(not(windows))]
+        let root = dir.path().canonicalize()?;
+        std::fs::create_dir(root.join("second project"))?;
+        let mut app = App::new(Session::new(root.clone(), root.join("state")));
+        app.action("/todo first project".into(), Effect::Output);
+        wait_for_response(&mut app);
+        app.editor.set("draft from first project".into());
+        app.command("open", "");
+        app.key(KeyCode::Enter.into());
+        app.handle(Event::Paste("second project".into()));
+        app.key(KeyCode::Enter.into());
+        let session = app.idle.as_mut().unwrap();
+        assert_eq!(session.root, root.join("second project"));
+        assert!(app.editor.text.is_empty() && session.recent()?.is_empty());
+        assert!(session.restore("~1").is_err());
+        app.command("cd", "..");
+        let session = app.idle.as_mut().unwrap();
+        assert_eq!(session.root, root);
+        assert_eq!(session.recent()?.len(), 1);
+        session.restore("~1")?;
+        Ok(())
     }
 
     #[test]
@@ -1458,6 +1812,7 @@ mod tests {
         app.log.push(Role::User, "draft");
         app.editor.set("/clear".into());
         app.key(KeyCode::Enter.into());
+        wait_for_response(&mut app);
         assert!(app.log.entries.is_empty());
         assert_eq!(app.session.mode, "plan");
     }

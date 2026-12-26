@@ -1,8 +1,8 @@
 # Credits and licenses
 
-agentxcode ports the centered home layout, prompt placement and responsive spacing from the [OpenCode home screen](https://github.com/anomalyco/opencode/blob/dev/packages/tui/src/routes/home.tsx) to Rust. The wordmark, native widgets, event handling, editing and local model client are implemented here.
+agentxcode adapts the centered home layout, prompt placement and responsive spacing from [OpenCode v2.6.7](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/tui/src/routes/home.tsx). The wordmark, widgets, input handling, animation, file editing and model clients are implemented here in Rust.
 
-The command set draws on [Codex terminal workflows](https://github.com/openai/codex/blob/main/codex-rs/tui/src/slash_command.rs) and [Kilo Code modes](https://github.com/Kilo-Org/kilocode). These tools are independent projects. Their runtimes and hosted services are not bundled.
+The terminal uses a subset of OpenCode command names. [UPSTREAM.md](https://github.com/SohailKhan0525/agentxcode/blob/main/UPSTREAM.md) identifies the source revisions and workflows reviewed, including Codex command handling and Kilo Code provider selection. The projects are independent. Their runtimes and hosted services are excluded.
 
 [NOTICE.txt](NOTICE.txt) contains dependency notices. The following notice applies to the adapted home layout.
 

@@ -128,7 +128,7 @@ async fn discover(
         }
     }
     Err(diagnosis.unwrap_or_else(|| anyhow!(
-        "No local model server found on ports 11434, 1234 or 8080.\nStart one, load a model and retry /models.\nUse /setup for help or /connect URL for another port."
+        "No local model server found on ports 11434, 1234 or 8080.\nStart one, load a model and retry /models.\nChoose a different server or provider with /connect."
     )))
 }
 
@@ -219,10 +219,9 @@ impl Server {
                 && url.fragment().is_none(),
             "{invalid}"
         );
-        ensure!(
-            key.bytes().all(|byte| byte.is_ascii_graphic()),
-            "Invalid provider API key format."
-        );
+        if !key.is_empty() {
+            crate::providers::validate_key(key)?;
+        }
         Ok(Self {
             base: url.as_str().trim_end_matches('/').to_owned(),
             key: (!key.is_empty()).then(|| key.to_owned()),
@@ -255,12 +254,15 @@ impl Server {
         // /connect may opt into a different local server. The original
         // credential is scoped to the full configured base, including path.
         let key = key.filter(|_| normalize(original).is_ok_and(|url| url == base));
+        if let Some(value) = &key {
+            crate::providers::validate_key(value).context("Check AGENTXCODE_API_KEY")?;
+        }
         Ok(Some(Self { base, key }))
     }
 
     fn timeout(&self) -> anyhow::Error {
         anyhow!(
-            "Local server at {} timed out. Check the server and retry.\nUse /setup for help or /connect URL for another port.",
+            "Local server at {} timed out. Check the server and retry.\nChoose a different server or provider with /connect.",
             self.base
         )
     }
@@ -284,7 +286,7 @@ impl Server {
             self.timeout()
         } else if cause.is_connect() {
             anyhow!(
-                "Cannot reach {}. Start your local model server and retry.\nUse /setup for help or /connect URL for another port.",
+                "Cannot reach {}. Start your local model server and retry /models.\nChoose a different server or provider with /connect.",
                 self.base
             )
         } else if cause.is_builder() {
@@ -324,7 +326,9 @@ impl Server {
         if self.is_provider() && !status.is_success() {
             let advice = match status.as_u16() {
                 401 | 403 => "Check the provider API key and account access.",
-                404 | 405 if path == "models" => "Model listing unavailable. Use /model ID.",
+                404 | 405 if path == "models" => {
+                    "Model listing unavailable. Choose a model with /models."
+                }
                 404 | 405 => "Check the model and provider configuration.",
                 429 => "Check the rate limit or quota and retry later.",
                 _ => "Check the provider settings and retry.",
@@ -338,7 +342,7 @@ impl Server {
                 self.base
             ),
             404 | 405 if path == "models" => bail!(
-                "No model list at {}/models (HTTP {status}). Check the API prefix or use /model ID to skip discovery.",
+                "No model list at {}/models (HTTP {status}). Check the API prefix in /connect or set AGENTXCODE_MODEL before launching.",
                 self.base
             ),
             404 | 405 => bail!(
@@ -372,10 +376,10 @@ impl Server {
         }
         let listing: Catalog = serde_json::from_slice(&bytes).map_err(|_| {
             if self.is_provider() {
-                return anyhow!("Invalid provider model list. Use /model ID to select a model.");
+                return anyhow!("Invalid provider model list. Select a model with /models.");
             }
             anyhow!(
-                "No compatible model list at {}/models. Check the API prefix with /setup.",
+                "No compatible model list at {}/models. Check the API prefix with /connect.",
                 self.base
             )
         })?;
@@ -393,7 +397,7 @@ impl Server {
         );
         ensure!(
             !ids.is_empty(),
-            "Connected to {} but no models are listed.\nLoad a chat model and retry /models. See /setup for help.",
+            "Connected to {} but no models are listed.\nLoad a chat model and retry /models. Use /connect to change providers.",
             self.base
         );
         ids.sort_unstable();
@@ -783,8 +787,8 @@ mod tests {
                 "HTTP/1.1 403 Forbidden\r\n\r\nprivate",
                 "AGENTXCODE_API_KEY",
             ),
-            ("HTTP/1.1 404 Not Found\r\n\r\nprivate", "/model ID"),
-            ("HTTP/1.1 200 OK\r\n\r\nprivate", "/setup"),
+            ("HTTP/1.1 404 Not Found\r\n\r\nprivate", "/connect"),
+            ("HTTP/1.1 200 OK\r\n\r\nprivate", "/connect"),
             ("HTTP/1.1 200 OK\r\n\r\n{\"data\":[]}", "Load a chat model"),
         ] {
             let (server, handle) = mock(move |socket, _, _| {
@@ -819,7 +823,7 @@ mod tests {
         .unwrap_err();
         let message = format!("{err:#}");
         assert!(
-            message.contains(&base) && message.contains("/connect") && message.contains("/setup"),
+            message.contains(&base) && message.contains("/connect") && message.contains("/models"),
             "{message}"
         );
         assert!(!message.contains("tcp connect") && !message.contains("os error"));

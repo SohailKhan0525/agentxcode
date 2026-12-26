@@ -1,6 +1,6 @@
 {
   "name": "@agent-qofeno/agentx-cli",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "description": "Rust terminal coding assistant with local models, optional providers and reviewed multi-file changes",
   "type": "commonjs",
   "license": "MIT",
@@ -26,7 +26,7 @@
     "preinstall": "node bin/install.mjs",
     "build": "cargo build --release --locked && node scripts/stage.mjs",
     "test": "cargo test --locked && npm run build && npm run test:cli",
-    "test:cli": "node --test test/package.test.mjs test/flows.test.mjs",
+    "test:cli": "node --test test/package.test.mjs test/flows.test.mjs test/context.test.mjs",
     "check": "cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && npm test",
     "prepack": "node scripts/verify.mjs"
   },
