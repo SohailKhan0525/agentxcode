@@ -5,6 +5,11 @@ use serde_json::{Value, json};
 use std::{fs, path::Path, sync::Arc};
 
 pub fn project(dir: &Path) -> Value {
+    // A run uses the resolved working directory, but a later listing may
+    // supply the original spelling (notably Windows 8.3 names). Resolve
+    // before finding a repository or hashing a standalone project.
+    let canonical = opencode_util::path::realpath(dir);
+    let dir = canonical.as_deref().unwrap_or(dir);
     let root = dir.ancestors().find(|p| p.join(".git").exists()).unwrap_or(dir);
     json!({"id":opencode_local::lock::hash(&root.to_string_lossy()),"canonical":root,"directory":root})
 }
@@ -163,5 +168,34 @@ pub async fn dispatch(app: &Arc<App>, method: &str, path: &str, q: &Query, body:
             crate::session::route(app, method, rest, q, body, location).await
         }
         _ => Err(format!("Unknown endpoint {method} {path} on the Rust backend")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_and_project_queries_share_one_directory_identity() {
+        let tmp = std::env::temp_dir().join(crate::service::id("project"));
+        let project_dir = tmp.join("Long Project Name");
+        let child = project_dir.join("child");
+        let other = tmp.join("other");
+        fs::create_dir_all(&child).unwrap();
+        fs::create_dir(&other).unwrap();
+        let original = project(&project_dir);
+        assert_eq!(project(&child.join("..")), original);
+        assert_ne!(project(&other)["id"], original["id"]);
+        #[cfg(windows)]
+        {
+            assert_eq!(project(&project_dir.canonicalize().unwrap()), original);
+            let lower = tmp.join("long project name");
+            if lower.is_dir() {
+                assert_eq!(project(&lower), original);
+            }
+        }
+        fs::create_dir(project_dir.join(".git")).unwrap();
+        assert_eq!(project(&child), original);
+        fs::remove_dir_all(tmp).unwrap();
     }
 }
