@@ -546,20 +546,53 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let root = dir.path();
         fs::write(root.join("one"), "private")?;
-        fs::hard_link(root.join("one"), root.join("two"))?;
+        match fs::hard_link(root.join("one"), root.join("two")) {
+            Ok(()) => {
+                for file in ["one", "two"] {
+                    assert!(
+                        snapshot(root, file)
+                            .unwrap_err()
+                            .to_string()
+                            .contains("Hard links")
+                    );
+                }
+            }
+            #[cfg(target_os = "android")]
+            Err(e) if e.kind() == ErrorKind::PermissionDenied => {
+                // The adb shell may be denied link(2). Exercise the same
+                // exactly-one-link invariant using an open, unlinked file.
+                let file = File::open(root.join("one"))?;
+                assert!(single_link(&file)?);
+                fs::remove_file(root.join("one"))?;
+                assert!(!single_link(&file)?);
+                assert!(!root.join("two").exists());
+            }
+            Err(e) => return Err(e).context("Creating hard link fixture"),
+        }
         fs::write(root.join("large"), vec![b'a'; MAX_BYTES + 1])?;
         fs::write(root.join("binary"), [0, 1])?;
         fs::write(root.join("invalid"), [255])?;
-        for f in ["one", "two", "large", "binary", "invalid"] {
+        for f in ["large", "binary", "invalid"] {
             assert!(snapshot(root, f).is_err());
         }
         #[cfg(unix)]
         {
             use std::os::unix::fs::symlink;
-            symlink(root, root.join("link"))?;
-            symlink(root.join("absent"), root.join("dangling"))?;
-            for f in ["link/new", "dangling"] {
-                assert!(Proposal::prepare(root, &[f], true).is_err());
+            for (source, link, candidate) in [
+                (root.to_path_buf(), "link", "link/new"),
+                (root.join("absent"), "dangling", "dangling"),
+            ] {
+                match symlink(source, root.join(link)) {
+                    Ok(()) => assert!(Proposal::prepare(root, &[candidate], true).is_err()),
+                    #[cfg(target_os = "android")]
+                    Err(e) if e.kind() == ErrorKind::PermissionDenied => {
+                        // The system-provided /proc/self link still allows
+                        // testing traversal rejection on restricted images.
+                        let err = target(Path::new("/proc"), "self/fd").unwrap_err();
+                        assert!(err.to_string().contains("Linked paths"));
+                    }
+                    Err(e) => return Err(e).context("Creating symbolic link fixture"),
+                }
             }
         }
         Ok(())
