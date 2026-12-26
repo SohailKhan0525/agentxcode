@@ -12,7 +12,7 @@ const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url),
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), "agentxcode cli "))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(AGENTXCODE_|AGENTX_|PATH$)/i.test(k)))
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(AGENTXCODE_|PATH$)/i.test(k)))
   env.PATH = ""
   env.AGENTXCODE_HOME = join(cwd, ".state")
   env.AGENTXCODE_MODEL = "local-smoke"
@@ -29,7 +29,8 @@ function fixture(t) {
 
 test("npm launcher resolves the native build outside the package directory", t => {
   const { invoke } = fixture(t)
-  assert.equal(pkg.name, "@qofeno-labs/agentxcode")
+  assert.equal(pkg.name, "@agent-qofeno/agentx-cli")
+  assert.deepEqual(pkg.bin, { agentxcode: "bin/agentxcode.mjs" })
   assert.equal(invoke(["--version"]), pkg.version)
   const info = JSON.parse(invoke(["doctor", "--json"]))
   assert.equal(info.version, pkg.version)
@@ -82,4 +83,48 @@ test("missing packaged binary produces a clear failure without a cwd fallback", 
   mkdirSync(join(cwd, "native"))
   writeFileSync(join(cwd, "native", name), "invalid executable")
   assert.match(invoke(["--version"], 1, { launcher }), /Missing native build/)
+})
+
+test("Android staging and Termux select the same executable for each ABI", t => {
+  const { cwd } = fixture(t)
+  const script = join(cwd, "scripts", "stage.mjs")
+  mkdirSync(join(cwd, "scripts"))
+  copyFileSync(new URL("../scripts/stage.mjs", import.meta.url), script)
+  // Isolate simulated process properties and intercept spawn. Never execute
+  // foreign binaries or change the test runner's process or built-in modules.
+  const simulate = `
+    import cp from "node:child_process"
+    import { EventEmitter } from "node:events"
+    import { syncBuiltinESMExports } from "node:module"
+    import { basename } from "node:path"
+    import { pathToFileURL } from "node:url"
+    const launcher = pathToFileURL(process.argv[1])
+    Object.defineProperty(process, "platform", { value: "android" })
+    Object.defineProperty(process, "arch", { value: process.argv[2] })
+    cp.spawn = binary => {
+      console.log(basename(binary))
+      const child = new EventEmitter()
+      queueMicrotask(() => child.emit("close", 0, null))
+      return child
+    }
+    syncBuiltinESMExports()
+    await import(launcher.href)
+  `
+  for (const [arch, triple] of [
+    ["arm64", "aarch64-linux-android"],
+    ["x64", "x86_64-linux-android"],
+    ["arm", "armv7-linux-androideabi"],
+    ["ia32", "i686-linux-android"],
+  ]) {
+    const build = join(cwd, "target", triple, "release")
+    mkdirSync(build, { recursive: true })
+    writeFileSync(join(build, "agentxcode"), triple)
+    const stage = spawnSync(process.execPath, [script, "--target", triple], { encoding: "utf8" })
+    assert.equal(stage.status, 0, stage.stderr)
+    const launch = spawnSync(process.execPath, ["--input-type=module", "-e", simulate, entry, arch], { encoding: "utf8" })
+    assert.equal(launch.status, 0, launch.stderr)
+    const name = launch.stdout.trim()
+    assert.equal(name, `agentxcode-android-${arch}`)
+    assert.equal(readFileSync(join(cwd, "native", name), "utf8"), triple)
+  }
 })

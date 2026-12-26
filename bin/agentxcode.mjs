@@ -11,7 +11,9 @@ function fail(message) {
 }
 
 function launch() {
-  if (!["linux", "darwin", "win32"].includes(platform) || !["x64", "arm64"].includes(arch)) {
+  const desktop = ["linux", "darwin", "win32"].includes(platform) && ["x64", "arm64"].includes(arch)
+  const android = platform === "android" && ["arm64", "arm", "x64", "ia32"].includes(arch)
+  if (!desktop && !android) {
     return fail(`No native build for ${target}. Try building from source with Cargo.`)
   }
   // Resolve relative to this package even when the command is a global npm symlink.
@@ -26,7 +28,7 @@ function launch() {
   })
   child.once("error", error => {
     if (error.code === "ENOENT") {
-      fail(`Missing native build for ${target}. Reinstall agentxcode or run npm run build in a source checkout.`)
+      fail(`Missing native build for ${target}. Reinstall the npm package or run npm run build in a source checkout.`)
     } else {
       fail(`Cannot launch ${name} (${error.code ?? error.message}).`)
     }

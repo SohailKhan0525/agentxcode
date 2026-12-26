@@ -93,7 +93,16 @@ fn start() -> Result<()> {
     let home = env::var_os("AGENTXCODE_HOME")
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
-        .or_else(|| env::home_dir().map(|p| p.join(".agentxcode")))
+        .or_else(|| {
+            let base = if cfg!(target_os = "android") {
+                env::var_os("HOME")
+                    .filter(|s| !s.is_empty())
+                    .map(PathBuf::from)
+            } else {
+                env::home_dir()
+            };
+            base.map(|dir| dir.join(".agentxcode"))
+        })
         .context("Set AGENTXCODE_HOME for local state")?;
     let mut session = Session::new(root, home.clone());
     let input = match cmd.as_str() {

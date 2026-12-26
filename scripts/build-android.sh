@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Cross-compile on Linux with the Android NDK. API 24 is Android 7.0.
+set -euo pipefail
+target=${1:?Supply the Cargo target}
+case "$target" in
+  aarch64-linux-android|armv7-linux-androideabi|x86_64-linux-android|i686-linux-android) ;;
+  *) echo "Unsupported Android target: $target" >&2; exit 2 ;;
+esac
+
+bin="${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+linker="$bin/${target}24-clang"
+test -x "$linker"
+key=${target^^}
+export "CARGO_TARGET_${key//-/_}_LINKER=$linker"
+export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
+rustup target add "$target"
+cargo build --locked --release --target "$target"
+node scripts/stage.mjs --target "$target"
+binary="target/$target/release/agentxcode"
+"$bin/llvm-readelf" -h "$binary"
+"$bin/llvm-readelf" -lW "$binary" | awk '
+  /Requesting program interpreter: \/system\/bin\/linker/ { android = 1 }
+  $1 == "LOAD" { loads++; if ($NF != "0x4000" && $NF != "0x10000") bad = 1 }
+  END { exit (!android || !loads || bad) }'
+
+if [[ "${2:-}" == --tests ]]; then
+  cargo test --locked --target "$target" --no-run --message-format=json |
+    jq -r 'select(.profile.test == true and .executable != null) | .executable' > "target/$target/test-path"
+  test -x "$(cat "target/$target/test-path")"
+fi

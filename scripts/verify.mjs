@@ -1,4 +1,4 @@
-// A local npm pack supports testing a single build. Distribution requires all six.
+// A local npm pack supports testing one build. Distribution requires all ten.
 import { execFileSync } from "node:child_process"
 import { lstatSync, readFileSync, readdirSync } from "node:fs"
 import assert from "node:assert/strict"
@@ -6,6 +6,7 @@ import assert from "node:assert/strict"
 const pkg = JSON.parse(readFileSync("package.json", "utf8"))
 const targets = ["linux", "darwin", "win32"].flatMap(os =>
   ["x64", "arm64"].map(arch => `agentxcode-${os}-${arch}${os === "win32" ? ".exe" : ""}`))
+targets.push(...["arm64", "x64", "arm", "ia32"].map(arch => `agentxcode-android-${arch}`))
 const builds = readdirSync("native").sort()
 assert.ok(builds.length, "Run npm run build first")
 for (const name of builds) {
@@ -17,4 +18,5 @@ for (const name of builds) {
 if (process.argv.includes("--all")) assert.deepEqual(builds, targets.sort())
 const version = execFileSync(process.execPath, ["bin/agentxcode.mjs", "--version"], { encoding: "utf8" })
 assert.equal(version.trim(), pkg.version)
-assert.equal(pkg.name, "@qofeno-labs/agentxcode")
+assert.equal(pkg.name, "@agent-qofeno/agentx-cli")
+assert.deepEqual(pkg.bin, { agentxcode: "bin/agentxcode.mjs" })

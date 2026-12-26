@@ -984,6 +984,30 @@ mod tests {
     }
 
     #[test]
+    fn phone_rotation_and_keyboard_resize_preserve_cursor_and_session() {
+        let mut app = app();
+        app.log.push(Role::User, "/tasks");
+        app.log.push(Role::Answer, "Verify mobile layout");
+        let draft = format!("{}\n雪👩‍💻e\u{301}", "check this change ".repeat(4));
+        app.handle(Event::Paste(draft.clone()));
+        let mut terminal = Terminal::new(TestBackend::new(40, 42)).unwrap();
+        for (w, h) in [(40, 42), (32, 15), (72, 14), (124, 36), (40, 42)] {
+            terminal.backend_mut().resize(w, h);
+            terminal.draw(|frame| app.draw(frame)).unwrap();
+            let cursor = terminal.get_cursor_position().unwrap();
+            let width = (w - if w < 44 { 2 } else { 4 }).min(112);
+            let left = (w - width) / 2 + 2;
+            assert_eq!(cursor.x, left + 5);
+            assert!(cursor.y < h);
+            let buffer = terminal.backend().buffer();
+            assert_eq!(buffer[(left, cursor.y)].symbol(), "雪");
+            assert_eq!(buffer[(left + 2, cursor.y)].symbol(), "👩‍💻");
+            assert_eq!(app.editor.text, draft);
+            assert_eq!(app.log.entries.back().unwrap().text, "Verify mobile layout");
+        }
+    }
+
+    #[test]
     fn paste_is_multiline_text_and_editing_is_grapheme_aware() {
         let mut app = app();
         app.handle(Event::Paste("/plan\r\ne\u{301}雪👩‍💻".to_owned()));

@@ -4,13 +4,27 @@ A Rust coding assistant for your terminal. Explore a project, ask a local model 
 
 ## Start
 
-Install with Node.js 22 or newer. The npm release bundles native executables for **Linux, macOS and Windows** on **x64 and ARM64**. The launcher uses the binary in the package. There is no install script or runtime binary download.
+Install with Node.js 22 or newer. The npm release bundles native executables for **Linux, macOS and Windows** on **x64 and ARM64**, plus **Android via Termux** on ARM64, ARMv7, x86-64 and x86. The launcher uses the binary in the package. There is no install script or runtime binary download.
 
 ```sh
-npm install -g @qofeno-labs/agentxcode
+npm install -g @agent-qofeno/agentx-cli@latest
 cd your-project
 agentxcode
 ```
+
+The package keeps its existing npm name. Version 4 uses the single command `agentxcode`. When upgrading from a pre-release, install `@latest` to move to the stable channel.
+
+**Android** — Open Termux and use its private home directory for projects, executable files and state. The Android build runs in the terminal. It does not install an APK.
+
+```sh
+pkg update
+pkg install nodejs-lts npm
+npm install -g @agent-qofeno/agentx-cli@latest
+agentxcode doctor --json
+agentxcode
+```
+
+On a phone, use `/` to open the command list. Rotate to landscape for wider diffs. Use a model server on the same device for chat and keep projects out of shared storage where file permissions can differ.
 
 **Try it offline.** Press Ctrl+P, type `fi`, then Tab and Enter to list project files. Try `/grep TODO`, `/outline src/main.rs` or `/todo check the tests`. Browsing, search, notes and checkpoints work without a model.
 
@@ -73,4 +87,4 @@ cargo test --locked
 npm run check
 ```
 
-`npm run build` stages the native executable for this machine. `npm pack` then makes a single-platform development package. Release checks assemble all six native builds and verify the tarball before publishing. See [THIRD_PARTY.md](THIRD_PARTY.md) for credits.
+`npm run build` stages the native executable for this machine. `npm pack` then makes a single-platform development package. Release checks combine ten native builds and verify the tarball before publishing. Desktop jobs run the native and launcher tests on both CPU architectures. Android builds use the NDK targeting API 24 with 16 KiB page alignment. The x86 and x86-64 emulator jobs run the Rust tests and CLI smoke checks. ARM builds are cross-compiled. The test suite also exercises the launcher’s Android target selection and terminal resizing. See [THIRD_PARTY.md](THIRD_PARTY.md) for credits.
