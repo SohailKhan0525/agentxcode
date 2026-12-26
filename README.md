@@ -4,28 +4,30 @@ AgentXCode is a terminal coding assistant based on [OpenCode v2.6.7](https://git
 
 The bundled catalog contains **334 providers and 11,667 model entries**. OpenCode's own Zen and Go routes are excluded. You can connect to a provider directly, use a compatible endpoint or run your own model server. Provider access, credentials and fees depend on your choice. AgentXCode does not bundle model weights.
 
-## Run the development branch
+## Install or update
 
-Use Git, Bun 1.4.4, rustup, and a C/C++ build toolchain. The native workspace pins Rust 1.99.1. Run these commands from a terminal.
+Use Node.js 22 or newer. The [npm package](https://www.npmjs.com/package/@agent-qofeno/agentx-cli) installs a Rust client and a bundled local service. No separate Rust or Bun installation is needed.
 
 ```sh
-git clone --branch dev --single-branch https://github.com/SohailKhan0525/agentxcode.git
-cd agentxcode
-bun install --frozen-lockfile --ignore-scripts --filter @opencode/cli --filter @opencode/cli-rs --filter @opencode/core --filter @opencode/ai --filter @opencode/tui
-bun run dev --version
-bun run dev
+npm install -g @agent-qofeno/agentx-cli@5.0.0
+agentxcode --version
+agentxcode
 ```
 
-The first build downloads the Rust dependencies and the OpenTUI native library. Later launches reuse the build. The npm package at v4.2.0 belongs to the previous codebase. Use this checkout to try the fork.
+Linux glibc x64 and ARM64, macOS 13+ Intel and Apple silicon, and Windows x64 are supported. The installer needs access to GitHub Releases and enabled lifecycle scripts. It checks both binaries against hashes shipped with the npm package. See [installation details, offline mode and upgrade notes](release/npm/README.md).
+
+**Moving from v4** — Back up your settings and sessions before upgrading. This is a different implementation. Reconnect providers in the new interface. Native Android/Termux, musl and Windows ARM64 builds are unavailable in v5. Keep your prior version on unsupported systems.
+
+## First session
 
 1. Open `/connect` and select your provider. Use its sign-in flow or enter its key in the credential prompt.
 2. Open `/models` to select a model. On a new profile with no eligible model, this opens the connection picker. The catalog includes options that require setup before they can be selected.
 3. Use `/help` for the available commands and shortcuts. Use `/sessions` to return to a conversation.
-4. Run `bun run dev models` to list available model IDs from the shell. An unconfigured profile can return an empty list.
+4. Run `agentxcode models` to list available model IDs from the shell. An unconfigured profile can return an empty list.
 
 If you choose a local server, start it first and check its configured address. To use a remote provider, connect to it directly. A running localhost model server is only needed for a provider configured to use one.
 
-The default mode keeps a local service running between sessions. Use `bun run dev service stop` to release its memory, or `bun run dev --standalone` for a one-session service. See [measured startup times, memory and CLI comparisons](FORK.md#linux-startup-measurements).
+The default mode keeps a local service running between sessions. Use `agentxcode service stop` to release its memory, or `agentxcode --standalone` for a one-session service. See [measured startup times, memory and CLI comparisons](FORK.md#linux-startup-measurements).
 
 ## Use a local endpoint
 
@@ -44,7 +46,21 @@ For an OpenAI-compatible server that accepts requests without authentication, yo
 }
 ```
 
-Use `bun run dev models` to check discovery, then `bun run dev run -m loopback/sample "Hello"` to send a request. The [integration check](packages/cli-rs/script/check-agentxcode.ts) exercises this setup with a temporary server and a scripted streaming response.
+Use `agentxcode models` to check discovery, then `agentxcode run -m loopback/sample "Hello"` to send a request. The [integration check](packages/cli-rs/script/check-agentxcode.ts) exercises this setup with a temporary server and a scripted streaming response.
+
+## Run the development branch
+
+Use Git, Bun 1.4.4, rustup, and a C/C++ build toolchain. The native workspace pins Rust 1.99.1. Run these commands from a terminal.
+
+```sh
+git clone --branch dev --single-branch https://github.com/SohailKhan0525/agentxcode.git
+cd agentxcode
+bun install --frozen-lockfile --ignore-scripts --filter @opencode/cli --filter @opencode/cli-rs --filter @opencode/core --filter @opencode/ai --filter @opencode/tui
+bun run dev --version
+bun run dev
+```
+
+The first build downloads the Rust dependencies and the OpenTUI native library. Later launches reuse the build. Use `bun run dev` in place of `agentxcode` when testing this checkout.
 
 ## Build an optimized client
 

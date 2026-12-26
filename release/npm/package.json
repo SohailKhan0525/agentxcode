@@ -1,0 +1,31 @@
+{
+  "name": "@agent-qofeno/agentx-cli",
+  "version": "5.0.0",
+  "description": "AgentXCode terminal coding assistant with a Rust interface and local companion",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "type": "commonjs",
+  "bin": { "agentxcode": "bin/agentxcode.js" },
+  "files": [
+    "bin/agentxcode.js",
+    "bin/assets.js",
+    "bin/install.js",
+    "checksums.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "prepack": "node bin/assets.js",
+    "postinstall": "node bin/install.js",
+    "test": "node --test test/install.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SohailKhan0525/agentxcode.git",
+    "directory": "release/npm"
+  },
+  "homepage": "https://github.com/SohailKhan0525/agentxcode",
+  "bugs": { "url": "https://github.com/SohailKhan0525/agentxcode/issues" },
+  "publishConfig": { "access": "public", "tag": "latest" },
+  "keywords": ["agentxcode", "coding-agent", "rust", "cli", "tui"]
+}

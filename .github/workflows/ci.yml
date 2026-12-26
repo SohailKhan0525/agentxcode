@@ -1,0 +1,249 @@
+name: Package and publish AgentXCode
+on:
+  push:
+    branches: [dev]
+    paths: [".github/workflows/ci.yml", "release/npm/**", "release/smoke.mjs"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: agentxcode-release
+  cancel-in-progress: false
+env:
+  SOURCE: "11545547c572933270d5995b6f1c230cf6862b9a"
+  NATIVE_RUN: "51982965942"
+  SERVER_RUN: "51982965917"
+  CHECK_RUN: "51982965991"
+  VERSION: "5.0.0"
+  BALL: agent-qofeno-agentx-cli-5.0.0.tgz
+  PKG: "@agent-qofeno/agentx-cli"
+  GH_REPO: ${{ github.repository }}
+jobs:
+  pack:
+    if: github.repository == 'SohailKhan0525/agentxcode' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 20
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check the package and build source
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$SOURCE" HEAD
+          git diff --exit-code "$SOURCE" HEAD -- packages script bun.lock package.json release/compress.mjs
+          cd release/npm
+          test "$(node -p 'require("./package.json").name')" = "$PKG"
+          test "$(node -p 'require("./package.json").version')" = "$VERSION"
+          npm test
+      - name: Require successful builds of the pinned source on dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for job in "$NATIVE_RUN" "$SERVER_RUN" "$CHECK_RUN"; do
+            for n in {1..100}; do
+              run=$(gh api "repos/$GH_REPO/actions/runs/$job")
+              jq -e --arg sha "$SOURCE" '.head_sha==$sha and .head_branch=="dev" and .event=="push"' <<<"$run"
+              if [[ "$(jq -r .status <<<"$run")" == completed ]]; then break; fi
+              sleep 20
+            done
+            jq -e '.conclusion=="success"' <<<"$run"
+          done
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.NATIVE_RUN }}
+          path: assets
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.SERVER_RUN }}
+          path: assets
+          merge-multiple: true
+      - name: Make the exact public package with ten binary digests
+        run: |
+          set -euo pipefail
+          for platform in linux-x64 linux-arm64 darwin-x64 darwin-arm64 win32-x64; do
+            test -s "assets/licenses-$platform.tar.gz"
+            tar -tzf "assets/licenses-$platform.tar.gz" > notices.txt
+            grep THIRD-PARTY-NOTICES notices.txt
+          done
+          node release/npm/script/manifest.mjs "$PWD/assets"
+          cd release/npm
+          test "$(node -p 'Object.keys(require("./checksums.json")).length')" = 10
+          npm pack
+          tar -tzf "$BALL" | sort
+          test "$(tar -tzf "$BALL" | wc -l)" -eq 7
+          cp "$BALL" ../../assets/
+          cd ../../assets
+          sha256sum *.br *.tar.gz *.tgz > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: package
+          path: |
+            assets/*.tgz
+            assets/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
+  install:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-22.04, platform: linux-x64 }
+          - { runner: ubuntu-24.04-arm, platform: linux-arm64 }
+          - { runner: macos-15-intel, platform: darwin-x64 }
+          - { runner: macos-15, platform: darwin-arm64 }
+          - { runner: windows-2025, platform: win32-x64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: package
+          path: assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.NATIVE_RUN }}
+          name: client-${{ matrix.platform }}
+          path: assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.SERVER_RUN }}
+          name: server-${{ matrix.platform }}
+          path: assets
+      - name: Install into a clean directory and stream from a local model fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          export AGENTXCODE_ASSET_DIR="$(node -p 'require("node:path").resolve("assets")')"
+          npm install --no-audit --no-fund --prefix ./staged --offline --ignore-scripts=false --foreground-scripts "./assets/$BALL"
+          ./staged/node_modules/.bin/agentxcode --version | grep -F "agentxcode v$VERSION"
+          node release/smoke.mjs ./staged/node_modules/@agent-qofeno/agentx-cli
+
+  github:
+    if: >-
+      github.event_name == 'push' && github.event.head_commit.message == 'release: agentxcode 5.0.0'
+    needs: install
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: package
+          path: assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.NATIVE_RUN }}
+          path: assets
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.SERVER_RUN }}
+          path: assets
+          merge-multiple: true
+      - name: Publish the verified binaries and tarball on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/branches/dev" --jq .commit.sha)" = "$GITHUB_SHA"
+          cd assets
+          sha256sum --check SHA256SUMS
+          tag="v$VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+            gh release download "$tag" --pattern SHA256SUMS --dir check
+            cmp SHA256SUMS check/SHA256SUMS
+          else
+            if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then exit 1; fi
+            gh release create "$tag" --target "$GITHUB_SHA" --title "AgentXCode $VERSION" --notes-file ../release/NOTES.md --latest *.br *.tar.gz "$BALL" SHA256SUMS
+          fi
+          test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = false
+
+  npm:
+    needs: github
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          package-manager-cache: false
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: package
+          path: dist
+      - name: Test the public GitHub installer before touching npm
+        run: |
+          set -euo pipefail
+          cd dist
+          grep "  $BALL$" SHA256SUMS | sha256sum --check -
+          npm install --no-fund --no-audit --foreground-scripts --ignore-scripts=false --prefix ./check "./$BALL"
+          node ../release/smoke.mjs ./check/node_modules/@agent-qofeno/agentx-cli
+      - name: Publish the tested tarball with npm provenance
+        working-directory: dist
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || secrets.NODE_AUTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
+          expected="sha512-$(openssl dgst -sha512 -binary "$BALL" | openssl base64 -A)"
+          if existing=$(npm view "$PKG@$VERSION" dist.integrity 2>view.log); then
+            test "$existing" = "$expected"
+          elif grep -q E404 view.log; then
+            test "$(npm view "$PKG@latest" version)" = "4.2.0"
+            npm publish "./$BALL" --access public --tag latest --provenance --ignore-scripts
+          else
+            echo "Could not check version availability on npm."
+            exit 1
+          fi
+          echo "EXPECTED=$expected" >> "$GITHUB_ENV"
+      - name: Verify a new global install from the public latest tag
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/registry"
+          mkdir -p "$dir"
+          for n in {1..60}; do
+            actual=$(npm view "$PKG@latest" dist.integrity --prefer-online --cache "$dir/cache" --fetch-retries=0 --fetch-timeout=15000 2>/dev/null || true)
+            if [[ "$actual" == "$EXPECTED" ]]; then break; fi
+            sleep 20
+          done
+          test "$actual" = "$EXPECTED"
+          npm install -g --no-audit --no-fund --cache "$dir/cache" --prefer-online --foreground-scripts --ignore-scripts=false --prefix "$dir" "$PKG@latest"
+          "$dir/bin/agentxcode" --version | grep -F "agentxcode v$VERSION"
+          node release/smoke.mjs "$dir/lib/node_modules/@agent-qofeno/agentx-cli"

@@ -28,7 +28,10 @@ moved intact	.github/upstream-workflows/triage-contributor.yml	0	0	.github/workf
 moved intact	.github/upstream-workflows/triage-pr-standards.yml	0	0	.github/workflows/triage-pr-standards.yml
 moved intact	.github/upstream-workflows/triage-slop.yml	0	0	.github/workflows/triage-slop.yml
 added	.github/workflows/agentxcode.yml	114	0	-
-edited	README.md	56	94	-
+added	.github/workflows/ci.yml	249	0	-
+added	.github/workflows/native-release.yml	72	0	-
+added	.github/workflows/server-release.yml	46	0	-
+edited	README.md	71	93	-
 edited	package.json	3	1	-
 edited	packages/ai-rs/README.md	1	1	-
 edited	packages/ai-rs/crates/opencode-ai-bench/benches/pipeline.rs	22	12	-
@@ -109,7 +112,7 @@ edited	packages/cli-rs/crates/cli/src/commands/models.rs	23	2	-
 edited	packages/cli-rs/crates/cli/src/commands/pair.rs	5	5	-
 edited	packages/cli-rs/crates/cli/src/commands/plugin.rs	3	3	-
 edited	packages/cli-rs/crates/cli/src/commands/stats.rs	11	4	-
-edited	packages/cli-rs/crates/cli/src/commands/upgrade.rs	21	21	-
+edited	packages/cli-rs/crates/cli/src/commands/upgrade.rs	33	21	-
 edited	packages/cli-rs/crates/cli/src/commands/upgrade/install.rs	12	12	-
 edited	packages/cli-rs/crates/cli/src/commands/upgrade/install/simulation.rs	2	2	-
 edited	packages/cli-rs/crates/cli/src/help.rs	3	3	-
@@ -331,6 +334,7 @@ edited	packages/cli-rs/parity/scenarios/P.0b/fixture.ts	3	3	-
 edited	packages/cli-rs/parity/scenarios/P.0b/title-off-exit.pty.ts	2	2	-
 edited	packages/cli-rs/parity/scenarios/P.script/hello.script-pty.ts	2	2	-
 added	packages/cli-rs/script/check-agentxcode.ts	79	0	-
+edited	packages/cli/script/build.ts	16	7	-
 added	packages/cli/src/agentxcode-server.ts	5	0	-
 edited	packages/cli/src/commands/commands.ts	6	6	-
 edited	packages/cli/src/commands/handlers/auth/login.ts	8	14	-
@@ -338,6 +342,7 @@ edited	packages/cli/src/commands/handlers/auth/shared.ts	5	3	-
 edited	packages/cli/src/server-process.ts	3	2	-
 edited	packages/cli/src/services/port-owner.ts	8	8	-
 edited	packages/cli/src/services/service-config.ts	5	5	-
+edited	packages/cli/src/services/updater.ts	16	0	-
 edited	packages/cli/src/util/process.ts	4	0	-
 edited	packages/cli/test/auth-login-choices.test.ts	2	4	-
 edited	packages/cli/test/debug-config.test.ts	1	1	-
@@ -426,4 +431,16 @@ edited	packages/tui/test/util/connected-provider.test.ts	9	0	-
 edited	packages/tui/test/util/usage-limits.test.ts	0	9	-
 edited	packages/ui/vite.config.ts	4	2	-
 edited	packages/util/src/global.ts	1	1	-
+added	release/NOTES.md	26	0	-
+added	release/compress.mjs	10	0	-
+added	release/npm/.gitignore	4	0	-
+added	release/npm/LICENSE	21	0	-
+added	release/npm/README.md	44	0	-
+added	release/npm/bin/agentxcode.js	50	0	-
+added	release/npm/bin/assets.js	43	0	-
+added	release/npm/bin/install.js	111	0	-
+added	release/npm/package.json	31	0	-
+added	release/npm/script/manifest.mjs	20	0	-
+added	release/npm/test/install.test.mjs	159	0	-
+added	release/smoke.mjs	66	0	-
 added	script/agentxcode.ts	29	0	-
