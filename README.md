@@ -37,7 +37,7 @@ The bundled source catalog retains **334 providers and 11,667 model entries**, i
 
 Each worker request can be billed separately. Workers only receive the task text and their role. They cannot run tools, inspect your checkout or inherit the prior conversation. The service limits concurrent workers to three. Multi-request turns can count repeated input more than once in `/context`.
 
-The default command reuses a local service. Run `agentxcode service stop` to release its memory. With `--standalone`, closing the terminal stops the service. On one Linux x64 host, standalone startup to the banner fell from 479 ms to 71 ms and combined resident memory fell from 323 MiB to 48 MiB versus 5.0.0. Both figures are medians of 11 runs without a model. See [startup and memory measurements](FORK.md#linux-startup-measurements).
+The default command reuses a local service. Run `agentxcode service stop` to release its memory. With `--standalone`, closing the terminal stops the service. On one Linux x64 host, standalone startup to the banner fell from 479 ms to 60 ms and combined resident memory fell from 323 MiB to 48 MiB versus 5.0.0. Both figures are medians of 11 runs without a model. See [startup and memory measurements](FORK.md#linux-startup-measurements).
 
 ## Keep OpenCode and AgentXCode separate
 

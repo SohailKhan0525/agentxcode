@@ -105,6 +105,8 @@ The [native service](packages/cli-rs/crates/backend/src) replaces the bundled Ty
 | Permissions | Removed implicit tool execution from the preview's worker requests | Each regular file operation needs approval. The optional shell requires opt-in and approval and runs with OS permissions. Worker commands use two or three independent text-only requests with a three-worker concurrency limit. |
 | Platform packaging | Replaced the desktop-only download map | Added Android ARM64 and x86_64. Termux uses a statically linked client, Android NDK server and direct native launcher. The npm installer checks all downloads against the bundled hashes. |
 
+Windows can use a short name and a long name for the same working directory. The Rust backend resolves those paths before identifying the project so that a later session listing can find a saved run.
+
 The previous installation's settings, credentials and sessions remain on disk. No automatic cleanup, rewriting of previous project files or revocation of old browser grants occurs. A custom profile that redirects to OpenCode storage may be refused. [The isolation regression test](release/isolation.py) exercises default HOME, XDG overrides, credentials, terminal sessions, service registrations, linked files and MCP configuration writes in disposable profiles.
 
 ### Requests from CLI users
@@ -131,9 +133,9 @@ The [standalone benchmark](release/benchmark.py) opened each installed npm comma
 | Version | Median time to banner | p90 time to banner | Median combined RSS | p90 combined RSS |
 | --- | ---: | ---: | ---: | ---: |
 | 5.0.0 with Bun | 478.9 ms | 588.6 ms | 322.6 MiB | 324.1 MiB |
-| 5.1.0 with Rust | 71.2 ms | 84.5 ms | 47.9 MiB | 48.3 MiB |
+| 5.1.0 with Rust | 60.4 ms | 76.2 ms | 48.4 MiB | 48.7 MiB |
 
-Median time to the banner and combined resident memory both fell by about **85%** in this test. The timer includes launcher startup and ends at the first ASCII banner. Memory sums the client and its child processes 400 ms after the version footer appeared. Shared pages can be counted twice. These figures do not measure peak memory, model latency or performance on other devices. The preview also has fewer backend features than 5.0.0.
+Median time to the banner fell by **87%** and combined resident memory fell by **85%** in this test. The first 5.1.0 candidate measured 71.2 ms and 47.9 MiB. The table uses the rebuilt server with consistent project IDs across path aliases. The timer includes launcher startup and ends at the first ASCII banner. Memory sums the client and its child processes 400 ms after the version footer appeared. Shared pages can be counted twice. These figures do not measure peak memory, model latency or performance on other devices. The preview also has fewer backend features than 5.0.0.
 
 The two 5.1.0 Linux executables totaled about 128 MiB installed and 30.2 MiB compressed. The npm command took a median 58.56 ms for `--version` and 54.93 ms for `--help` over 11 runs each. To repeat the interactive comparison, run `python3 release/benchmark.py /absolute/path/to/agentxcode` for each installed version on an otherwise idle Linux host.
 
@@ -179,6 +181,8 @@ The same [Rust benchmark program](https://github.com/SohailKhan0525/agentxcode/b
 | Cline 3.0.77 | 1,127.44 ms | 1,128.06 ms | 221.97 MiB |
 | Continue 1.5.47 | 1,696.02 ms | 1,639.72 ms | 273.73 MiB |
 | Pi 1.12.0 | 304.37 ms | 375.90 ms | 92.25 MiB |
+
+A follow-up using the same Rust benchmark compared the installed 5.1.0 command (37.74 ms for version, 39.28 ms for help) with 5.0.0 (38.28 ms, 37.82 ms) and a direct Codex 0.172.0-alpha.2 executable (6.32 ms, 6.09 ms). The npm launcher adds overhead even when no server is started. Run-to-run variation and the distinction between direct and npm launches matter here.
 
 The previous minimal client used considerably less memory and completed both flags faster in this run. The separate v5 measurements above include the production npm launcher and optimized executables.
 

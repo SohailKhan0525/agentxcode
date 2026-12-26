@@ -11,13 +11,13 @@ concurrency:
   group: agentxcode-release
   cancel-in-progress: false
 env:
-  SOURCE: "7c653bbb79e39b010050fc37728da9fb8e8d2260"
+  DESKTOP_CLIENT_SOURCE: "7c653bbb79e39b010050fc37728da9fb8e8d2260"
   NATIVE_RUN: "51992746054"
-  SERVER_RUN: "51992746064"
-  CHECK_RUN: "51994251691"
-  ANDROID_RUN: "51992746110"
-  ANDROID_SERVER_RUN: "51992746193"
-  CHECK_SOURCE: "4b10172908665cc6f1a872a61259ed07722ca114"
+  SERVER_RUN: "51996353455"
+  CHECK_RUN: "51996353443"
+  ANDROID_RUN: "51996353483"
+  ANDROID_SERVER_RUN: "51996353423"
+  SOURCE: "41c7216fac6815f5a4b508e28aed63ec7f7462e8"
   VERSION: "5.1.0"
   BALL: agent-qofeno-agentx-cli-5.1.0.tgz
   PKG: "@agent-qofeno/agentx-cli"
@@ -42,9 +42,10 @@ jobs:
         run: |
           set -euo pipefail
           git merge-base --is-ancestor "$SOURCE" HEAD
-          git merge-base --is-ancestor "$CHECK_SOURCE" HEAD
-          git diff --exit-code "$CHECK_SOURCE" HEAD -- packages script bun.lock package.json release/compress.mjs release/termux release/npm/bin release/npm/package.json ':(exclude)packages/cli-rs/README.md' ':(exclude)release/termux/check-termux.sh'
-          git diff --exit-code "$SOURCE" "$CHECK_SOURCE" -- packages script bun.lock package.json release/compress.mjs ':(exclude)packages/cli-rs/crates/tui/tests/all/system.rs' ':(exclude)packages/cli-rs/crates/tui/tests/all/complete.rs' ':(exclude)packages/core/test/plugin/provider-openai.test.ts'
+          git merge-base --is-ancestor "$DESKTOP_CLIENT_SOURCE" "$SOURCE"
+          git diff --exit-code "$SOURCE" HEAD -- packages script bun.lock package.json release/compress.mjs release/termux release/npm/bin release/npm/package.json
+          # Reuse the five native clients. Only backend code, tests and docs changed.
+          git diff --exit-code "$DESKTOP_CLIENT_SOURCE" "$SOURCE" -- packages script bun.lock package.json release/compress.mjs ':(exclude)packages/cli-rs/README.md' ':(exclude)packages/cli-rs/crates/backend/src/routes.rs' ':(exclude)packages/cli-rs/crates/tui/tests/all/system.rs' ':(exclude)packages/cli-rs/crates/tui/tests/all/complete.rs' ':(exclude)packages/core/test/plugin/provider-openai.test.ts'
           cd release/npm
           test "$(node -p 'require("./package.json").name')" = "$PKG"
           test "$(node -p 'require("./package.json").version')" = "$VERSION"
@@ -56,6 +57,7 @@ jobs:
           set -euo pipefail
           for job in "$NATIVE_RUN" "$SERVER_RUN" "$ANDROID_RUN" "$ANDROID_SERVER_RUN"; do
             expected="$SOURCE"
+            if [[ "$job" = "$NATIVE_RUN" ]]; then expected="$DESKTOP_CLIENT_SOURCE"; fi
             for n in {1..100}; do
               run=$(gh api "repos/$GH_REPO/actions/runs/$job")
               jq -e --arg sha "$expected" '.head_sha==$sha and .head_branch=="dev" and .event=="push"' <<<"$run"
@@ -182,7 +184,7 @@ jobs:
           set -euo pipefail
           for n in {1..100}; do
             run=$(gh api "repos/$GH_REPO/actions/runs/$CHECK_RUN")
-            jq -e --arg sha "$CHECK_SOURCE" '.head_sha==$sha and .head_branch=="dev" and .event=="push" and .path==".github/workflows/agentxcode.yml"' <<<"$run" >/dev/null
+            jq -e --arg sha "$SOURCE" '.head_sha==$sha and .head_branch=="dev" and .event=="push" and .path==".github/workflows/agentxcode.yml"' <<<"$run" >/dev/null
             if [[ "$(jq -r .status <<<"$run")" == completed ]]; then break; fi
             sleep 20
           done

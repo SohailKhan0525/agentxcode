@@ -30,7 +30,7 @@ moved intact	.github/upstream-workflows/triage-slop.yml	0	0	.github/workflows/tr
 added	.github/workflows/agentxcode.yml	112	0	-
 added	.github/workflows/android-server.yml	119	0	-
 added	.github/workflows/android.yml	59	0	-
-added	.github/workflows/ci.yml	360	0	-
+added	.github/workflows/ci.yml	362	0	-
 added	.github/workflows/native-release.yml	76	0	-
 added	.github/workflows/server-release.yml	69	0	-
 edited	README.md	86	94	-
@@ -123,7 +123,7 @@ added	packages/cli-rs/crates/backend/src/providers/config.rs	179	0	-
 added	packages/cli-rs/crates/backend/src/providers/credentials.rs	150	0	-
 added	packages/cli-rs/crates/backend/src/providers/models.rs	205	0	-
 added	packages/cli-rs/crates/backend/src/providers/tests.rs	300	0	-
-added	packages/cli-rs/crates/backend/src/routes.rs	167	0	-
+added	packages/cli-rs/crates/backend/src/routes.rs	201	0	-
 added	packages/cli-rs/crates/backend/src/service.rs	270	0	-
 added	packages/cli-rs/crates/backend/src/session.rs	527	0	-
 added	packages/cli-rs/crates/backend/src/session/execute.rs	278	0	-
@@ -506,7 +506,7 @@ added	release/npm/script/manifest.mjs	20	0	-
 added	release/npm/test/install.test.mjs	209	0	-
 added	release/permissions.py	139	0	-
 added	release/signin.py	67	0	-
-added	release/smoke.mjs	93	0	-
+added	release/smoke.mjs	97	0	-
 added	release/termux/build-client.sh	33	0	-
 added	release/termux/build-server.sh	31	0	-
 added	release/termux/check-termux.sh	109	0	-

@@ -65,7 +65,11 @@ try {
   assert.equal(await run("--standalone", "run", "-m", "loopback/sample", "Hello"), "AgentXCode loopback OK")
   assert.equal(calls, 1)
   const sessions = async () => JSON.parse(await run("--standalone", "session", "list", "--format", "json"))
-  const [first] = await sessions()
+  // On Windows the runner can use an 8.3 alias when entering this directory.
+  // A new process must find the saved session by the original spelling too.
+  const list = await sessions()
+  assert.equal(list.length, 1, "session list must find the saved project after restarting")
+  const [first] = list
   assert.match(first.id, /^ses_/)
   assert.equal(await run("--standalone", "run", "--session", first.id, "Continue"), "AgentXCode loopback OK")
   assert.ok(continuation, "the project should retain its history across service restarts")
