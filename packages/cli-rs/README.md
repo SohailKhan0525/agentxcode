@@ -80,7 +80,7 @@ agentxcode session list
 agentxcode session export SESSION_ID > conversation.json
 ```
 
-After installing 5.2, run `agentxcode session import conversation.json`. Import preserves completed history, rejects duplicate session IDs and discards pending work and approvals. Keep exports private. The `--sanitize` export option removes message content and identifying metadata for diagnostics.
+After installing the new version, run `agentxcode session import conversation.json`. Import preserves completed history, rejects duplicate session IDs and discards pending work and approvals. Keep exports private. The `--sanitize` export option removes message content and identifying metadata for diagnostics.
 
 ## Model access and local tools
 

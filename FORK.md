@@ -103,7 +103,7 @@ The [native service](packages/cli-rs/crates/backend/src) replaces the bundled Ty
 | Saved work | Replaced shared project filenames and inherited OpenCode settings overrides. Removed fallback to the OpenCode server binary override. | `agentxcode.json`, `agentxcode.jsonc` and `.agentxcode/`. Global files use XDG roots with an `agentxcode` subdirectory. Only AgentXCode's own config directory can supply legacy global filenames. Shared `.agents/skills`, SDK names and internal protocol identifiers remain. |
 | Sessions | No automatic SQLite conversion. Credentials and pending approvals are excluded from session migration. | Private JSON files under `rust-sessions/`, a streaming writer, and a metadata-only reader for the session list. JSON supports transfer. Markdown provides a readable transcript. |
 | Permissions | Removed implicit tool execution from the preview's worker requests | Each regular file operation needs approval. The optional shell requires opt-in and approval and runs with OS permissions. Worker commands use two or three independent text-only requests with a three-worker concurrency limit. |
-| Platform packaging | Replaced the desktop-only download map | Added Android ARM64 and x86_64. Termux uses a statically linked client, Android NDK server and direct native launcher. The npm installer checks all downloads against the bundled hashes. |
+| Platform packaging | Replaced the desktop-only download map | Added Android ARM64 and x86_64. Versions 5.1 and 5.2 used a statically linked Linux client, Android NDK server and direct native launcher. The npm installer checks all downloads against the bundled hashes. |
 
 Windows can use a short name and a long name for the same working directory. The Rust backend resolves those paths before identifying the project so that a later session listing can find a saved run.
 
@@ -117,6 +117,13 @@ The previous installation's settings, credentials and sessions remain on disk. N
 ### Feature coverage in 5.1
 
 The preview supports local and direct provider configuration, ChatGPT browser registration, API keys, streaming, session history and transfers, approved project tools, Plan and Build, Markdown skills and commands, and the worker commands. It does not implement the full upstream service. MCP configuration edits are separate from server execution. Third-party server plugins, general OAuth and device login, persistent terminals, long-running jobs, voice, full compaction, file rollback and some delegated CLI commands remain incomplete. Worker results stay in the current transcript. Workers are text-only and cannot independently edit projects. The older service's source remains available for compatibility work.
+
+## Termux and credential protection in 5.3
+
+- Replaced the static Linux client on Android. The 5.2 ARM64 release had ELF type 2 and no interpreter. Termux installations that pass the executable to Android's linker could fail even on `--version`. The new Android NDK targets are PIE binaries with `/system/bin/linker64`. The Android client uses the pinned OpenTUI renderer with Android bindings. Desktop targets keep their existing renderer.
+- Added checks for both downloaded executables before installation. [Android regression tests](release/termux/smoke.py) now start the client directly and through the system linker, including local server discovery. The [Termux check](release/termux/check-termux.sh) exercises the npm installation in the app. [Android 14 x86_64 passed both launch paths](https://github.com/SohailKhan0525/agentxcode/actions/runs/52006086151). ARM64 checks covered both ELF files, page alignment and the installer. Physical devices were unavailable.
+- Added an offline, read-only [doctor report](packages/cli-rs/crates/backend/src/doctor.rs) and [automatic credential checks](packages/cli-rs/crates/backend/src/inference/privacy.rs). Removed unrestricted command arguments from CLI startup and failure log fields. See the [scope and limits](release/npm/README.md#check-your-setup).
+- No providers, model IDs, settings or saved sessions were removed in this update. The earlier model discovery limits still apply. Provider requests may incur charges.
 
 ## Native service in 5.2
 
@@ -154,6 +161,17 @@ The native Linux x86-64 debug client from [the build at b2cec66](https://github.
 Model discovery with the placeholder key returned 81 OpenAI choices and no excluded provider IDs. A separate end-to-end test ran the Rust client against a temporary local OpenAI-compatible server without a key, listed its model, sent a prompt and read back the expected streamed answer. The server used a scripted reply. No paid model request was made. These checks exercise startup, discovery, layout and input. They do not establish paid account access, native Android support, Windows or macOS behavior, or the result of every upstream parity test.
 
 ## Linux startup measurements
+
+### AgentXCode 5.3.0 compared with 5.2.0
+
+I measured the installed npm command on one Linux x64 host with [the standalone benchmark](release/benchmark.py). The 5.3.0 client and server came from the release builds. I used the published 5.2.0 package with its matching binaries. I ran four batches in the order 5.3, 5.2, 5.2, 5.3. Each batch had one warm-up and 11 measured launches. The memory sample includes the client and service. No inference request was made.
+
+| Version | Median time to banner | p90 time to banner | Median combined RSS | p90 combined RSS |
+| --- | ---: | ---: | ---: | ---: |
+| 5.2.0 | 69.84 ms | 158.01 ms | 48.95 MiB | 49.54 MiB |
+| 5.3.0 | 72.53 ms | 146.81 ms | 49.03 MiB | 49.51 MiB |
+
+Median startup was 2.69 ms slower and median resident memory rose by 0.08 MiB. The p90 time fell by 11.20 ms. These differences are small relative to run-to-run variation. This test does not measure phone performance, model latency or power use.
 
 ### AgentXCode 5.2.0, 5.1.0 and 5.0.0
 

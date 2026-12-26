@@ -1,6 +1,6 @@
 # AgentXCode
 
-AgentXCode is a terminal coding assistant based on [OpenCode v2.6.7](https://github.com/anomalyco/opencode/tree/e78283a2217c8c7501c5b45a4687ab1781f8e8c2). **Version 5.2.0** runs the terminal and backend locally in two native executables. It keeps the OpenTUI interface, responsive ASCII AGENTXCODE home screen, shortcuts and approval prompts.
+AgentXCode is a terminal coding assistant based on [OpenCode v2.6.7](https://github.com/anomalyco/opencode/tree/e78283a2217c8c7501c5b45a4687ab1781f8e8c2). **Version 5.3.0** runs the terminal and backend locally in two native executables. It keeps the OpenTUI interface, responsive ASCII AGENTXCODE home screen, shortcuts and approval prompts.
 
 ## Install or update
 
@@ -9,12 +9,19 @@ Use Node.js 22 or newer. On Android, run `pkg install nodejs-lts npm` inside Ter
 ```sh
 npm install -g @agent-qofeno/agentx-cli@latest
 agentxcode --version
+agentxcode doctor
 agentxcode --standalone
 ```
 
 The [npm package](https://www.npmjs.com/package/@agent-qofeno/agentx-cli) installs the matching Rust client and server. The installer checks both downloads against pinned SHA-256 hashes. Desktop builds target glibc Linux x64 and ARM64, macOS 13+ Intel and Apple silicon, and Windows x64. Android Termux builds target ARM64 and x86_64. See [setup, offline installation and upgrades](release/npm/README.md).
 
-**Upgrading from 5.0.0** brings a new local Rust service and session store. [Export important sessions first](#keep-opencode-and-agentxcode-separate). Version 5.1 users can keep their native sessions. Stop any older background service before launching the new version. Node.js handles npm installation and the desktop launcher. OpenTUI renders the interface. TypeScript tooling and optional plugin code remain in the source tree.
+**Upgrading from 5.0.0** brings a new local Rust service and session store. [Export important sessions first](#keep-opencode-and-agentxcode-separate). Versions 5.1 and 5.2 use the same native session format. If a previous service is running, stop it with the updated `agentxcode service stop` before starting a new session. Node.js handles npm installation and the desktop launcher. OpenTUI renders the interface. TypeScript tooling and optional plugin code remain in the source tree.
+
+## New in 5.3
+
+- **Termux startup.** Both binaries target Android's system linker. For `unexpected e_type: 2` on 5.2.0, [update directly in Termux](release/npm/README.md#android). The old CLI can stay closed.
+- **Local security report.** `agentxcode doctor --json` reports warnings about storage, configuration and enabled local programs. It makes no network requests or repairs.
+- **Automatic credential checks.** The service blocks known credentials in prompts, attachments and outgoing model data. CLI startup and failure logs omit free-form arguments. [Read the limits](release/npm/README.md#check-your-setup) before sharing data.
 
 ## First session
 
@@ -98,7 +105,7 @@ General third-party OAuth, upstream JavaScript server hooks, Windows terminal pa
 
 XDG overrides change the parent directories. Use `AGENTXCODE_CONFIG_DIR` for a separate settings path. AgentXCode skips OpenCode project files and ignores inherited OpenCode config and server executable overrides. Use `agentxcode.json` or `agentxcode.jsonc` at the project root or in `.agentxcode/`. Older global filenames are still readable within AgentXCode's own settings directory. Shared `.agents/skills` remains available.
 
-**Existing users** can copy selected, trusted settings into the new filenames. Older versions could write to `opencode.json` via `mcp add`. This version leaves those files in place. Review previous changes using your own Git history or backups. To transfer a 5.0 session, use `agentxcode session export SESSION_ID > conversation.json` in 5.0 and `agentxcode session import conversation.json` in 5.2. The Rust backend leaves the prior SQLite store alone. Reconnect providers.
+**Existing users** can copy selected, trusted settings into the new filenames. Older versions could write to `opencode.json` via `mcp add`. This version leaves those files in place. Review previous changes using your own Git history or backups. To transfer a 5.0 session, use `agentxcode session export SESSION_ID > conversation.json` in 5.0 and `agentxcode session import conversation.json` in the new version. The Rust backend leaves the prior SQLite store alone. Reconnect providers.
 
 Credentials are private local JSON files, unencrypted at rest. Keep the profile and conversation exports private. Never share `agentxcode auth export` output. Credential filters can miss secrets. Remote providers receive the context, attachments and tool results you send.
 

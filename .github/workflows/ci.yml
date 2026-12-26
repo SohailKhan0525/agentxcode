@@ -9,19 +9,17 @@ permissions:
   actions: read
 concurrency:
   group: agentxcode-release
-  # Supersede the unshipped 5.2 candidate from before the terminal fix.
-  # Later releases keep the normal queue.
-  cancel-in-progress: ${{ github.event_name == 'push' && github.event.before == '6e7d467b81be557742ba3b40e8a1363a324267a8' }}
+  cancel-in-progress: false
 env:
-  DESKTOP_CLIENT_SOURCE: "9f854dc11de85f050ddf00b6c31de7d91c137dca"
-  NATIVE_RUN: "51999254600"
-  SERVER_RUN: "52001637511"
-  CHECK_RUN: "52001637512"
-  ANDROID_RUN: "52001637481"
-  ANDROID_SERVER_RUN: "52001637520"
-  SOURCE: "6e7d467b81be557742ba3b40e8a1363a324267a8"
-  VERSION: "5.2.0"
-  BALL: agent-qofeno-agentx-cli-5.2.0.tgz
+  DESKTOP_CLIENT_SOURCE: "cbbe4cc195647811013634f41052369e0e174ec7"
+  NATIVE_RUN: "52005037694"
+  SERVER_RUN: "52006086152"
+  CHECK_RUN: "52006086164"
+  ANDROID_RUN: "52006086171"
+  ANDROID_SERVER_RUN: "52006086151"
+  SOURCE: "75a66e0b88bedf682c08541fe2c5242c458c6a14"
+  VERSION: "5.3.0"
+  BALL: agent-qofeno-agentx-cli-5.3.0.tgz
   PKG: "@agent-qofeno/agentx-cli"
   GH_REPO: ${{ github.repository }}
 jobs:
@@ -45,7 +43,7 @@ jobs:
           set -euo pipefail
           git merge-base --is-ancestor "$SOURCE" HEAD
           git merge-base --is-ancestor "$DESKTOP_CLIENT_SOURCE" "$SOURCE"
-          git diff --exit-code "$SOURCE" HEAD -- packages script bun.lock package.json release/compress.mjs release/termux release/npm/bin release/npm/package.json
+          git diff --exit-code "$SOURCE" HEAD -- packages script bun.lock package.json release/compress.mjs release/termux release/npm/bin release/npm/package.json ':(exclude)packages/cli-rs/README.md'
           # Desktop clients and servers build independently. Verify that the
           # only changes to Rust dependencies belong to the server package.
           git diff --exit-code "$DESKTOP_CLIENT_SOURCE" "$SOURCE" -- packages script bun.lock package.json release/compress.mjs ':(exclude)packages/cli-rs/crates/backend/**' ':(exclude)packages/cli-rs/README.md' ':(exclude)packages/cli-rs/Cargo.lock'
@@ -259,7 +257,7 @@ jobs:
 
   github:
     if: >-
-      github.event_name == 'push' && github.event.head_commit.message == 'release: agentxcode 5.2.0'
+      github.event_name == 'push' && github.event.head_commit.message == 'release: agentxcode 5.3.0'
     needs: [checks, install, termux]
     runs-on: ubuntu-24.04
     permissions:
@@ -355,7 +353,7 @@ jobs:
           if existing=$(npm view "$PKG@$VERSION" dist.integrity 2>view.log); then
             test "$existing" = "$expected"
           elif grep -q E404 view.log; then
-            test "$(npm view "$PKG@latest" version)" = "5.0.0"
+            test "$(npm view "$PKG@latest" version)" = "5.2.0"
             npm publish "./$BALL" --access public --tag latest --provenance --ignore-scripts
           else
             echo "Could not check version availability on npm."
