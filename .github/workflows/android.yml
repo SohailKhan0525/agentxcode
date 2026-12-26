@@ -17,14 +17,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: ubuntu-24.04-arm, platform: android-arm64 }
+          - { runner: ubuntu-24.04, platform: android-arm64 }
           - { runner: ubuntu-24.04, platform: android-x64 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 65
     env:
       AGENTXCODE_DISTRIBUTION: npm
-      OPENCODE_VERSION: 5.2.0
-      OPENCODE_SERVER_VERSION: 5.2.0
+      OPENCODE_VERSION: 5.3.0
+      OPENCODE_SERVER_VERSION: 5.3.0
       OPENCODE_NATIVE_COMMIT: ${{ github.sha }}
       CARGO_PROFILE_RELEASE_DEBUG: "0"
       CARGO_PROFILE_RELEASE_STRIP: symbols
@@ -37,11 +37,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: "1.4.4"
-      - name: Install static C toolchain
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y musl-tools
-      - name: Build and verify static OpenTUI client
+      - name: Build native Android OpenTUI client with the NDK
         run: bash release/termux/build-client.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
