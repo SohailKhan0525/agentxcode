@@ -210,6 +210,8 @@ fn status_matches_typescript() {
     assert_dialog(&app, "E.18b/status-empty", "Status");
 }
 
+// Keep this mock server payload identical to the recorded TypeScript fixture.
+// It is a display string in an error dialog, never a plugin discovery path.
 fn server_plugins() -> Value {
     json!([
         {
@@ -220,7 +222,7 @@ fn server_plugins() -> Value {
         },
         {
             "id": "audit",
-            "source": { "type": "local", "path": format!("{DIRECTORY}/.agentxcode/plugins/audit.ts") },
+            "source": { "type": "local", "path": format!("{DIRECTORY}/.opencode/plugins/audit.ts") },
             "features": { "server": true },
             "state": { "status": "failed", "error": "Cannot find module 'zod' from audit.ts", "ref": "err_audit" },
         },
