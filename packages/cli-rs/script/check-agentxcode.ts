@@ -68,7 +68,7 @@ try {
       },
     },
   }
-  await Bun.write(path.join(home, "opencode.json"), JSON.stringify(config))
+  await Bun.write(path.join(home, "agentxcode.json"), JSON.stringify(config))
   assert.match(await run("models"), /^loopback\/sample$/m)
   assert.equal(await run("run", "-m", "loopback/sample", "Return a short greeting"), "AgentXCode loopback OK")
   assert(calls.length > 0)

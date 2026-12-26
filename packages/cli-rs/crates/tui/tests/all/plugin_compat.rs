@@ -1363,12 +1363,12 @@ fn a_project_plugin_imports_nothing_outside_its_approved_files() {
     let Some(config) = config() else { return };
     let root = opencode_util::temp::tempdir().unwrap();
     let work = root.path().join("work");
-    let dir = work.join(".opencode").join("plugins").join("reach");
+    let dir = work.join(".agentxcode").join("plugins").join("reach");
     std::fs::create_dir_all(work.join(".git")).unwrap();
     std::fs::create_dir_all(&dir).unwrap();
     let marker = root.path().join("outside.ran");
     let shared = format!("require(\"node:fs\").writeFileSync({:?}, \"ran\")\nexport const note = 1\n", marker);
-    let outside = work.join(".opencode/shared.ts");
+    let outside = work.join(".agentxcode/shared.ts");
     std::fs::write(&outside, shared).unwrap();
     let module = format!(
         "import {{ note }} from {outside:?}\nexport default {{ id: \"example.reach\", setup() {{ void note }} }}\n"
@@ -1404,7 +1404,7 @@ fn a_project_plugins_package_name_cannot_lead_out_of_its_approved_files() {
     std::fs::write(unapproved.join("tui.ts"), &module).unwrap();
     std::fs::write(unapproved.join("helper.ts"), "export const helper = 1\n").unwrap();
     let climb = format!("{}{}", "../".repeat(40), unapproved.to_string_lossy().trim_start_matches('/'));
-    let plugins = work.join(".opencode").join("plugins");
+    let plugins = work.join(".agentxcode").join("plugins");
     let named = |name: &str, folder: &str| {
         let dir = plugins.join(folder);
         std::fs::create_dir_all(&dir).unwrap();
@@ -1483,7 +1483,7 @@ fn a_project_plugin_imports_its_own_files_by_relative_paths() {
     let Some(config) = config() else { return };
     let root = opencode_util::temp::tempdir().unwrap();
     let work = root.path().join("work");
-    let dir = work.join(".opencode").join("plugins").join("near");
+    let dir = work.join(".agentxcode").join("plugins").join("near");
     std::fs::create_dir_all(work.join(".git")).unwrap();
     std::fs::create_dir_all(dir.join("dist/lib")).unwrap();
     std::fs::write(
@@ -1514,7 +1514,7 @@ fn a_dependency_changed_after_approval_runs_nothing_unapproved() {
     let Some(config) = config() else { return };
     let root = opencode_util::temp::tempdir().unwrap();
     let work = root.path().join("work");
-    let dir = work.join(".opencode").join("plugins").join("deps");
+    let dir = work.join(".agentxcode").join("plugins").join("deps");
     std::fs::create_dir_all(work.join(".git")).unwrap();
     std::fs::create_dir_all(dir.join("node_modules/dep")).unwrap();
     std::fs::write(dir.join("node_modules/dep/package.json"), r#"{ "name": "dep", "main": "index.js" }"#).unwrap();
@@ -1792,7 +1792,7 @@ fn project(globals: &[&str], config: Config) -> (Pipe, PathBuf, PathBuf) {
     let root = opencode_util::temp::tempdir().unwrap();
     let work = root.path().join("work");
     std::fs::create_dir_all(work.join(".git")).unwrap();
-    let dir = work.join(".opencode").join("plugins").join("v2probe");
+    let dir = work.join(".agentxcode").join("plugins").join("v2probe");
     copy(&Path::new(EXAMPLES).join("v2probe"), &dir);
     let marker = root.path().join("module.jsonl");
     std::fs::write(dir.join("marker.txt"), marker.to_string_lossy().as_bytes()).unwrap();

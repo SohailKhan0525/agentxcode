@@ -6,12 +6,12 @@ use std::path::{Path, PathBuf};
 use indexmap::IndexMap;
 use serde_json::Value;
 
-/// Searches the config directory, then `.opencode` directories from root to working directory, once per directory.
+/// Searches the config directory, then `.agentxcode` directories from root to working directory, once per directory.
 pub fn config_directories(config: &Path, cwd: &Path) -> Vec<PathBuf> {
     let mut ancestors: Vec<&Path> = cwd.ancestors().collect();
     ancestors.reverse();
     let mut result = vec![config.to_path_buf()];
-    for directory in ancestors.into_iter().map(|directory| directory.join(".opencode")) {
+    for directory in ancestors.into_iter().map(|directory| directory.join(".agentxcode")) {
         if !result.contains(&directory) {
             result.push(directory);
         }
@@ -59,14 +59,14 @@ mod tests {
         let directories = config_directories(Path::new("/home/u/.config/opencode"), Path::new("/home/u/project"));
         let expected = [
             "/home/u/.config/opencode",
-            "/.opencode",
-            "/home/.opencode",
-            "/home/u/.opencode",
-            "/home/u/project/.opencode",
+            "/.agentxcode",
+            "/home/.agentxcode",
+            "/home/u/.agentxcode",
+            "/home/u/project/.agentxcode",
         ];
         assert_eq!(directories, expected.map(PathBuf::from));
-        let repeated = config_directories(Path::new("/a/.opencode"), Path::new("/a"));
-        assert_eq!(repeated, ["/a/.opencode", "/.opencode"].map(PathBuf::from));
+        let repeated = config_directories(Path::new("/a/.agentxcode"), Path::new("/a"));
+        assert_eq!(repeated, ["/a/.agentxcode", "/.agentxcode"].map(PathBuf::from));
     }
 
     #[test]

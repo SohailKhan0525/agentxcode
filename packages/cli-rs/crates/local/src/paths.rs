@@ -9,7 +9,7 @@ use opencode_util::path::Flavor;
 /// The application directory name under each XDG root.
 pub const APP: &str = "agentxcode";
 
-/// The global paths of the TypeScript `Global.Service`.
+/// Shared AgentXCode client and server paths.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Paths {
     pub home: PathBuf,
@@ -26,10 +26,16 @@ pub struct Paths {
 impl Paths {
     /// Paths from the process environment.
     pub fn from_env() -> io::Result<Self> {
-        Self::from_vars(|name| std::env::var_os(name))
+        let paths = Self::from_vars(|name| std::env::var_os(name))?;
+        for path in
+            [&paths.config, &paths.cache, &paths.data, &paths.state, &paths.tmp, &paths.data.join("rust-sessions")]
+        {
+            ensure_independent(path)?;
+        }
+        Ok(paths)
     }
 
-    /// Empty XDG values are unset. `OPENCODE_CONFIG_DIR` replaces only config; locks and registration stay in state.
+    /// Empty XDG values are unset. `AGENTXCODE_CONFIG_DIR` replaces only config; locks and registration stay in state.
     /// Roots are joined and normalized as `path.join` does, because the lock of a file is keyed by its path text.
     pub fn from_vars(var: impl Fn(&str) -> Option<OsString>) -> io::Result<Self> {
         let set = |name: &str| var(name).filter(|value| !value.is_empty()).map(PathBuf::from);
@@ -42,10 +48,10 @@ impl Paths {
         let data = root("XDG_DATA_HOME", &[".local", "share"]);
         let cache = root("XDG_CACHE_HOME", &[".cache"]);
         let state = root("XDG_STATE_HOME", &[".local", "state"]);
-        let config = set("OPENCODE_CONFIG_DIR").unwrap_or_else(|| root("XDG_CONFIG_HOME", &[".config"]));
+        let config = set("AGENTXCODE_CONFIG_DIR").unwrap_or_else(|| root("XDG_CONFIG_HOME", &[".config"]));
         Ok(Self {
-            // `OPENCODE_TEST_HOME` overrides only the home directory.
-            home: var("OPENCODE_TEST_HOME").map(PathBuf::from).unwrap_or(home),
+            // `AGENTXCODE_TEST_HOME` overrides only the home directory.
+            home: var("AGENTXCODE_TEST_HOME").map(PathBuf::from).unwrap_or(home),
             bin: cache.join("bin"),
             log: data.join("log"),
             repos: data.join("repos"),
@@ -60,6 +66,38 @@ impl Paths {
     pub fn locks(&self) -> PathBuf {
         self.state.join("locks")
     }
+}
+
+/// Reject aliases into OpenCode, including when only a parent exists so far.
+pub fn ensure_independent(path: &Path) -> io::Result<()> {
+    let reserved = |path: &Path| {
+        path.iter().any(|part| part.eq_ignore_ascii_case("opencode") || part.eq_ignore_ascii_case(".opencode"))
+    };
+    let reject = || {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("Refusing to use OpenCode storage at {}", path.display()),
+        )
+    };
+    if reserved(path) {
+        return Err(reject());
+    }
+    for ancestor in path.ancestors() {
+        if ancestor.as_os_str().is_empty() {
+            break;
+        }
+        match std::fs::canonicalize(ancestor) {
+            Ok(real) if reserved(&real) => return Err(reject()),
+            Ok(_) => break,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                if ancestor.is_symlink() {
+                    return Err(reject());
+                }
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(())
 }
 
 /// `path.join(base, part)`. A path that is not Unicode is only joined, rather than becoming another directory.
@@ -163,6 +201,27 @@ mod tests {
     }
 
     #[test]
+    fn ignores_opencode_overrides() {
+        let p = paths(&[("HOME", "/h"), ("OPENCODE_CONFIG_DIR", "/opencode"), ("OPENCODE_TEST_HOME", "/other")]);
+        assert_eq!(p, paths(&[("HOME", "/h")]));
+        for path in ["profiles/.opencode", "profiles/OpenCode/users"] {
+            assert!(ensure_independent(Path::new(path)).is_err());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_shared_profile_links() {
+        let dir = opencode_util::temp::tempdir().unwrap();
+        let protected = dir.path().join("opencode");
+        std::fs::create_dir(&protected).unwrap();
+        let alias = dir.path().join("agentxcode");
+        std::os::unix::fs::symlink(protected, &alias).unwrap();
+        assert!(ensure_independent(&alias).is_err());
+        assert!(ensure_independent(&alias.join("rust-sessions")).is_err());
+    }
+
+    #[test]
     fn xdg_roots_and_config_dir() {
         // Node reads `TMPDIR` on POSIX only and `TEMP` first on Windows.
         let (tmp, expected_tmp) = if cfg!(windows) {
@@ -177,8 +236,8 @@ mod tests {
             ("XDG_CACHE_HOME", "/c"),
             ("XDG_CONFIG_HOME", "/x"),
             ("XDG_STATE_HOME", ""),
-            ("OPENCODE_CONFIG_DIR", "/custom"),
-            ("OPENCODE_TEST_HOME", "/t"),
+            ("AGENTXCODE_CONFIG_DIR", "/custom"),
+            ("AGENTXCODE_TEST_HOME", "/t"),
             tmp,
         ]);
         assert_eq!(p.data, PathBuf::from("/d/agentxcode"));
@@ -217,7 +276,7 @@ mod tests {
 
     #[test]
     fn empty_config_dir_is_unset() {
-        let p = paths(&[("HOME", "/h"), ("XDG_CONFIG_HOME", "/x"), ("OPENCODE_CONFIG_DIR", "")]);
+        let p = paths(&[("HOME", "/h"), ("XDG_CONFIG_HOME", "/x"), ("AGENTXCODE_CONFIG_DIR", "")]);
         assert_eq!(p.config, PathBuf::from("/x/agentxcode"));
     }
 

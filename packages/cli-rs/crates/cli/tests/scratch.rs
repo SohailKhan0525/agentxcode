@@ -22,7 +22,7 @@ fn a_command_runs_with_an_argument_that_is_not_utf8() {
     let output = scratch(Command::new(env!("CARGO_BIN_EXE_agentxcode")).args(["auth", "login"]), home.path())
         .arg(OsStr::from_bytes(b"a\xff"))
         .args(["--server", "http://127.0.0.1:1"])
-        .env("OPENCODE_TS_BIN", "/bin/false")
+        .env("AGENTXCODE_SERVER_BIN", "/bin/false")
         .env_remove("NO_COLOR")
         .env_remove("FORCE_COLOR")
         .output()
@@ -40,7 +40,7 @@ fn the_root_command_ignores_a_stale_pwd() {
         scratch(Command::new(env!("CARGO_BIN_EXE_agentxcode")).args(["--server", "http://127.0.0.1:1"]), home.path())
             .current_dir(home.path())
             .env("PWD", home.path().join("missing"))
-            .env("OPENCODE_TS_BIN", "/bin/false")
+            .env("AGENTXCODE_SERVER_BIN", "/bin/false")
             .output()
             .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -59,7 +59,7 @@ fn the_root_command_shows_help_for_a_missing_directory() {
             home.path(),
         )
         .current_dir(home.path())
-        .env("OPENCODE_TS_BIN", "/bin/false")
+        .env("AGENTXCODE_SERVER_BIN", "/bin/false")
         .env("NO_COLOR", "1")
         .output()
         .unwrap();

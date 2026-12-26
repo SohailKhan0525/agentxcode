@@ -3,18 +3,16 @@ on:
   workflow_dispatch:
   push:
     branches: [dev]
+    # Keep the two Android push filters identical for same-commit testing.
     paths:
+      - ".github/workflows/android.yml"
       - ".github/workflows/android-server.yml"
-      - "release/termux/build-server.sh"
-      - "release/termux/check-termux.sh"
-      - "release/termux/smoke.py"
+      - "release/termux/**"
       - "packages/cli-rs/crates/backend/**"
 permissions:
   contents: read
   actions: read
 env:
-  CLIENT_RUN: "51988519395"
-  CLIENT_SOURCE: "cd9faf6f5560fd9b640deabf172715130a3d5119"
   OPENCODE_VERSION: 5.1.0
 jobs:
   server:
@@ -58,27 +56,38 @@ jobs:
   emulator:
     needs: server
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Verify the pinned client build
+      - name: Verify the client build for this exact dev commit
+        id: client
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for n in {1..90}; do
-            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CLIENT_RUN")
-            jq -e --arg sha "$CLIENT_SOURCE" '.head_sha==$sha and .head_branch=="dev" and .event=="push" and .path==".github/workflows/android.yml"' <<<"$run" > /dev/null
+          endpoint="repos/$GITHUB_REPOSITORY/actions"
+          for n in {1..12}; do
+            runs=$(gh api "$endpoint/workflows/android.yml/runs?branch=dev&event=push&head_sha=$GITHUB_SHA")
+            id=$(jq -r --arg sha "$GITHUB_SHA" 'first(.workflow_runs[] | select(.head_sha==$sha and .head_branch=="dev" and .event=="push" and .path==".github/workflows/android.yml") | .id) // empty' <<<"$runs")
+            if [[ "$id" =~ ^[0-9]+$ ]]; then break; fi
+            sleep 5
+          done
+          [[ "$id" =~ ^[0-9]+$ ]] || { echo "No Android client build found for $GITHUB_SHA"; exit 1; }
+          echo "Waiting for Android client run $id at $GITHUB_SHA"
+          for n in {1..260}; do
+            run=$(gh api "$endpoint/runs/$id")
+            jq -e --arg sha "$GITHUB_SHA" '.head_sha==$sha and .head_branch=="dev" and .event=="push" and .path==".github/workflows/android.yml"' <<<"$run" > /dev/null
             if [[ "$(jq -r .status <<<"$run")" == completed ]]; then break; fi
             sleep 15
           done
-          jq -e '.conclusion=="success"' <<<"$run"
+          jq -e '.status=="completed" and .conclusion=="success"' <<<"$run"
+          echo "run_id=$id" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           github-token: ${{ github.token }}
-          run-id: ${{ env.CLIENT_RUN }}
+          run-id: ${{ steps.client.outputs.run_id }}
           name: client-android-x64
           path: assets
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333

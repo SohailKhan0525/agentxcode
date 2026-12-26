@@ -59,9 +59,9 @@ fn scan(dir: &Path, skills: bool) -> Result<Entries, String> {
     if skills {
         roots.push(paths.home.join(".agents"));
     }
-    if !matches!(std::env::var("OPENCODE_DISABLE_PROJECT_CONFIG").as_deref(), Ok("true" | "1")) {
+    if !matches!(std::env::var("AGENTXCODE_DISABLE_PROJECT_CONFIG").as_deref(), Ok("true" | "1")) {
         for base in dir.ancestors() {
-            roots.push(base.join(".opencode"));
+            roots.push(base.join(".agentxcode"));
             if skills {
                 roots.push(base.join(".agents"));
             }
@@ -218,10 +218,16 @@ mod tests {
         let root = tempdir().unwrap();
         let dir = root.path();
         fs::create_dir(dir.join(".git")).unwrap();
-        fs::create_dir_all(dir.join(".opencode/commands/native")).unwrap();
+        fs::create_dir_all(dir.join(".agentxcode/commands/native")).unwrap();
+        fs::create_dir_all(dir.join(".opencode/commands")).unwrap();
+        fs::create_dir_all(dir.join(".opencode/skills")).unwrap();
+        fs::write(dir.join(".opencode/commands/other-app-x.md"), "not ours").unwrap();
+        fs::write(dir.join(".opencode/skills/other-app-x.md"), "not ours").unwrap();
+        assert!(expand(dir, "other-app-x", "").is_err());
+        assert!(attach(dir, &json!({"skills":[{"id":"other-app-x"}]})).is_err());
         fs::create_dir_all(dir.join(".agents/skills/fixture-x")).unwrap();
         fs::write(
-            dir.join(".opencode/commands/native/demo.md"),
+            dir.join(".agentxcode/commands/native/demo.md"),
             "---\ndescription: Check\n---\nCheck $1 against $2 !`echo test`",
         )
         .unwrap();
@@ -250,9 +256,9 @@ mod tests {
         let root = tempdir().unwrap();
         let dir = root.path();
         fs::create_dir(dir.join(".git")).unwrap();
-        fs::create_dir_all(dir.join(".opencode/commands")).unwrap();
+        fs::create_dir_all(dir.join(".agentxcode/commands")).unwrap();
         fs::write(dir.join("other.md"), "hidden").unwrap();
-        std::os::unix::fs::symlink(dir.join("other.md"), dir.join(".opencode/commands/private-x.md")).unwrap();
+        std::os::unix::fs::symlink(dir.join("other.md"), dir.join(".agentxcode/commands/private-x.md")).unwrap();
         assert!(expand(dir, "private-x", "").is_err());
     }
 }

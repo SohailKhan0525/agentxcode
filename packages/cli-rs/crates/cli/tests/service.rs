@@ -94,10 +94,10 @@ esac
             .env("XDG_CONFIG_HOME", self.path("config"))
             .env("XDG_DATA_HOME", self.path("data"))
             .env("XDG_CACHE_HOME", self.path("cache"))
-            .env("OPENCODE_CONFIG_DIR", self.path("config/agentxcode"))
+            .env("AGENTXCODE_CONFIG_DIR", self.path("config/agentxcode"))
             .env("OPENCODE_CHANNEL", "local")
             .env("OPENCODE_CLI_NAME", "opencode")
-            .env("OPENCODE_TS_BIN", self.path("opencode-ts"))
+            .env("AGENTXCODE_SERVER_BIN", self.path("opencode-ts"))
             .current_dir(self.path("work"));
         for (name, value) in env {
             command.env(name, value);
@@ -370,7 +370,7 @@ fn interop_with_a_typescript_service() {
         ("XDG_CONFIG_HOME", "config"),
         ("XDG_DATA_HOME", "data"),
         ("XDG_CACHE_HOME", "cache"),
-        ("OPENCODE_CONFIG_DIR", "config/agentxcode"),
+        ("AGENTXCODE_CONFIG_DIR", "config/agentxcode"),
     ]
     .map(|(name, dir)| format!("{name}='{}'", sandbox.path(dir).display()))
     .join(" ");
@@ -391,7 +391,7 @@ fn interop_with_a_typescript_service() {
     };
     let ts_bin = wrapper.to_str().unwrap();
     let rs = |args: &[&str]| {
-        let output = sandbox.run(args, &[("OPENCODE_TS_BIN", ts_bin)]);
+        let output = sandbox.run(args, &[("AGENTXCODE_SERVER_BIN", ts_bin)]);
         assert!(output.status.success(), "rs {args:?}: {}", text(&output.stderr));
         text(&output.stdout)
     };

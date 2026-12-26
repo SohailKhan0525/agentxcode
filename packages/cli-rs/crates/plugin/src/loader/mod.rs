@@ -270,7 +270,7 @@ impl Loader {
 
     /// Replaces the TUI parts of the server's plugins, after the server listed its plugins, and the `plugins` entries
     /// of the user's own configuration as written, in order and removals included: the global opencode config's
-    /// (`opencode.json`, then `opencode.jsonc`, in the config directory), then `cli.json`'s;
+    /// (`agentxcode.json`, then `agentxcode.jsonc`, in the config directory), then `cli.json`'s;
     /// the next [`Loader::reconcile`] applies them. They load on the JS host only. Whether either changed.
     pub fn set_server(&self, parts: Vec<ServerPart>, user: Vec<String>) -> bool {
         let next = (parts, user);
@@ -487,12 +487,12 @@ impl Loader {
     }
 
     /// The directories whose changes can change the targets: the `plugins` directories and `cwd`'s (or, while
-    /// one is missing, the nearest of its `.opencode` directory and the one above that exists), each local
+    /// one is missing, the nearest of its `.agentxcode` directory and the one above that exists), each local
     /// target's directory,
     /// and the directory of each configured library. Missing ones are left out.
     pub fn watch_dirs(&self) -> Vec<PathBuf> {
         let mut directories = plugin_directories(&self.config_dir, &self.cwd);
-        directories.push(self.cwd.join(".opencode/plugins"));
+        directories.push(self.cwd.join(".agentxcode/plugins"));
         let mut dirs: Vec<PathBuf> = directories
             .iter()
             .filter_map(|dir| dir.ancestors().take(3).find(|dir| dir.is_dir()).map(Path::to_path_buf))
@@ -1075,7 +1075,7 @@ fn identity(file: &Path) -> Option<(u64, u64)> {
     }
 }
 
-/// The `plugins` directories to search: the global config directory's, then each `.opencode` directory from the
+/// The `plugins` directories to search: the global config directory's, then each `.agentxcode` directory from the
 /// project root ([`project_root`]) down to `cwd`. Directories other than the global one and the project's that do not
 /// exist are left out.
 pub fn plugin_directories(config_dir: &Path, cwd: &Path) -> Vec<PathBuf> {
@@ -1086,13 +1086,13 @@ pub fn plugin_directories(config_dir: &Path, cwd: &Path) -> Vec<PathBuf> {
     };
     let root = project_root(cwd);
     let project = ancestors.iter().position(|dir| *dir == root).unwrap_or(ancestors.len().saturating_sub(1));
-    let project_config = ancestors.get(project).map(|dir| dir.join(".opencode"));
+    let project_config = ancestors.get(project).map(|dir| dir.join(".agentxcode"));
     let mut directories = vec![config_dir.to_path_buf()];
     directories.extend(
         ancestors
             .iter()
             .skip(project)
-            .map(|dir| dir.join(".opencode"))
+            .map(|dir| dir.join(".agentxcode"))
             .filter(|dir| Some(dir) == project_config.as_ref() || dir.is_dir()),
     );
     let mut unique: Vec<PathBuf> = Vec::new();

@@ -31,7 +31,7 @@ impl Fake {
     fn run(&self, args: &[&str], stdin: &str, exit: u8) -> (Output, u32) {
         let mut child = Command::new(env!("CARGO_BIN_EXE_agentxcode"))
             .args(args)
-            .env("OPENCODE_TS_BIN", self.dir.path().join("opencode"))
+            .env("AGENTXCODE_SERVER_BIN", self.dir.path().join("opencode"))
             .env("XDG_DATA_HOME", self.dir.path())
             .env("DELEGATE_DIR", self.dir.path())
             .env("DELEGATE_EXIT", exit.to_string())
@@ -98,8 +98,8 @@ fn adding_a_tui_package_says_how_opencode_native_loads_it() {
         r#"#!/bin/sh
 [ "$3" = "fail" ] && exit 4
 [ "$3" = "same" ] && exit 0
-printf '{ "plugins": ["old-tui@1.0.0", "%s"] }\n' "$3" > "$OPENCODE_CONFIG_DIR/cli.json"
-echo "TUI plugin \"$3\" installed and added to $OPENCODE_CONFIG_DIR/cli.json"
+printf '{ "plugins": ["old-tui@1.0.0", "%s"] }\n' "$3" > "$AGENTXCODE_CONFIG_DIR/cli.json"
+echo "TUI plugin \"$3\" installed and added to $AGENTXCODE_CONFIG_DIR/cli.json"
 "#,
     );
     let run = |package: &str, js: Option<&str>| {
@@ -107,8 +107,8 @@ echo "TUI plugin \"$3\" installed and added to $OPENCODE_CONFIG_DIR/cli.json"
         let mut command = Command::new(env!("CARGO_BIN_EXE_agentxcode"));
         command
             .args(["plugin", "add", package])
-            .env("OPENCODE_TS_BIN", &bin)
-            .env("OPENCODE_CONFIG_DIR", &config)
+            .env("AGENTXCODE_SERVER_BIN", &bin)
+            .env("AGENTXCODE_CONFIG_DIR", &config)
             .env("XDG_DATA_HOME", dir.path())
             .env_remove("OPENCODE_PLUGIN_JS");
         if let Some(js) = js {
@@ -175,7 +175,7 @@ fn usage_errors_and_bare_plugin_never_start_the_binary() {
     assert!(!Path::new(&fake.dir.path().join("args")).exists());
 }
 
-// Expected (D01-upgrade): `upgrade` runs no `opencode`, beside it, on `PATH` or in `OPENCODE_TS_BIN`, and exits 1
+// Expected (D01-upgrade): `upgrade` runs no `opencode`, beside it, on `PATH` or in `AGENTXCODE_SERVER_BIN`, and exits 1
 // here: it refuses `--method`, and this source build says to rebuild it. Its flags keep their errors.
 #[test]
 fn upgrade_runs_no_opencode() {
@@ -195,9 +195,9 @@ fn upgrade_runs_no_opencode() {
             .env("XDG_DATA_HOME", separate.dir.path())
             .env("DELEGATE_DIR", install.path())
             .env("PATH", if path { std::env::join_paths([separate.dir.path()]).unwrap() } else { "".into() })
-            .env_remove("OPENCODE_TS_BIN");
+            .env_remove("AGENTXCODE_SERVER_BIN");
         if ts_bin {
-            command.env("OPENCODE_TS_BIN", separate.dir.path().join("opencode"));
+            command.env("AGENTXCODE_SERVER_BIN", separate.dir.path().join("opencode"));
         }
         let output = command.output().unwrap();
         let ran = ["bundled", "args"].map(|name| install.path().join(name).exists());
@@ -211,7 +211,7 @@ fn upgrade_runs_no_opencode() {
         // Bundled, with a separate install in both lookups too.
         (&client, &["upgrade", "v1.2.3", "-m", "npm"], true, true, method),
         (&client, &["update", "--method=brew"], true, true, method),
-        // `PATH` alone and `OPENCODE_TS_BIN` alone, with nothing beside the binary.
+        // `PATH` alone and `AGENTXCODE_SERVER_BIN` alone, with nothing beside the binary.
         (Path::new(env!("CARGO_BIN_EXE_agentxcode")), &["upgrade"], false, true, source),
         (Path::new(env!("CARGO_BIN_EXE_agentxcode")), &["upgrade"], true, false, source),
     ];
@@ -221,7 +221,7 @@ fn upgrade_runs_no_opencode() {
         assert_eq!(
             String::from_utf8_lossy(&output.stderr),
             expected,
-            "{args:?}, OPENCODE_TS_BIN {ts_bin}, PATH {path}"
+            "{args:?}, AGENTXCODE_SERVER_BIN {ts_bin}, PATH {path}"
         );
         assert!(output.stdout.is_empty(), "{output:?}");
     }
@@ -259,7 +259,7 @@ fn a_missing_binary_says_how_to_fix_it() {
     let data = opencode_util::temp::tempdir().unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_agentxcode"))
         .args(["uninstall", "--dry-run"])
-        .env("OPENCODE_TS_BIN", "/nonexistent/opencode")
+        .env("AGENTXCODE_SERVER_BIN", "/nonexistent/opencode")
         .env("XDG_DATA_HOME", data.path())
         .output()
         .unwrap();
@@ -285,7 +285,7 @@ fn an_interrupt_waits_for_the_remote_access_command() {
     );
     let mut child = Command::new(env!("CARGO_BIN_EXE_agentxcode"))
         .args(["service", "set", "remote", "true"])
-        .env("OPENCODE_TS_BIN", &bin)
+        .env("AGENTXCODE_SERVER_BIN", &bin)
         .env("HOME", dir.path())
         .env("XDG_CONFIG_HOME", dir.path().join("config"))
         .env("XDG_DATA_HOME", dir.path().join("data"))

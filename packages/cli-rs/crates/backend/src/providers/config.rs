@@ -23,18 +23,27 @@ impl Config {
     pub fn load_in(root: &Path, config_dir: &Path) -> Result<Self, String> {
         let mut user = json!({});
         let mut project = json!({});
-        for name in ["config.json", "opencode.json", "opencode.jsonc", "agentxcode.json", "agentxcode.jsonc"] {
-            file(&mut user, &config_dir.join(name), true)?;
+        // Older AgentXCode releases used the upstream filename. Only trust
+        // that legacy name in our own application directory, never in a repo.
+        if directory(config_dir) {
+            if config_dir.file_name().is_some_and(|name| name == "agentxcode") {
+                for name in ["config.json", "opencode.json", "opencode.jsonc"] {
+                    file(&mut user, &config_dir.join(name), true)?;
+                }
+            }
+            for name in ["agentxcode.json", "agentxcode.jsonc"] {
+                file(&mut user, &config_dir.join(name), true)?;
+            }
         }
-        if let Some(path) = env::var_os("OPENCODE_CONFIG").filter(|p| !p.is_empty()) {
+        if let Some(path) = env::var_os("AGENTXCODE_CONFIG").filter(|p| !p.is_empty()) {
             file(&mut user, Path::new(&path), false)?;
         }
-        if let Ok(content) = env::var("OPENCODE_CONFIG_CONTENT")
+        if let Ok(content) = env::var("AGENTXCODE_CONFIG_CONTENT")
             && !content.trim().is_empty()
         {
             document(&mut user, &content)?;
         }
-        if !matches!(env::var("OPENCODE_DISABLE_PROJECT_CONFIG").as_deref(), Ok("1" | "true")) {
+        if !matches!(env::var("AGENTXCODE_DISABLE_PROJECT_CONFIG").as_deref(), Ok("1" | "true")) {
             let mut dirs = Vec::new();
             for path in root.ancestors() {
                 dirs.push(path);
@@ -43,15 +52,12 @@ impl Config {
                 }
             }
             for path in dirs.into_iter().rev() {
-                for name in [
-                    "opencode.json",
-                    "opencode.jsonc",
-                    ".opencode/opencode.json",
-                    ".opencode/opencode.jsonc",
-                    "agentxcode.json",
-                    "agentxcode.jsonc",
-                ] {
-                    file(&mut project, &path.join(name), true)?;
+                for base in [path.to_path_buf(), path.join(".agentxcode")] {
+                    if directory(&base) {
+                        for name in ["agentxcode.json", "agentxcode.jsonc"] {
+                            file(&mut project, &base.join(name), true)?;
+                        }
+                    }
                 }
             }
         }
@@ -81,8 +87,13 @@ impl Config {
     }
 }
 
+fn directory(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|meta| meta.is_dir())
+}
+
 fn file(value: &mut Value, path: &Path, optional: bool) -> Result<(), String> {
-    match fs::metadata(path) {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if optional && meta.is_symlink() => return Ok(()),
         Err(e) if optional && e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Ok(meta) if meta.is_file() && meta.len() <= 2 * 1024 * 1024 => {}
         _ => return Err(format!("Cannot read configuration {}", path.display())),

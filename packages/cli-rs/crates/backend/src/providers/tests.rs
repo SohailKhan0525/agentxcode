@@ -14,7 +14,7 @@ fn smoke_config_is_a_connected_keyless_project_model() {
     let temp = tempdir().unwrap();
     std::fs::create_dir(temp.path().join(".git")).unwrap();
     std::fs::write(
-        temp.path().join("opencode.json"),
+        temp.path().join("agentxcode.json"),
         r#"{
         // Same shape as the npm streaming check
         "enabled_providers":["loopback"],
@@ -196,7 +196,7 @@ fn hosted_gateways_invalid_urls_and_disabled_models_stay_out() {
 #[test]
 fn tui_config_defaults_contain_no_credentials() {
     let root = tempdir().unwrap();
-    let config = root.path().join("global");
+    let config = root.path().join("agentxcode");
     let project = root.path().join("project");
     std::fs::create_dir(&config).unwrap();
     std::fs::create_dir_all(project.join(".git")).unwrap();
@@ -244,4 +244,35 @@ fn auth_import_preserves_active_key_and_rejects_invalid_accounts() {
         p.handle("POST", "/api/integration/custom/connect/key", &json!({"key":"broken\nheader"}), &Value::Null);
     assert!(result.is_err());
     assert_eq!(get(&mut p, "/api/credential")["data"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn project_config_is_independent_from_opencode() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    let config = dir.join("global");
+    for subdir in [".git", ".opencode", ".agentxcode", "global"] {
+        std::fs::create_dir(dir.join(subdir)).unwrap();
+    }
+    for file in ["opencode.json", "opencode.jsonc", ".opencode/opencode.json", "global/opencode.json"] {
+        std::fs::write(dir.join(file), "not valid JSON").unwrap();
+    }
+    std::fs::write(dir.join(".agentxcode/agentxcode.jsonc"), r#"{"model":"local/example"}"#).unwrap();
+    std::fs::write(dir.join("agentxcode.json"), r#"{"default_agent":"plan"}"#).unwrap();
+    let doc = Config::load_in(dir, &config).unwrap();
+    assert_eq!(doc.project, json!({"default_agent":"plan","model":"local/example"}));
+}
+
+#[cfg(unix)]
+#[test]
+fn project_config_does_not_follow_symlinks() {
+    use std::os::unix::fs::symlink;
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    std::fs::create_dir(dir.join(".git")).unwrap();
+    std::fs::create_dir(dir.join(".opencode")).unwrap();
+    std::fs::write(dir.join(".opencode/agentxcode.json"), r#"{"model":"other/example"}"#).unwrap();
+    symlink(".opencode", dir.join(".agentxcode")).unwrap();
+    symlink(".opencode/agentxcode.json", dir.join("agentxcode.json")).unwrap();
+    assert_eq!(Config::load_in(dir, &dir.join("global")).unwrap().project, json!({}));
 }

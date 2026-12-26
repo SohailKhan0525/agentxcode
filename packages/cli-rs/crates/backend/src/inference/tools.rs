@@ -3,6 +3,7 @@
 //! Shell is a separate opt-in capability and runs with the user's OS permissions.
 
 use super::Result;
+use opencode_local::paths::Paths;
 use regex::{Regex, RegexBuilder};
 use serde_json::{Value, json};
 use std::fs;
@@ -139,14 +140,72 @@ fn accessible(name: &str) -> bool {
                 | ".npmrc"
                 | ".netrc"
                 | ".pypirc"
+                | ".opencode"
+                | ".agentxcode"
+                | "opencode.json"
+                | "opencode.jsonc"
+                | "agentxcode.json"
+                | "agentxcode.jsonc"
+                | "rust-sessions"
+                | "native-credentials.json"
+                | "service.json"
                 | "credentials.json"
                 | "auth.json"
                 | "id_rsa"
                 | "id_ed25519"
         )
         && !lower.starts_with(".env")
+        && !lower.starts_with(".credentials-")
+        && !lower.starts_with("opencode.db")
+        && !lower.starts_with("agentxcode.db")
+        && !(lower.starts_with("service-") && lower.ends_with(".json"))
         && !lower.ends_with(".pem")
         && !lower.ends_with(".key")
+}
+
+// Protect both applications even when the working directory is the user's
+// home, an XDG root, or a directory inside a private application tree.
+struct PrivatePaths(Vec<PathBuf>);
+
+impl PrivatePaths {
+    fn new() -> Self {
+        let mut roots = Vec::new();
+        if let Ok(paths) = Paths::from_env() {
+            for path in [paths.data, paths.state, paths.config, paths.cache] {
+                roots.push(path.with_file_name("opencode"));
+                roots.push(path);
+            }
+        }
+        for key in ["AGENTXCODE_CONFIG", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR"] {
+            if let Some(path) = std::env::var_os(key).filter(|v| !v.is_empty()) {
+                roots.push(PathBuf::from(path));
+            }
+        }
+        for root in &mut roots {
+            if let Ok(path) = root.canonicalize() {
+                *root = path;
+            }
+        }
+        Self(roots)
+    }
+
+    fn permits(&self, path: &Path) -> bool {
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else { return false };
+        if !accessible(name) || self.0.iter().any(|root| path == root) {
+            return false;
+        }
+        // Also guard default locations if XDG variables changed after setup.
+        if name.eq_ignore_ascii_case("opencode") || name.eq_ignore_ascii_case("agentxcode") {
+            let parent = path.parent().and_then(Path::file_name).and_then(|v| v.to_str()).unwrap_or_default();
+            if matches!(
+                parent.to_ascii_lowercase().as_str(),
+                ".config" | ".cache" | "share" | "state" | "roaming" | "local" | "application support"
+            ) {
+                return false;
+            }
+        }
+        true
+    }
 }
 
 fn regular(meta: &fs::Metadata) -> bool {
@@ -161,7 +220,7 @@ fn regular(meta: &fs::Metadata) -> bool {
     meta.is_dir() || meta.is_file()
 }
 
-fn resolve(root: &Path, path: &str, create: bool) -> Result<PathBuf> {
+fn resolve(root: &Path, path: &str, create: bool, private: &PrivatePaths) -> Result<PathBuf> {
     if path.len() > 4096 || path.is_empty() {
         return Err(INVALID.into());
     }
@@ -172,10 +231,10 @@ fn resolve(root: &Path, path: &str, create: bool) -> Result<PathBuf> {
             continue;
         }
         let Component::Normal(name) = part else { return Err(BLOCKED.into()) };
-        if !name.to_str().is_some_and(accessible) {
+        target.push(name);
+        if !private.permits(&target) {
             return Err(BLOCKED.into());
         }
-        target.push(name);
         match fs::symlink_metadata(&target) {
             Ok(meta) if regular(&meta) => {}
             Err(e) if create && parts.peek().is_none() && e.kind() == std::io::ErrorKind::NotFound => {
@@ -197,7 +256,11 @@ fn files(directory: &Path, name: &str, input: &Value) -> Result<String> {
         None if matches!(name, "list" | "glob" | "grep") => ".",
         _ => input["path"].as_str().ok_or(INVALID)?,
     };
-    let target = resolve(&root, path, name == "write")?;
+    let private = PrivatePaths::new();
+    if root.ancestors().any(|base| base.file_name().is_some() && !private.permits(base)) {
+        return Err(BLOCKED.into());
+    }
+    let target = resolve(&root, path, name == "write", &private)?;
     match name {
         "read" if target.is_file() => {
             let (skip, limit) = pagination(input, 2000)?;
@@ -218,7 +281,7 @@ fn files(directory: &Path, name: &str, input: &Value) -> Result<String> {
                 .flatten()
                 .filter_map(|entry| {
                     let name = entry.file_name().into_string().ok()?;
-                    if !accessible(&name) {
+                    if !private.permits(&entry.path()) {
                         return None;
                     }
                     let kind = entry.file_type().ok()?;
@@ -233,7 +296,7 @@ fn files(directory: &Path, name: &str, input: &Value) -> Result<String> {
             }
             Ok(out)
         }
-        "grep" | "glob" => search(&root, target, name, input),
+        "grep" | "glob" => search(&root, target, name, input, &private),
         "write" | "edit" if target != root => {
             if let Ok(meta) = fs::metadata(&target)
                 && (!meta.is_file() || meta.len() > FILE_LIMIT as u64 || meta.permissions().readonly())
@@ -344,7 +407,7 @@ fn glob(pattern: &str) -> Result<Regex> {
     RegexBuilder::new(&expr).size_limit(512 * 1024).build().map_err(|_| "Invalid file pattern.".into())
 }
 
-fn search(root: &Path, target: PathBuf, name: &str, input: &Value) -> Result<String> {
+fn search(root: &Path, target: PathBuf, name: &str, input: &Value, private: &PrivatePaths) -> Result<String> {
     let pattern = input["pattern"].as_str().filter(|s| !s.is_empty() && s.len() <= 1024).ok_or(INVALID)?;
     let filter = if name == "glob" { Some(glob(pattern)?) } else { input["include"].as_str().map(glob).transpose()? };
     let grep = if name == "grep" {
@@ -378,8 +441,12 @@ fn search(root: &Path, target: PathBuf, name: &str, input: &Value) -> Result<Str
                 }
                 let name = file.file_name();
                 let Some(name) = name.to_str() else { continue };
-                if accessible(name) && !name.starts_with('.') && !matches!(name, "node_modules" | "target" | "vendor") {
-                    stack.push(file.path());
+                let child = file.path();
+                if !name.starts_with('.')
+                    && !matches!(name, "node_modules" | "target" | "vendor")
+                    && private.permits(&child)
+                {
+                    stack.push(child);
                 }
             }
             continue;
@@ -506,6 +573,41 @@ mod tests {
         let mut pipe = bytes.as_slice();
         assert_eq!(capture(&mut pipe).await.unwrap().len(), OUTPUT_LIMIT);
         assert!(pipe.is_empty());
+    }
+
+    #[test]
+    fn private_files_are_never_agent_targets() {
+        let temp = opencode_util::temp::tempdir().unwrap();
+        let home = temp.path();
+        for name in [
+            "opencode.json",
+            "OpenCode.jsonc",
+            ".opencode/commands/test.md",
+            ".agentxcode/agentxcode.json",
+            "agentxcode.jsonc",
+            "native-credentials.json",
+            "rust-sessions/secrets.json",
+            "service.json",
+            "service-local.json",
+            ".local/share/opencode/log/session.txt",
+            ".local/state/agentxcode/tui/history",
+            ".config/opencode/config.json",
+            ".config/agentxcode/config.json",
+            ".cache/opencode/private",
+        ] {
+            let path = home.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            assert!(files(home, "write", &json!({"path":name, "content":"new"})).is_err(), "{name}");
+            fs::write(&path, "private").unwrap();
+            assert!(files(home, "read", &json!({"path":name})).is_err(), "{name}");
+            assert!(files(home, "edit", &json!({"path":name, "oldString":"private", "newString":"new"})).is_err());
+            assert_eq!(fs::read_to_string(path).unwrap(), "private");
+        }
+        assert!(files(&home.join(".local/share/opencode/log"), "list", &json!({})).is_err());
+        assert_eq!(files(home, "grep", &json!({"pattern":"private"})).unwrap(), "No matches found.");
+        assert_eq!(files(home, "glob", &json!({"pattern":"**/*"})).unwrap(), "No matches found.");
+        assert!(!files(home, "list", &json!({})).unwrap().contains("credentials"));
+        files(home, "write", &json!({"path":"ordinary.txt", "content":"yes"})).unwrap();
     }
 
     #[test]

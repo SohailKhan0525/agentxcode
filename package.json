@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "bun run script/agentxcode.ts",
     "dev:ts": "bun run --cwd packages/cli src/index.ts",
-    "build:agentxcode": "bun run --cwd packages/cli-rs cargo build --locked --release --bin agentxcode",
+    "build:agentxcode": "bun run --cwd packages/cli-rs cargo build --locked --release --bin agentxcode --bin agentxcode-server",
     "dev:live": "sh -c 'OPENCODE_TUI_CHANNEL=dev OPENCODE_PASSWORD=\"$(opencode service get password)\" exec bun run dev \"$@\" --server \"$(opencode service status)\"' --",
     "dev:vite": "bun run --cwd packages/cli --conditions=browser dev/vite.ts",
     "dev:vite:live": "sh -c 'OPENCODE_TUI_CHANNEL=dev OPENCODE_PASSWORD=\"$(opencode service get password)\" exec bun run dev:vite \"$@\" --server \"$(opencode service status)\"' --",

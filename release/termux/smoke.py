@@ -61,7 +61,7 @@ def device(assets, project, port):
     try:
         for name in ("agentxcode", "agentxcode-server", "opencode.version"):
             adb("push", str(assets / name), remote + "/" + name)
-        adb("push", str(project / "opencode.json"), remote + "/opencode.json")
+        adb("push", str(project / "agentxcode.json"), remote + "/agentxcode.json")
         adb("shell", "-T", "cd " + remote + " && chmod 755 agentxcode agentxcode-server")
         adb("reverse", "--no-rebind", address, address)
 
@@ -134,7 +134,7 @@ def check(assets, project, model):
         "settings": {"baseURL": f"http://127.0.0.1:{model.server_port}/v1"},
         "models": {"sample": {}},
     }
-    (project / "opencode.json").write_text(json.dumps({"providers": {"loopback": provider}}))
+    (project / "agentxcode.json").write_text(json.dumps({"providers": {"loopback": provider}}))
     # Limit the local test process to a clean profile, even in a connected shell.
     env = {k: os.environ[k] for k in ("PATH", "PREFIX", "LD_PRELOAD", "LD_LIBRARY_PATH", "ANDROID_ROOT", "ANDROID_DATA")
            if k in os.environ}

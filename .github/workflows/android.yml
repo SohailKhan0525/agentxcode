@@ -3,7 +3,12 @@ on:
   workflow_dispatch:
   push:
     branches: [dev]
-    paths: [".github/workflows/android.yml", "release/termux/build-client.sh"]
+    # Keep the two Android push filters identical for same-commit testing.
+    paths:
+      - ".github/workflows/android.yml"
+      - ".github/workflows/android-server.yml"
+      - "release/termux/**"
+      - "packages/cli-rs/crates/backend/**"
 permissions:
   contents: read
 jobs:

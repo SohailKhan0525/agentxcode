@@ -4,7 +4,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-/// The program that runs the TypeScript CLI, with the arguments that come before a command.
+/// The program that runs the AgentXCode service, with the arguments that come before a command.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TsCommand {
     pub program: OsString,
@@ -12,9 +12,9 @@ pub struct TsCommand {
 }
 
 impl TsCommand {
-    /// The variable that names the TypeScript binary.
+    /// The variable that names the service binary.
     pub const VAR: &str = "AGENTXCODE_SERVER_BIN";
-    pub(crate) const OVERRIDES: [&str; 2] = [Self::VAR, "OPENCODE_TS_BIN"];
+    pub(crate) const OVERRIDES: [&str; 1] = [Self::VAR];
 
     pub fn from_env() -> Self {
         Self::from_vars(|name| std::env::var_os(name))
@@ -214,7 +214,7 @@ mod tests {
             )
         };
         assert_eq!(explicit("/new/server").program, "/new/server");
-        assert_eq!(explicit("").program, "/legacy/opencode");
+        assert_eq!(explicit("").program, "/bundle/agentxcode-server");
         let mut command = TsCommand::new("bun");
         command.args.push("cli.ts".into());
         assert_eq!(command.service(), ["bun", "cli.ts", "serve", "--service"]);

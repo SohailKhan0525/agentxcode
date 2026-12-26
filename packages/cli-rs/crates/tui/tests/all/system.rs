@@ -220,7 +220,7 @@ fn server_plugins() -> Value {
         },
         {
             "id": "audit",
-            "source": { "type": "local", "path": format!("{DIRECTORY}/.opencode/plugins/audit.ts") },
+            "source": { "type": "local", "path": format!("{DIRECTORY}/.agentxcode/plugins/audit.ts") },
             "features": { "server": true },
             "state": { "status": "failed", "error": "Cannot find module 'zod' from audit.ts", "ref": "err_audit" },
         },

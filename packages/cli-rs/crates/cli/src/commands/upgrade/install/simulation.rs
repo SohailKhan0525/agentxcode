@@ -17,8 +17,8 @@ use opencode_util::temp::tempdir;
 use super::{CLIENT, Failure, Fs, OLD, SERVER_VERSION, SWEEP, lock, replace, sweep, sweep_if_idle};
 
 const DIR: &str = "/install";
-/// The staging folder, so its backup is `.agentxcode-old/.opencode-upgrade-1`.
-const ID: &str = ".opencode-upgrade-1";
+/// The staging folder, so its backup is `.agentxcode-old/.agentxcode-upgrade-1`.
+const ID: &str = ".agentxcode-upgrade-1";
 const RELEASE: [&str; 4] = [CLIENT, SERVER, SERVER_VERSION, "licenses/LICENSE"];
 
 type Files = BTreeMap<PathBuf, String>;
@@ -353,7 +353,7 @@ fn random_faults_retries_and_restarts_keep_the_install_whole() {
     for _ in 0..500 {
         let mut user = user();
         if rng.below(2) == 0 {
-            user.insert(Path::new(OLD).join(".opencode-upgrade-0/opencode"), "a crashed upgrade's backup".into());
+            user.insert(Path::new(OLD).join(".agentxcode-upgrade-0/opencode"), "a crashed upgrade's backup".into());
         }
         for number in 0..rng.below(3) {
             user.insert(format!("user-{number}").into(), format!("the user's {number}"));

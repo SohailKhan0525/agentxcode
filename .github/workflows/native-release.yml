@@ -1,4 +1,4 @@
-name: Build AgentXCode native binaries
+name: Build AgentXCode desktop clients
 on:
   workflow_dispatch:
   push:

@@ -475,6 +475,8 @@ pub fn ts_config(home: &Path, op: Value) -> Option<Value> {
             .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../parity/oracle/F.5-config.ts"))
             .arg(&root)
             .arg("config")
+            .env_remove("AGENTXCODE_CLI_CONFIG_CONTENT")
+            .env_remove("AGENTXCODE_CONFIG_DIR")
             .env_remove("OPENCODE_CLI_CONFIG_CONTENT")
             .env_remove("OPENCODE_CONFIG_DIR")
             .env("BUN_RUNTIME_TRANSPILER_CACHE_PATH", std::env::temp_dir().join("opencode-rs-f5-bun-cache"))

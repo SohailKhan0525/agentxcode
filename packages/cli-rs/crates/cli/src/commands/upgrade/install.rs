@@ -22,7 +22,7 @@ const CLIENT: &str = if cfg!(windows) { "agentxcode.exe" } else { "agentxcode" }
 const SERVER_VERSION: &str = "opencode.version";
 
 /// How a staging folder's name starts. Only an upgrade makes these, so [`sweep`] deletes any it finds.
-pub const STAGING: &str = ".opencode-upgrade-";
+pub const STAGING: &str = ".agentxcode-upgrade-";
 
 /// Where a swap moves the files it replaces, in a folder named like its staging folder.
 const OLD: &str = ".agentxcode-old";
@@ -406,7 +406,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let old = [(CLIENT, "1"), (SERVER, "1"), (SERVER_VERSION, "1"), ("licenses/a.txt", "1"), ("notes.txt", "mine")];
         write(dir.path(), &old);
-        let unmarked = dir.path().join(OLD).join(".opencode-upgrade-unmarked");
+        let unmarked = dir.path().join(OLD).join(".agentxcode-upgrade-unmarked");
         write(&unmarked, &[(SERVER, "a crashed upgrade's")]);
         let staging = TempDir::with_prefix(dir.path(), STAGING).unwrap();
         let new =

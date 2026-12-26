@@ -242,7 +242,7 @@ process.exit(0)
         let dir = opencode_util::temp::tempdir().unwrap();
         let script = dir.path().join("standalone.ts");
         std::fs::write(&script, STANDALONE).unwrap();
-        // `OPENCODE_TS_BIN` names one executable.
+        // `AGENTXCODE_SERVER_BIN` names one executable.
         let program = dir.path().join("opencode-ts");
         opencode_service::ts_command::write_script(&program, &format!("#!/bin/sh\nexec bun {}\n", script.display()));
         let root = dir.path().to_owned();

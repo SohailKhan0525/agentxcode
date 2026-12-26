@@ -104,6 +104,12 @@ fn add(args: &McpAddArgs) -> error::Result<()> {
         std::env::current_dir()?
     };
     let path = config_path(&directory);
+    if path.is_symlink() || path.parent().is_some_and(Path::is_symlink) {
+        bail!("Refusing to edit a symlinked configuration: {}", path.display());
+    }
+    if directory.file_name().is_some_and(|name| name.eq_ignore_ascii_case(".opencode")) {
+        bail!("Refusing to write to .opencode");
+    }
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => "{}".to_owned(),
@@ -114,17 +120,24 @@ fn add(args: &McpAddArgs) -> error::Result<()> {
         &[Segment::Key("mcp".into()), Segment::Key("servers".into()), Segment::Key(args.name.clone())],
         Some(&server),
     )?;
-    std::fs::write(&path, edited)?;
+    // Replace a new private file atomically so even a pre-existing hard link
+    // cannot change a second application's configuration.
+    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let mut options = std::fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    opencode_util::busy::replace(&path, &temp, &options, edited.as_bytes())?;
     print(&format!("MCP server \"{}\" added to {}\n", args.name, path.display()))
 }
 
-/// `resolveConfigPath`: the first config file that exists, else `opencode.json` in `directory`.
+/// `resolveConfigPath`: the first config file that exists, else `agentxcode.json` in `directory`.
 fn config_path(directory: &Path) -> PathBuf {
     let candidates = [
-        directory.join("opencode.json"),
-        directory.join("opencode.jsonc"),
-        directory.join(".opencode").join("opencode.json"),
-        directory.join(".opencode").join("opencode.jsonc"),
+        directory.join("agentxcode.json"),
+        directory.join("agentxcode.jsonc"),
+        directory.join(".agentxcode").join("agentxcode.json"),
+        directory.join(".agentxcode").join("agentxcode.jsonc"),
     ];
     candidates.iter().find(|candidate| candidate.is_file()).unwrap_or(&candidates[0]).clone()
 }
@@ -142,7 +155,7 @@ fn auth(context: &Context, args: &McpAuthArgs) -> error::Result<()> {
     if name.is_none() && choices.is_empty() {
         prompt::log::warn("No OAuth-capable MCP servers configured");
         prompt::log::info(&format!(
-            "Remote MCP servers support OAuth by default. Add one with `opencode mcp add` or in opencode.json:\n{EXAMPLE}"
+            "Remote MCP servers support OAuth by default. Add one with `agentxcode mcp add` or in agentxcode.json:\n{EXAMPLE}"
         ));
         prompt::outro("Done");
         return Ok(());

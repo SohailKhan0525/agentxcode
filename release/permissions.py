@@ -78,7 +78,7 @@ def check(binary, home, server, approve):
         "models": {"sample": {}},
     }
     config = {"model": "loopback/sample", "providers": {"loopback": provider}}
-    (project / "opencode.json").write_text(json.dumps(config))
+    (project / "agentxcode.json").write_text(json.dumps(config))
     target = project / "note.txt"
     target.write_text("original")
     env = dict(PATH=os.environ["PATH"], HOME=str(home), TMPDIR=str(home), LANG="C.UTF-8", TERM="xterm-256color")

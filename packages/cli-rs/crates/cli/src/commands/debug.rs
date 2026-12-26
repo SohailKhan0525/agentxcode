@@ -2,7 +2,6 @@ use opencode_api::client::Client;
 use opencode_api::error::Error as ApiError;
 use opencode_api::generated::types::{AgentListInput, ConfigGetInput, DebugHeapDumpInput};
 use opencode_api::transport::{Reqwest, Transport};
-use opencode_local::channel::Channels;
 use opencode_local::paths::Paths;
 use opencode_service::connect::{self, Env, Options};
 use opencode_service::discover;
@@ -206,7 +205,7 @@ fn paths(args: &PathsArgs) -> error::Result<()> {
         std::fs::create_dir_all(directory)?;
     }
     paths.tmp = strip_verbatim(&paths.tmp.canonicalize()?.to_string_lossy()).as_ref().into();
-    let db = database(&paths.data);
+    let db = paths.data.join("rust-sessions").display().to_string();
     let show = |path: &Path| path.display().to_string();
     let entries = [
         ("home", show(&paths.home)),
@@ -237,28 +236,6 @@ fn paths(args: &PathsArgs) -> error::Result<()> {
     };
     let value = entries.iter().find(|(entry, _)| *entry == key).map(|(_, value)| value.as_str()).unwrap_or_default();
     print(&format!("{value}\n"))
-}
-
-fn database(data: &Path) -> String {
-    let filename = std::env::var("OPENCODE_DB").unwrap_or_else(|_| {
-        let channel = Channels::from_env().channel;
-        let disabled = matches!(std::env::var("OPENCODE_DISABLE_CHANNEL_DB").as_deref(), Ok("1" | "true"));
-        if disabled || matches!(channel.as_str(), "latest" | "dev" | "beta" | "next" | "prod") {
-            return "opencode.db".to_owned();
-        }
-        let safe: String = channel
-            .chars()
-            .map(|c| match c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
-                true => c,
-                false => '-',
-            })
-            .collect();
-        format!("opencode-{safe}.db")
-    });
-    if filename == ":memory:" {
-        return filename;
-    }
-    Flavor::NATIVE.resolve(&[&data.to_string_lossy(), &filename])
 }
 
 #[cfg(test)]

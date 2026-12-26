@@ -1,31 +1,93 @@
-# AgentXCode native CLI
+# AgentXCode 5.1.0 Rust preview
 
-The Rust client uses OpenTUI for rendering, animation, keyboard input and dialogs. It talks to the local TypeScript service over HTTP. See the [source setup](../../README.md) for dependencies and how to connect a model.
+This workspace builds two executables. `agentxcode` runs the Rust terminal interface with OpenTUI for rendering, input and animation. [`agentxcode-server`](crates/backend/src) runs the local Rust backend for sessions, providers and tools. The two communicate over authenticated loopback HTTP. The default service runs without Bun. The npm installer and launcher use Node.js.
 
-## Build and run
+## Start a session
 
-Run `bun run dev` from the repository root. The launcher builds the debug client and starts the matching service from this checkout. For a release build, run `bun run build:agentxcode`. Both commands use the workspace Cargo wrapper to prepare the native OpenTUI library and load `.cargo/config.toml`.
+See the [installation guide](../../release/npm/README.md) for the preview package, desktop builds and Android Termux targets. From your project directory, run `agentxcode --standalone` to close the service when you exit. For repeated use, run `agentxcode` and stop the background service with `agentxcode service stop` when finished.
 
-## Server
+1. Open `/connect` and enter your provider's API key, or set its supported environment variable before starting the service.
+2. Choose a model with `/models`. The bundled catalog excludes OpenCode Zen and Go. The available list can be empty until you connect a provider or configure an endpoint.
+3. Use **Plan** to inspect a project with read-only tools and **Build** to propose edits. Review each tool request before approving it.
+4. Use `/init` to ask the model for an `AGENTS.md` project guide, `/review` to request a code review and `/sessions` to resume work. Open `/help` for shortcuts.
 
-An explicit `AGENTXCODE_SERVER_BIN` selects the service. Use an absolute path to `packages/cli/src/agentxcode-server.ts` to start it with Bun, or set the path to a compatible service executable. The native binary also accepts the legacy `OPENCODE_TS_BIN` override. Without an override the binary looks for `agentxcode-server` next to itself and then on PATH.
+The backend supports OpenAI Chat Completions and Responses, Anthropic Messages and Gemini GenerateContent. Provider access and model capabilities vary. A remote endpoint receives your prompts, attachments and tool results.
 
-To open a project, run the built client from that directory with the service path set. Use `-c` to continue the last session. The native client and its local service share AgentXCode's storage. Read the [fork notes](../../FORK.md) before using an existing profile.
+### Try a local model
 
-## Editor
+Start your OpenAI-compatible model server first. Put this example in `agentxcode.json` in the project root, replacing the port and `sample` with the values from your server.
 
-rust-analyzer finds no project at the repository root. Open `packages/cli-rs`, or set
-`"rust-analyzer.linkedProjects": ["packages/cli-rs/Cargo.toml"]`.
+```json
+{
+  "providers": {
+    "loopback": {
+      "name": "Local server",
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "settings": { "baseURL": "http://127.0.0.1:8080/v1" },
+      "models": { "sample": {} }
+    }
+  }
+}
+```
 
-## Plugins
+```sh
+agentxcode models
+agentxcode run -m loopback/sample "Hello"
+```
 
-The client runs the TypeScript TUI plugins on its own Bun process. It also runs script plugins in its own process:
-a directory with a `plugin.toml` and an `init.js`, in a confined JavaScript.
+Listing a model checks configuration. Sending a prompt tests connectivity. If the server refuses the connection, check its listening address and port. The backend requires HTTPS for remote endpoints and allows HTTP on loopback. Model weights are separate.
 
-- [`docs/plugins.md`](docs/plugins.md): how plugins work and how to write one.
-- [`docs/plugin-abi.md`](docs/plugin-abi.md): the full plugin contract.
+## Configuration and isolation
 
-## More
+AgentXCode keeps separate directories under the XDG roots. The table shows the default paths when the XDG variables are unset.
 
-- [`docs/architecture.md`](docs/architecture.md): the crates, the server connection, the store, and the TUI.
-- [`docs/testing.md`](docs/testing.md): the parity suites against the TypeScript client and the other checks.
+| Purpose | Default location |
+| --- | --- |
+| User configuration | `~/.config/agentxcode/agentxcode.json` or `agentxcode.jsonc` |
+| Project configuration | `agentxcode.json` or `agentxcode.jsonc` in the project or its `.agentxcode/` directory |
+| Credentials | `~/.local/share/agentxcode/native-credentials.json` |
+| Session transcripts | `~/.local/share/agentxcode/rust-sessions/` |
+| Service registration and terminal state | `~/.local/state/agentxcode/` |
+
+The backend skips project `opencode.json`, `opencode.jsonc` and `.opencode/`. It can read legacy settings from `opencode.json` or `opencode.jsonc` inside AgentXCode's own user configuration directory. Copy any project settings you want to retain into the corresponding AgentXCode file. Review custom endpoints before sending prompts.
+
+- `AGENTXCODE_CONFIG` selects an additional trusted configuration file. `AGENTXCODE_CONFIG_CONTENT` supplies inline JSON or JSONC.
+- `AGENTXCODE_DISABLE_PROJECT_CONFIG=1` skips project provider settings, commands and skills. Restart a running service after changing environment variables.
+- Project-defined endpoints cannot inherit saved credentials or expand environment secrets. Keep keys out of project files. Saved API keys are local JSON with restricted permissions on Unix. The file is unencrypted.
+- Native file tools restrict paths to the project and block sensitive files, including OpenCode settings, AgentXCode credentials, service registrations and session files. The optional Build shell requires `AGENTXCODE_ALLOW_SHELL=1`. Approved shell commands run with your OS permissions and can access files outside the project.
+
+## Markdown commands and skills
+
+Create `.agentxcode/commands/explain.md` containing `Explain $ARGUMENTS and cite the relevant files.` Then run `/explain the startup sequence`. Templates support `$ARGUMENTS` and numbered arguments such as `$1`. Shell substitutions stay literal.
+
+Place a skill in `.agentxcode/skills/<name>/SKILL.md`. Shared `.agents/skills/` directories in the project and home directory are also supported. User-wide commands and skills go under `commands/` and `skills/` in the AgentXCode configuration directory. The backend adds skill content to a prompt only when you select that skill.
+
+## Moving from 5.0
+
+Back up your profile and export important conversations with the old CLI before switching. The Rust backend leaves the previous SQLite database untouched. Reconnect providers and import each conversation from its destination project. Replace `SESSION_ID` with an ID from the list.
+
+```sh
+agentxcode session list
+agentxcode session export SESSION_ID > conversation.json
+```
+
+After installing the preview, run `agentxcode session import conversation.json`. Import preserves completed history, rejects duplicate session IDs and discards pending work and approvals. Keep exports private. The `--sanitize` export option removes message content and identifying metadata for diagnostics.
+
+## Preview limitations
+
+Some commands in the existing TUI require backend features still missing in this preview. These include OAuth sign-in, MCP servers, third-party server plugins, persistent terminals, background jobs and automatic file rollback. Use Git to restore file edits. The [plugin](docs/plugins.md) and [architecture](docs/architecture.md) guides cover the broader upstream implementation.
+
+## Build and test
+
+Follow the [source setup](../../README.md) and run these commands from the repository root. The Bun wrapper prepares the native OpenTUI library and loads the workspace Cargo settings.
+
+```sh
+bun run dev --standalone
+bun run build:agentxcode
+bun run --cwd packages/cli-rs cargo test --locked -p agentxcode-server
+bun run --cwd packages/cli-rs cargo test --locked -p agentxcode-server --features wire-tests
+```
+
+Keep the release executables together in `packages/cli-rs/target/release/` or your configured Cargo target directory. The client looks for the sibling service before searching `PATH`. Set `AGENTXCODE_SERVER_BIN` to an absolute path to test another trusted service executable.
+
+For rust-analyzer, open `packages/cli-rs` or add `"rust-analyzer.linkedProjects": ["packages/cli-rs/Cargo.toml"]` to your editor settings. See [testing](docs/testing.md) for the client suites.
