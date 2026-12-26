@@ -1,0 +1,443 @@
+source	provider	id	type_or_protocol	display_name	upstream_status
+bundled	opencode	amazon-ergo-1.0	chat	Amazon Ergo 1.0	-
+bundled	opencode	beam-free	chat	Beam Free	deprecated
+bundled	opencode	bge-m3	embedding	BGE M3	-
+bundled	opencode	big-pickle	chat	Big Pickle	-
+bundled	opencode	cat-jam-free	chat	Cat Jam Free	deprecated
+bundled	opencode	claude-3-5-haiku	chat	Claude Haiku 3.5	deprecated
+bundled	opencode	claude-fable-5	chat	Claude Fable 5	-
+bundled	opencode	claude-fable-5-1	chat	Claude Fable 5.1	-
+bundled	opencode	claude-fable-5-2	chat	Claude Fable 5.2	-
+bundled	opencode	claude-haiku-4-5	chat	Claude Haiku 4.5	-
+bundled	opencode	claude-haiku-5-5	chat	Claude Haiku 5.5	-
+bundled	opencode	claude-opus-4-1	chat	Claude Opus 4.1	deprecated
+bundled	opencode	claude-opus-4-5	chat	Claude Opus 4.5	-
+bundled	opencode	claude-opus-4-6	chat	Claude Opus 4.6	-
+bundled	opencode	claude-opus-4-7	chat	Claude Opus 4.7	-
+bundled	opencode	claude-opus-4-8	chat	Claude Opus 4.8	-
+bundled	opencode	claude-opus-5	chat	Claude Opus 5	-
+bundled	opencode	claude-opus-5-5	chat	Claude Opus 5.5	-
+bundled	opencode	claude-opus-5-6	chat	Claude Opus 5.6	-
+bundled	opencode	claude-sonnet-4	chat	Claude Sonnet 4	deprecated
+bundled	opencode	claude-sonnet-4-5	chat	Claude Sonnet 4.5	deprecated
+bundled	opencode	claude-sonnet-4-6	chat	Claude Sonnet 4.6	-
+bundled	opencode	claude-sonnet-5	chat	Claude Sonnet 5	-
+bundled	opencode	claude-sonnet-5-5	chat	Claude Sonnet 5.5	-
+bundled	opencode	claude-sonnet-5-6	chat	Claude Sonnet 5.6	-
+bundled	opencode	codestral-embed	embedding	Codestral Embed	-
+bundled	opencode	cohere-embed-v5-fast	embedding	Embed 5 Fast	-
+bundled	opencode	cohere-embed-v5-pro	embedding	Embed 5 Pro	-
+bundled	opencode	crouton-alpha-free	chat	Crouton Alpha Free	deprecated
+bundled	opencode	deepseek-v4-flash	chat	DeepSeek V4 Flash	deprecated
+bundled	opencode	deepseek-v4-flash-free	chat	DeepSeek V4 Flash Free	deprecated
+bundled	opencode	deepseek-v4-flash-vision-exp	chat	DeepSeek V4 Flash Vision Exp	deprecated
+bundled	opencode	deepseek-v4-pro	chat	DeepSeek V4 Pro	-
+bundled	opencode	deepseek-v4.1-flash	chat	DeepSeek V4.1 Flash 1214	-
+bundled	opencode	deepseek-v4.1-flash-fast	chat	DeepSeek V4.1 Flash 1214 Fast	-
+bundled	opencode	deepseek-v4.1-flash-free	chat	DeepSeek V4.1 Flash 1214 Free	-
+bundled	opencode	deepseek-v4.1-flash-ultra-fast	chat	DeepSeek V4.1 Flash 1214 Ultra Fast	-
+bundled	opencode	exo-free	chat	Exo Free	deprecated
+bundled	opencode	fledge-alpha-free	chat	Fledge Alpha Free	deprecated
+bundled	opencode	flint-40b-free	chat	Flint 40B Free	deprecated
+bundled	opencode	flint-v1.1-free	chat	Flint 1.1 Free	-
+bundled	opencode	gemini-3-flash	chat	Gemini 3 Flash	deprecated
+bundled	opencode	gemini-3-pro	chat	Gemini 3 Pro	deprecated
+bundled	opencode	gemini-3.1-pro	chat	Gemini 3.1 Pro Preview	deprecated
+bundled	opencode	gemini-3.5-flash	chat	Gemini 3.5 Flash	-
+bundled	opencode	gemini-3.5-flash-lite	chat	Gemini 3.5 Flash Lite	-
+bundled	opencode	gemini-3.6-flash	chat	Gemini 3.6 Flash	-
+bundled	opencode	gemini-3.7-flash	chat	Gemini 3.7 Flash	-
+bundled	opencode	gemini-3.8-flash	chat	Gemini 3.8 Flash	-
+bundled	opencode	gemini-3.8-flash-lite-tts	speech	Gemini 3.8 Flash Lite TTS	-
+bundled	opencode	gemini-3.8-flash-tts	speech	Gemini 3.8 Flash TTS	-
+bundled	opencode	gemini-4-argon	chat	Gemini 4 Argon	-
+bundled	opencode	gemini-4-carbon	chat	Gemini 4 Carbon	-
+bundled	opencode	gemini-4-hydrogen	chat	Gemini 4 Hydrogen	-
+bundled	opencode	gemini-4-neon	chat	Gemini 4 Neon	-
+bundled	opencode	gemini-decision-1	decision	Gemini Decision 1	-
+bundled	opencode	gemini-decision-2	decision	Gemini Decision 2	-
+bundled	opencode	gemini-embedding-001	embedding	Gemini Embedding 001	-
+bundled	opencode	gemini-embedding-2	embedding	Gemini Embedding 2	-
+bundled	opencode	gemini-helium	chat	Gemini Helium	-
+bundled	opencode	gemini-nano-banana-2.1	image	Nano Banana 2.1	-
+bundled	opencode	gemini-nano-banana-3	image	Nano Banana 3	-
+bundled	opencode	gemini-omni-1.2-flash	video	Gemini Omni 1.2 Flash	-
+bundled	opencode	gemini-transcribe-1	transcription	Gemini Transcribe 1	-
+bundled	opencode	glm-4.6	chat	GLM-4.6	deprecated
+bundled	opencode	glm-4.7	chat	GLM-4.7	deprecated
+bundled	opencode	glm-4.7-free	chat	GLM-4.7 Free	deprecated
+bundled	opencode	glm-5	chat	GLM-5	deprecated
+bundled	opencode	glm-5-free	chat	GLM-5 Free	deprecated
+bundled	opencode	glm-5.1	chat	GLM-5.1	deprecated
+bundled	opencode	glm-5.2	chat	GLM-5.2	deprecated
+bundled	opencode	glm-5.3	chat	GLM-5.3	-
+bundled	opencode	glm-5.3-fast	chat	GLM-5.3 Fast	-
+bundled	opencode	glm-5.3-flash	chat	GLM-5.3-Flash	-
+bundled	opencode	glm-5.3-flash-free	chat	GLM-5.3-Flash Free	deprecated
+bundled	opencode	gpt-5	chat	GPT-5	-
+bundled	opencode	gpt-5-codex	chat	GPT-5 Codex	-
+bundled	opencode	gpt-5-nano	chat	GPT-5 Nano	-
+bundled	opencode	gpt-5.1	chat	GPT-5.1	-
+bundled	opencode	gpt-5.1-codex	chat	GPT-5.1 Codex	-
+bundled	opencode	gpt-5.1-codex-max	chat	GPT-5.1 Codex Max	-
+bundled	opencode	gpt-5.1-codex-mini	chat	GPT-5.1 Codex Mini	-
+bundled	opencode	gpt-5.2	chat	GPT-5.2	-
+bundled	opencode	gpt-5.2-codex	chat	GPT-5.2 Codex	-
+bundled	opencode	gpt-5.3-codex	chat	GPT-5.3 Codex	-
+bundled	opencode	gpt-5.3-codex-spark	chat	GPT-5.3 Codex Spark	-
+bundled	opencode	gpt-5.4	chat	GPT-5.4	-
+bundled	opencode	gpt-5.4-mini	chat	GPT-5.4 Mini	-
+bundled	opencode	gpt-5.4-nano	chat	GPT-5.4 Nano	-
+bundled	opencode	gpt-5.4-pro	chat	GPT-5.4 Pro	-
+bundled	opencode	gpt-5.5	chat	GPT-5.5	-
+bundled	opencode	gpt-5.5-pro	chat	GPT-5.5 Pro	-
+bundled	opencode	gpt-5.6-luna	chat	GPT-5.6 Luna	-
+bundled	opencode	gpt-5.6-sol	chat	GPT-5.6 Sol	-
+bundled	opencode	gpt-5.6-terra	chat	GPT-5.6 Terra	-
+bundled	opencode	gpt-6-astra	chat	GPT-6 Astra	-
+bundled	opencode	gpt-6-luna	chat	GPT-6 Luna	-
+bundled	opencode	gpt-6-luna-decision	decision	GPT-6 Luna Decision	-
+bundled	opencode	gpt-6-sol	chat	GPT-6 Sol	-
+bundled	opencode	gpt-6.1-sol	chat	GPT-6.1 Sol	-
+bundled	opencode	gpt-6.2-astra	chat	GPT-6.2 Astra	-
+bundled	opencode	gpt-6.2-sol	chat	GPT-6.2 Sol	-
+bundled	opencode	gpt-6.3-astra	chat	GPT-6.3 Astra	-
+bundled	opencode	gpt-image-2.5-sunburst	image	GPT Image 2.5 Sunburst	-
+bundled	opencode	gpt-live-1	realtime	GPT-Live 1	-
+bundled	opencode	gpt-live-1.1	realtime	GPT-Live 1.1	-
+bundled	opencode	gpt-transcribe	transcription	GPT-Transcribe	-
+bundled	opencode	grok-4.5	chat	Grok 4.5	-
+bundled	opencode	grok-4.6	chat	Grok 4.6	-
+bundled	opencode	grok-4.7	chat	Grok 4.7	-
+bundled	opencode	grok-build-0.1	chat	Grok Build 0.1	-
+bundled	opencode	grok-code	chat	Grok Code Fast 1	deprecated
+bundled	opencode	grok-imagine-image-2.0	image	Grok Imagine Image 2.0	-
+bundled	opencode	grok-imagine-video-1.5	video	Grok Imagine Video 1.5	-
+bundled	opencode	grok-imagine-video-1.5-lite	video	Grok Imagine Video 1.5 Lite	-
+bundled	opencode	grok-voice-transcribe-2.0	transcription	Grok Voice Transcribe 2.0	-
+bundled	opencode	grok-voice-tts-1.0	speech	Grok Voice TTS 1.0	-
+bundled	opencode	hy3-free	chat	Hy3 Free	deprecated
+bundled	opencode	hy3-preview-free	chat	Hy3 preview Free	deprecated
+bundled	opencode	hy4	chat	Hy4	-
+bundled	opencode	hy4-flash-free	chat	Hy4 flash Free	-
+bundled	opencode	iceman-free	chat	Iceman Free	-
+bundled	opencode	inkling-2-small-free	chat	Inkling 2 Small Free	deprecated
+bundled	opencode	jev-1.13	decision	Jev 1.13	-
+bundled	opencode	jev-1.13-free	decision	Jev 1.13 Free	-
+bundled	opencode	jev-1.14	decision	Jev 1.14	-
+bundled	opencode	jev-1.16	decision	Jev 1.16	-
+bundled	opencode	kimi-k2	chat	Kimi K2	deprecated
+bundled	opencode	kimi-k2-thinking	chat	Kimi K2 Thinking	deprecated
+bundled	opencode	kimi-k2.5	chat	Kimi K2.5	deprecated
+bundled	opencode	kimi-k2.5-free	chat	Kimi K2.5 Free	deprecated
+bundled	opencode	kimi-k2.6	chat	Kimi K2.6	deprecated
+bundled	opencode	kimi-k3	chat	Kimi K3	-
+bundled	opencode	kimi-k3.1-pro	chat	Kimi K3.1 Pro	-
+bundled	opencode	kimi-k3.1-pro-fast	chat	Kimi K3.1 Pro Fast	-
+bundled	opencode	kokoro-82m	speech	Kokoro 82M	-
+bundled	opencode	laguna-s-2.1-free	chat	Laguna S 2.1 Free	deprecated
+bundled	opencode	ling-2.6-flash-free	chat	Ling 2.6 Flash Free	deprecated
+bundled	opencode	ling-3.0-flash-fin-free	chat	Ling 3.0 Flash Fin Free	deprecated
+bundled	opencode	ling-3.0-flash-free	chat	Ling-3.0-flash Free	deprecated
+bundled	opencode	ling-3.0-tiny-free	chat	Ling-3.0-tiny Free	deprecated
+bundled	opencode	ling-3.1-flash-free	chat	Ling 3.1 Flash Free	deprecated
+bundled	opencode	ll-alpha-free	chat	LL Alpha Free	deprecated
+bundled	opencode	longcat-2.0-free	chat	LongCat-2.0 Free	deprecated
+bundled	opencode	longcat-2.5-free	chat	LongCat 2.5 Free	deprecated
+bundled	opencode	longcat-2.5-preview-free	chat	LongCat 2.5 Preview Free	deprecated
+bundled	opencode	mimo-v2-flash-free	chat	MiMo V2 Flash Free	deprecated
+bundled	opencode	mimo-v2-omni-free	chat	MiMo V2 Omni Free	deprecated
+bundled	opencode	mimo-v2-pro-free	chat	MiMo V2 Pro Free	deprecated
+bundled	opencode	mimo-v2.5-free	chat	MiMo V2.5 Free	deprecated
+bundled	opencode	mimo-v2.6-flash-free	chat	MiMo-V2.6-Flash Free	-
+bundled	opencode	minimax-h3-highspeed	video	MiniMax H3 Highspeed	-
+bundled	opencode	minimax-h3-image	image	MiniMax H3 Image	-
+bundled	opencode	minimax-h3-lite	video	MiniMax H3 Lite	-
+bundled	opencode	minimax-h3-video	video	MiniMax H3	-
+bundled	opencode	minimax-m2.1	chat	MiniMax-M2.1	deprecated
+bundled	opencode	minimax-m2.1-free	chat	MiniMax-M2.1 Free	deprecated
+bundled	opencode	minimax-m2.5	chat	MiniMax-M2.5	-
+bundled	opencode	minimax-m2.5-free	chat	MiniMax-M2.5 Free	deprecated
+bundled	opencode	minimax-m2.7	chat	MiniMax-M2.7	-
+bundled	opencode	minimax-m3	chat	MiniMax-M3	-
+bundled	opencode	minimax-m3-free	chat	MiniMax-M3 Free	deprecated
+bundled	opencode	minimax-m3.1-flash	chat	MiniMax M3.1 Flash	-
+bundled	opencode	minimax-m3.1-flash-free	chat	MiniMax M3.1 Flash Free	deprecated
+bundled	opencode	mistral-embed	embedding	Mistral Embed	-
+bundled	opencode	mistral-large-4	chat	Mistral Large 4	-
+bundled	opencode	muse-ember-1.0	chat	Muse Ember 1.0	-
+bundled	opencode	muse-ember-1.1	chat	Muse Ember 1.1	-
+bundled	opencode	muse-ember-1.1-free	chat	Muse Ember 1.1 Free	-
+bundled	opencode	muse-image-2.0	image	Muse Image 2	-
+bundled	opencode	muse-spark-1.2	chat	Muse Spark 1.2	-
+bundled	opencode	muse-spark-1.2-contributor-free	chat	Muse Spark 1.2 Free	deprecated
+bundled	opencode	muse-spark-1.3	chat	Muse Spark 1.3	-
+bundled	opencode	muse-spark-1.3-contributor-free	chat	Muse Spark 1.3 Free	deprecated
+bundled	opencode	muse-video-2.0	video	Muse Video 2	-
+bundled	opencode	muse-wonder-1.0	chat	Muse Wonder	-
+bundled	opencode	nemotron-3-super-free	chat	Nemotron 3 Super Free	deprecated
+bundled	opencode	nemotron-3-ultra-free	chat	Nemotron 3 Ultra Free	deprecated
+bundled	opencode	nemotron-3.5-lightning-free	chat	Nemotron 3.5 Lightning Free	-
+bundled	opencode	nemotron-3.5-super-vl	chat	Nemotron 3.5 Super VL	-
+bundled	opencode	nemotron-3.5-super-vl-free	chat	Nemotron 3.5 Super VL Free	-
+bundled	opencode	north-mini-code-free	chat	North Mini Code Free	deprecated
+bundled	opencode	pulse-alpha-free	chat	Pulse Alpha Free	deprecated
+bundled	opencode	qwen3-coder	chat	Qwen3 Coder	deprecated
+bundled	opencode	qwen3-embedding-8b	embedding	Qwen3 Embedding 8B	-
+bundled	opencode	qwen3.5-plus	chat	Qwen3.5 Plus	-
+bundled	opencode	qwen3.6-plus	chat	Qwen3.6 Plus	-
+bundled	opencode	qwen3.6-plus-free	chat	Qwen3.6 Plus Free	deprecated
+bundled	opencode	qwen3.8-flash	chat	Qwen3.8 Flash	-
+bundled	opencode	qwen3.8-max	chat	Qwen3.8 Max	-
+bundled	opencode	qwen3.8-omni-flash	chat	Qwen3.8 Omni Flash	-
+bundled	opencode	qwen4-max-free	chat	Qwen4 Max Free	deprecated
+bundled	opencode	ring-2.6-1t-free	chat	Ring 2.6 1T Free	deprecated
+bundled	opencode	seaglass-alpha-free	chat	Seaglass Alpha Free	deprecated
+bundled	opencode	seedance-2.5	video	Seedance 2.5	-
+bundled	opencode	seedance-2.5-flash	video	Seedance 2.5 Flash	-
+bundled	opencode	seedream-5.5	image	Seedream 5.5	-
+bundled	opencode	sonic-3	speech	Sonic 3	-
+bundled	opencode	space-bunny-free	chat	Space Bunny Free	deprecated
+bundled	opencode	step-5-preview-free	chat	Step 5 Preview Free	deprecated
+bundled	opencode	subq-savant-1.4-free	chat	SubQ Savant 1.4 Free	beta
+bundled	opencode	text-embedding-3-large	embedding	text-embedding-3-large	-
+bundled	opencode	text-embedding-3-small	embedding	text-embedding-3-small	-
+bundled	opencode	tidepool-alpha-free	chat	Tidepool Alpha Free	deprecated
+bundled	opencode	tinsel-alpha-free	chat	Tinsel Alpha Free	deprecated
+bundled	opencode	trinity-large-preview-free	chat	Trinity Large Preview	deprecated
+bundled	opencode	veo-3.1	video	Veo 3.1	-
+bundled	opencode	veo-3.1-fast	video	Veo 3.1 Fast	-
+bundled	opencode	voxtral-mini-transcribe-3	transcription	Voxtral Mini Transcribe 3	-
+bundled	opencode	voxtral-small-transcribe-3	transcription	Voxtral Small Transcribe 3	-
+bundled	opencode	voxtral-tts-3	speech	Voxtral TTS 3	-
+bundled	opencode	voyage-4	embedding	voyage-4	-
+bundled	opencode	voyage-code-4	embedding	voyage-code-4	-
+bundled	opencode	whisper-large-v3	transcription	Whisper 3 Large	-
+bundled	opencode	whisper-large-v3-turbo	transcription	Whisper Large v3 Turbo	-
+bundled	opencode	x-preview-f-free	chat	Ox Alpha Free (Unlimited)	deprecated
+bundled	opencode-go	beam-contributor	chat	Beam Contributor	-
+bundled	opencode-go	beam-free	chat	Beam Free	deprecated
+bundled	opencode-go	cat-jam-free	chat	Cat Jam Free	deprecated
+bundled	opencode-go	claude-haiku-5-5	chat	Claude Haiku 5.5	-
+bundled	opencode-go	crouton-alpha-free	chat	Crouton Alpha Free	deprecated
+bundled	opencode-go	deepseek-v4-pro	chat	DeepSeek V4 Pro	-
+bundled	opencode-go	deepseek-v4.1-flash	chat	DeepSeek V4.1 Flash 1214	-
+bundled	opencode-go	deepseek-v4.1-flash-fast	chat	DeepSeek V4.1 Flash 1214 Fast	-
+bundled	opencode-go	gemini-4-argon	chat	Gemini 4 Argon	-
+bundled	opencode-go	gemini-4-argon-contributor	chat	Gemini 4 Argon Contributor	deprecated
+bundled	opencode-go	gemini-decision-1	decision	Gemini Decision 1	-
+bundled	opencode-go	gemini-decision-2	decision	Gemini Decision 2	-
+bundled	opencode-go	gemini-embedding-2	embedding	Gemini Embedding 2	-
+bundled	opencode-go	glm-5.2	chat	GLM-5.2	deprecated
+bundled	opencode-go	glm-5.3	chat	GLM-5.3	-
+bundled	opencode-go	glm-5.3-fast	chat	GLM-5.3 Fast	-
+bundled	opencode-go	glm-5.3-flash	chat	GLM-5.3-Flash	-
+bundled	opencode-go	glm-5.4	chat	GLM-5.4	-
+bundled	opencode-go	gpt-5.6-luna	chat	GPT-5.6 Luna	-
+bundled	opencode-go	gpt-6-luna	chat	GPT-6 Luna	-
+bundled	opencode-go	gpt-6-luna-decision	decision	GPT-6 Luna Decision	-
+bundled	opencode-go	grok-4.7	chat	Grok 4.7	-
+bundled	opencode-go	hungerg-free	chat	HungerG Free	deprecated
+bundled	opencode-go	hy3	chat	Hy3	deprecated
+bundled	opencode-go	hy4	chat	Hy4	-
+bundled	opencode-go	hy4-flash	chat	Hy4 flash	-
+bundled	opencode-go	hy4-preview	chat	Hy4 preview	deprecated
+bundled	opencode-go	iceman-contributor-free	chat	Iceman Contributor Free	-
+bundled	opencode-go	jev-1.14	decision	Jev 1.14	-
+bundled	opencode-go	jev-1.16	decision	Jev 1.16	-
+bundled	opencode-go	kimi-k3	chat	Kimi K3	-
+bundled	opencode-go	kimi-k3.1-pro	chat	Kimi K3.1 Pro	-
+bundled	opencode-go	kimi-k3.1-pro-fast	chat	Kimi K3.1 Pro Fast	-
+bundled	opencode-go	longcat-2.0	chat	LongCat-2.0	deprecated
+bundled	opencode-go	longcat-2.5	chat	LongCat-2.5	-
+bundled	opencode-go	longcat-2.5-free	chat	LongCat 2.5 Free	deprecated
+bundled	opencode-go	longcat-2.5-preview-free	chat	LongCat 2.5 Preview Free	deprecated
+bundled	opencode-go	mimo-v2.5	chat	MiMo V2.5	deprecated
+bundled	opencode-go	mimo-v2.5-pro	chat	MiMo V2.5 Pro	deprecated
+bundled	opencode-go	mimo-v2.6-flash	chat	MiMo-V2.6-Flash	-
+bundled	opencode-go	mimo-v2.6-pro	chat	MiMo-V2.6-Pro	-
+bundled	opencode-go	minimax-m2.7	chat	MiniMax-M2.7	deprecated
+bundled	opencode-go	minimax-m3	chat	MiniMax-M3	-
+bundled	opencode-go	minimax-m3.1-flash	chat	MiniMax M3.1 Flash	-
+bundled	opencode-go	minimax-m3.1-flash-free	chat	MiniMax M3.1 Flash Free	deprecated
+bundled	opencode-go	minimax-m4	chat	MiniMax M4	-
+bundled	opencode-go	muse-ember-1.1	chat	Muse Ember 1.1	-
+bundled	opencode-go	muse-ember-1.1-free	chat	Muse Ember 1.1 Free	deprecated
+bundled	opencode-go	muse-spark-1.2-contributor	chat	Muse Spark 1.2 Contributor	deprecated
+bundled	opencode-go	muse-spark-1.3-contributor	chat	Muse Spark 1.3 Contributor	deprecated
+bundled	opencode-go	qwen3-embedding-8b	embedding	Qwen3 Embedding 8B	-
+bundled	opencode-go	qwen3.7-plus	chat	Qwen3.7 Plus	-
+bundled	opencode-go	qwen3.8-flash	chat	Qwen3.8 Flash	-
+bundled	opencode-go	qwen3.8-max	chat	Qwen3.8 Max	-
+bundled	opencode-go	qwen4-max	chat	Qwen4 Max	-
+bundled	opencode-go	space-bunny	chat	Space Bunny	deprecated
+bundled	opencode-go	step-5	chat	Step 5	-
+bundled	opencode-go	step-5-preview	chat	Step 5 Preview	deprecated
+bundled	opencode-go	step-5-preview-free	chat	Step 5 Preview Free	deprecated
+bundled	opencode-go	subq-savant-1.4-free	chat	SubQ Savant 1.4 Free	beta
+bundled	opencode-go	text-embedding-3-small	embedding	text-embedding-3-small	-
+sdk-ts-and-rust	opencode	amazon-ergo-1.0	chat-completions	-	-
+sdk-ts-and-rust	opencode	beam-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	big-pickle	chat-completions	-	-
+sdk-ts-and-rust	opencode	cat-jam-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	deepseek-v4-flash	chat-completions	-	-
+sdk-ts-and-rust	opencode	deepseek-v4-flash-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	deepseek-v4-flash-vision-exp	chat-completions	-	-
+sdk-ts-and-rust	opencode	deepseek-v4-pro	chat-completions	-	-
+sdk-ts-and-rust	opencode	deepseek-v4.1-flash	chat-completions	-	-
+sdk-ts-and-rust	opencode	deepseek-v4.1-flash-fast	chat-completions	-	-
+sdk-ts-and-rust	opencode	deepseek-v4.1-flash-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	deepseek-v4.1-flash-ultra-fast	chat-completions	-	-
+sdk-ts-and-rust	opencode	exo-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	fledge-alpha-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	flint-40b-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	flint-v1.1-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	glm-4.6	chat-completions	-	-
+sdk-ts-and-rust	opencode	glm-4.7	chat-completions	-	-
+sdk-ts-and-rust	opencode	glm-4.7-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	glm-5	chat-completions	-	-
+sdk-ts-and-rust	opencode	glm-5-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	glm-5.1	chat-completions	-	-
+sdk-ts-and-rust	opencode	glm-5.2	chat-completions	-	-
+sdk-ts-and-rust	opencode	glm-5.3	chat-completions	-	-
+sdk-ts-and-rust	opencode	glm-5.3-fast	chat-completions	-	-
+sdk-ts-and-rust	opencode	glm-5.3-flash	chat-completions	-	-
+sdk-ts-and-rust	opencode	glm-5.3-flash-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	grok-code	chat-completions	-	-
+sdk-ts-and-rust	opencode	hy3-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	hy3-preview-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	hy4	chat-completions	-	-
+sdk-ts-and-rust	opencode	hy4-flash-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	iceman-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	inkling-2-small-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	kimi-k2	chat-completions	-	-
+sdk-ts-and-rust	opencode	kimi-k2-thinking	chat-completions	-	-
+sdk-ts-and-rust	opencode	kimi-k2.5	chat-completions	-	-
+sdk-ts-and-rust	opencode	kimi-k2.5-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	kimi-k2.6	chat-completions	-	-
+sdk-ts-and-rust	opencode	kimi-k3	chat-completions	-	-
+sdk-ts-and-rust	opencode	kimi-k3.1-pro	chat-completions	-	-
+sdk-ts-and-rust	opencode	kimi-k3.1-pro-fast	chat-completions	-	-
+sdk-ts-and-rust	opencode	laguna-s-2.1-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	ling-2.6-flash-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	ling-3.0-flash-fin-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	ling-3.0-flash-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	ling-3.0-tiny-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	ling-3.1-flash-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	ll-alpha-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	longcat-2.0-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	longcat-2.5-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	longcat-2.5-preview-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	mimo-v2-flash-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	mimo-v2-omni-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	mimo-v2-pro-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	mimo-v2.5-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	mimo-v2.6-flash-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	minimax-m2.1	chat-completions	-	-
+sdk-ts-and-rust	opencode	minimax-m2.5	chat-completions	-	-
+sdk-ts-and-rust	opencode	minimax-m2.7	chat-completions	-	-
+sdk-ts-and-rust	opencode	minimax-m3	chat-completions	-	-
+sdk-ts-and-rust	opencode	minimax-m3.1-flash	chat-completions	-	-
+sdk-ts-and-rust	opencode	minimax-m3.1-flash-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	nemotron-3-super-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	nemotron-3-ultra-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	nemotron-3.5-lightning-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	nemotron-3.5-super-vl	chat-completions	-	-
+sdk-ts-and-rust	opencode	nemotron-3.5-super-vl-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	north-mini-code-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	pulse-alpha-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	qwen3-coder	chat-completions	-	-
+sdk-ts-and-rust	opencode	qwen3.8-max	chat-completions	-	-
+sdk-ts-and-rust	opencode	qwen3.8-omni-flash	chat-completions	-	-
+sdk-ts-and-rust	opencode	ring-2.6-1t-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	seaglass-alpha-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	space-bunny-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	step-5-preview-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	tidepool-alpha-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	trinity-large-preview-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	x-preview-f-free	chat-completions	-	-
+sdk-ts-and-rust	opencode	gemini-3-flash	generate-content	-	-
+sdk-ts-and-rust	opencode	gemini-3-pro	generate-content	-	-
+sdk-ts-and-rust	opencode	gemini-3.1-pro	generate-content	-	-
+sdk-ts-and-rust	opencode	gemini-nano-banana-2.1	generate-content	-	-
+sdk-ts-and-rust	opencode	gemini-nano-banana-3	generate-content	-	-
+sdk-ts-and-rust	opencode	gemini-3.5-flash	interactions	-	-
+sdk-ts-and-rust	opencode	gemini-3.5-flash-lite	interactions	-	-
+sdk-ts-and-rust	opencode	gemini-3.6-flash	interactions	-	-
+sdk-ts-and-rust	opencode	gemini-3.7-flash	interactions	-	-
+sdk-ts-and-rust	opencode	gemini-3.8-flash	interactions	-	-
+sdk-ts-and-rust	opencode	gemini-4-argon	interactions	-	-
+sdk-ts-and-rust	opencode	gemini-4-carbon	interactions	-	-
+sdk-ts-and-rust	opencode	gemini-4-hydrogen	interactions	-	-
+sdk-ts-and-rust	opencode	gemini-4-neon	interactions	-	-
+sdk-ts-and-rust	opencode	gemini-helium	interactions	-	-
+sdk-ts-and-rust	opencode	claude-3-5-haiku	messages	-	-
+sdk-ts-and-rust	opencode	claude-fable-5	messages	-	-
+sdk-ts-and-rust	opencode	claude-fable-5-1	messages	-	-
+sdk-ts-and-rust	opencode	claude-fable-5-2	messages	-	-
+sdk-ts-and-rust	opencode	claude-haiku-4-5	messages	-	-
+sdk-ts-and-rust	opencode	claude-haiku-5-5	messages	-	-
+sdk-ts-and-rust	opencode	claude-opus-4-1	messages	-	-
+sdk-ts-and-rust	opencode	claude-opus-4-5	messages	-	-
+sdk-ts-and-rust	opencode	claude-opus-4-6	messages	-	-
+sdk-ts-and-rust	opencode	claude-opus-4-7	messages	-	-
+sdk-ts-and-rust	opencode	claude-opus-4-8	messages	-	-
+sdk-ts-and-rust	opencode	claude-opus-5	messages	-	-
+sdk-ts-and-rust	opencode	claude-opus-5-5	messages	-	-
+sdk-ts-and-rust	opencode	claude-opus-5-6	messages	-	-
+sdk-ts-and-rust	opencode	claude-sonnet-4	messages	-	-
+sdk-ts-and-rust	opencode	claude-sonnet-4-5	messages	-	-
+sdk-ts-and-rust	opencode	claude-sonnet-4-6	messages	-	-
+sdk-ts-and-rust	opencode	claude-sonnet-5	messages	-	-
+sdk-ts-and-rust	opencode	claude-sonnet-5-5	messages	-	-
+sdk-ts-and-rust	opencode	claude-sonnet-5-6	messages	-	-
+sdk-ts-and-rust	opencode	minimax-m2.1-free	messages	-	-
+sdk-ts-and-rust	opencode	minimax-m2.5-free	messages	-	-
+sdk-ts-and-rust	opencode	minimax-m3-free	messages	-	-
+sdk-ts-and-rust	opencode	qwen3.5-plus	messages	-	-
+sdk-ts-and-rust	opencode	qwen3.6-plus	messages	-	-
+sdk-ts-and-rust	opencode	qwen3.6-plus-free	messages	-	-
+sdk-ts-and-rust	opencode	qwen3.8-flash	messages	-	-
+sdk-ts-and-rust	opencode	qwen4-max-free	messages	-	-
+sdk-ts-and-rust	opencode	mistral-large-4	mistral-chat	-	-
+sdk-ts-and-rust	opencode	crouton-alpha-free	responses	-	-
+sdk-ts-and-rust	opencode	gpt-5	responses	-	-
+sdk-ts-and-rust	opencode	gpt-5-codex	responses	-	-
+sdk-ts-and-rust	opencode	gpt-5-nano	responses	-	-
+sdk-ts-and-rust	opencode	gpt-5.1	responses	-	-
+sdk-ts-and-rust	opencode	gpt-5.1-codex	responses	-	-
+sdk-ts-and-rust	opencode	gpt-5.1-codex-max	responses	-	-
+sdk-ts-and-rust	opencode	gpt-5.1-codex-mini	responses	-	-
+sdk-ts-and-rust	opencode	gpt-5.2	responses	-	-
+sdk-ts-and-rust	opencode	gpt-5.2-codex	responses	-	-
+sdk-ts-and-rust	opencode	gpt-5.3-codex	responses	-	-
+sdk-ts-and-rust	opencode	gpt-5.3-codex-spark	responses	-	-
+sdk-ts-and-rust	opencode	gpt-5.4	responses	-	-
+sdk-ts-and-rust	opencode	gpt-5.4-mini	responses	-	-
+sdk-ts-and-rust	opencode	gpt-5.4-nano	responses	-	-
+sdk-ts-and-rust	opencode	gpt-5.4-pro	responses	-	-
+sdk-ts-and-rust	opencode	gpt-5.5	responses	-	-
+sdk-ts-and-rust	opencode	gpt-5.5-pro	responses	-	-
+sdk-ts-and-rust	opencode	gpt-5.6-luna	responses	-	-
+sdk-ts-and-rust	opencode	gpt-5.6-sol	responses	-	-
+sdk-ts-and-rust	opencode	gpt-5.6-terra	responses	-	-
+sdk-ts-and-rust	opencode	gpt-6-astra	responses	-	-
+sdk-ts-and-rust	opencode	gpt-6-luna	responses	-	-
+sdk-ts-and-rust	opencode	gpt-6-sol	responses	-	-
+sdk-ts-and-rust	opencode	gpt-6.1-sol	responses	-	-
+sdk-ts-and-rust	opencode	gpt-6.2-astra	responses	-	-
+sdk-ts-and-rust	opencode	gpt-6.2-sol	responses	-	-
+sdk-ts-and-rust	opencode	gpt-6.3-astra	responses	-	-
+sdk-ts-and-rust	opencode	grok-4.5	responses	-	-
+sdk-ts-and-rust	opencode	grok-4.6	responses	-	-
+sdk-ts-and-rust	opencode	grok-4.7	responses	-	-
+sdk-ts-and-rust	opencode	grok-build-0.1	responses	-	-
+sdk-ts-and-rust	opencode	muse-ember-1.0	responses	-	-
+sdk-ts-and-rust	opencode	muse-ember-1.1	responses	-	-
+sdk-ts-and-rust	opencode	muse-ember-1.1-free	responses	-	-
+sdk-ts-and-rust	opencode	muse-spark-1.2	responses	-	-
+sdk-ts-and-rust	opencode	muse-spark-1.2-contributor-free	responses	-	-
+sdk-ts-and-rust	opencode	muse-spark-1.3	responses	-	-
+sdk-ts-and-rust	opencode	muse-spark-1.3-contributor-free	responses	-	-
+sdk-ts-and-rust	opencode	muse-wonder-1.0	responses	-	-
+sdk-ts-and-rust	opencode	tinsel-alpha-free	responses	-	-

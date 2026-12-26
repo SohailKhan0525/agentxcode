@@ -90,7 +90,7 @@ describe.concurrent("Snapshot", () => {
           const plain = path.join(tmp.path, "plain")
           // A project that holds the data folder, as a home folder holds ~/.local/share/opencode.
           const holder = path.join(tmp.path, "holder")
-          const held = path.join(holder, ".local", "share", "opencode")
+          const held = path.join(holder, ".local", "share", "agentxcode")
           yield* Effect.promise(async () => {
             for (const directory of [home, plain, holder]) {
               await fs.mkdir(directory, { recursive: true })

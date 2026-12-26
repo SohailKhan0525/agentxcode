@@ -1,0 +1,106 @@
+# AgentXCode fork and removal report
+
+## Starting point
+
+The first fork commit has [OpenCode v2.6.7](https://github.com/anomalyco/opencode/commit/e78283a2217c8c7501c5b45a4687ab1781f8e8c2) as its direct parent. The upstream Git tree is `e1b53ec9f59e541df67f29b0cfd8d4e479f5308e`. The initial import matched all 18,237 upstream files. The existing GitHub repository keeps its own identity. This is a Git history fork inside that repository. The previous AgentXCode codebase remains available at [v4.2.0](https://github.com/SohailKhan0525/agentxcode/tree/v4.2.0). Its packaging and earlier custom TUI were never merged into this branch.
+
+## Audit files
+
+- [Removed models](fork/removed-models.tsv) lists every removed provider ID, model ID, type, display name and upstream status. A dash marks a field missing in the source or inapplicable to that row. The final section records the SDK protocol for each excluded SDK model.
+- [Changed files](fork/changes.tsv) lists every deleted, edited, moved and added source, test, build and workflow file, plus the main README. It excludes this report and its two indexes. Counts use Git's line-based diff, so a single-line JSON catalog counts as one changed line.
+- [Full upstream comparison](https://github.com/SohailKhan0525/agentxcode/compare/e78283a2217c8c7501c5b45a4687ab1781f8e8c2...dev) shows the actual code. For large files GitHub may omit the inline diff. The Git commands below work without that display limit.
+
+## Model catalog
+
+Only the two provider objects below were dropped from `packages/core/src/models-dev/snapshot.txt`. The count includes retired and beta entries.
+
+| Provider key | Chat | Decision | Embedding | Image | Video | Speech | Transcription | Realtime | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `opencode` | 164 | 7 | 12 | 7 | 11 | 6 | 7 | 2 | 216 |
+| `opencode-go` | 53 | 5 | 3 | 0 | 0 | 0 | 0 | 0 | 61 |
+
+The 277 routes include 90 deprecated entries and two beta entries. One underlying model may be offered by several providers. The legacy alias `opencode-zen` is filtered too. It had no separate object in this snapshot.
+
+The original 336 provider objects and 11,944 model entries became **334 provider objects and 11,667 entries**. Serializing the original after deleting those two keys reproduced the committed file byte for byte. Its SHA-256 is `7a77bedbd20df7f3b6f323121c0eadab2a37530c37182513d82169890bca53ba`.
+
+For example, the retained snapshot has 470 Kilo, 663 OpenRouter, 73 OpenAI, 57 Google, 18 Anthropic and three LM Studio entries. Direct providers, independent gateways and user-defined local endpoints remain. A catalog entry may require credentials or additional configuration, may be deprecated, or may be unavailable in a particular account. The runtime also generates variants, so live picker counts can differ.
+
+## Removed SDK and inference connections
+
+1. Both SDKs lost the dedicated OpenCode provider and its provider catalog. The two identical SDK catalogs contained 165 IDs each. This is one shared set of 165 entries and overlaps the application catalog. It should not be added to the 277.
+2. Those SDK entries used 80 chat-completions, 28 messages, 41 responses, five generate-content, ten interactions and one mistral-chat route. Shared protocol implementations and their independent provider support remain.
+3. Removed the Rust `opencode` provider feature, its module, registration and feature gates. Removed the TypeScript provider export and its decisions, speech and transcriptions entry points. Updated generated package loaders, examples, recording cost tools and type tests. Removed the `jeff-asr` timestamp exception. Word and segment timestamps are still tested with a compatible transcription model.
+4. Removed the SDK's `OPENCODE_API_KEY` mapping and its OpenCode-specific header choices, including `x-api-key` and `x-goog-api-key`. Other providers retain their own authentication and header handling.
+5. Removed the seven adapter bases below from `https://opencode.ai/inference/`.
+
+| Former suffix | What it handled |
+| --- | --- |
+| `openai/v1` | OpenAI-compatible requests |
+| `anthropic/v1` | Anthropic messages |
+| `google/v1beta` | Google generation and interactions |
+| `xai/v1` | xAI requests |
+| `minimax` | MiniMax video |
+| `byteplus/api/v3` | Seedance video |
+| `systemone/v1` | System One requests |
+
+## Removed service behavior
+
+- **Catalog loading** — The client no longer depends on `models.opencode.ai`. The local service reads the bundled catalog by default. Setting `OPENCODE_MODELS_URL` to a trusted catalog enables refresh. The disable flag also prevents forced refresh. The maintenance script can still fetch public metadata from `models.dev` when explicitly run. Cached, configured and refreshed provider lists are filtered again.
+- **Provider registration** — Removed automatic registration of the OpenCode Console provider, device login, service-account setup, token exchange and hosted model configuration. Removed the gateway and Bifrost Zen alias mappings, the hosted default and small-model preferences, request-specific gateway headers, encoding rules, variant special cases and the Go promotion in model errors. The local policy plugin remains guarded.
+- **Voice** — Removed automatic fallback from an unconnected OpenAI realtime engine to Console credentials and Console-hosted realtime model discovery. A configured provider supplies its own credentials. Local and custom realtime transports remain.
+- **Billing** — Removed automatic loading of hosted usage limits, balance and renewal actions, quota reset promotions, subscription offers, plan-specific error cards and Go upsell artwork. The old usage API responds without hosted account information. The Rust `/usage` dialog can display budgets a compatible service supplies and otherwise reports that limits are unavailable. The separate TypeScript view shows session totals.
+- **Model selection** — Removed the two gateways and their alias from connection and model choices, native and mini selection, fallback selection and restored preferences. The CLI rejects those hosted model selectors. No credentials, sessions or model files on users' machines were deleted. A disconnected terminal can open `/connect` from `/models`.
+- **Data and icons** — Removed default dashboard downloads of the hosted catalog, price list, labs and Zen model listing. Dashboard metadata now requires `AGENTXCODE_CATALOG_URL`. The UI build uses the existing provider icons unless given a catalog URL. Historical report parsing remains.
+
+## All 22 deleted files
+
+The paths in this table are relative to the italicized directory. [The exact paths and line counts](fork/changes.tsv) also include every partial deletion inside retained files.
+
+| Directory | Deleted files | Count |
+| --- | --- | ---: |
+| *packages/ai-rs/crates/opencode-ai* | `catalog/opencode.json`, `src/providers/opencode.rs` | 2 |
+| *packages/ai/src/providers* | `catalog/opencode.json`, `opencode.ts`, `opencode/decisions.ts`, `opencode/speech.ts`, `opencode/transcriptions.ts` | 5 |
+| *packages/ai/test/fixtures/recordings/opencode* | `answers-over-chat-completions.json`, `answers-over-generate-content.json`, `answers-over-interactions.json`, `answers-over-messages.json`, `answers-over-responses.json` | 5 |
+| *packages/ai/test/fixtures/recordings/opencode-decision* | `decides-choice-score-and-predicate-questions.json` | 1 |
+| *packages/ai/test/provider* | `opencode.recorded.test.ts`, `opencode.test.ts` | 2 |
+| *packages/cli-rs/crates/tui/src/dialogs* | `go_upsell.rs`, `go_upsell_art.rs` | 2 |
+| *packages/cli-rs/parity/deviations* | `DLG07-go-upsell-art.md` | 1 |
+| *packages/tui/src/component* | `dialog-go-upsell.tsx`, `dialog-model-free.tsx`, `go-upsell-art.ts` | 3 |
+| *packages/tui/test/component* | `go-upsell-art.test.tsx` | 1 |
+
+Removed test cases tied to Console device authentication, hosted inference, plan billing, redirect actions and upsell playback. Added or adapted checks for the independent providers, preserved protocols, hosted-route rejection, model discovery, non-hosted voice, responsive branding, service selection and offline operation. Historical recordings and scenarios for unrelated behavior remain.
+
+## Other changes and boundaries
+
+- **Native terminal** — The default command now runs upstream's Rust CLI and OpenTUI renderer as `agentxcode`. The ASCII AGENTXCODE wordmark uses a wide layout, a stacked mobile layout or compact text. On very short terminals the prompt takes priority. Titles, prompts, help, theme labels, notifications, recovery messages and exit text use the new branding. Spinner layout reuses its width measurement. Unchanged shimmer colors preserve animation timing.
+- **Local service** — The Rust binary starts a matching companion. The source launcher uses Bun in its lower-memory mode with automatic dependency installation, project Bun configuration and automatic dotenv loading disabled for that launch. The checked-out service and some plugin runtimes are still TypeScript. The existing Bun and Cargo workspaces remain. No claim of a complete Rust port or measured speedup is made.
+- **Compatibility** — Upstream slash commands, shortcuts, project config names, SDK names, internal crate names, environment variables, storage formats and plugin identifiers remain. The default XDG folders now end in `agentxcode`. Explicit configuration overrides still work. The fork's native upgrade logic points at this repository. Building from source is required until a compatible native release exists.
+- **Automation** — All 28 upstream workflow files were moved unchanged to [an inactive directory](.github/upstream-workflows). They include upstream deployment, publishing, bots and CI. The temporary history import workflow was removed after import. Only [the fork checks](.github/workflows/agentxcode.yml) are active on this branch. They do not deploy or publish a package.
+- **Kept in source** — The desktop and web projects, unrelated infrastructure, plugins, permission checks, terminal tools, non-model integrations, upstream notices, translated documentation and license remain. Some historic names are part of API contracts or fixtures. The remaining Console module contains non-model hooks for workspace policy, watches, search and artifacts. It is no longer registered automatically with the removed provider. These hooks therefore do not activate through that login.
+- **Network scope** — Remote providers, plugins, tools and explicit custom endpoints can still access the network. The provider filter applies to known IDs and model endpoints on `opencode.ai` and its subdomains. It is not a firewall against proxies or arbitrary plugin code. No provider account, subscription or cloud resource was modified.
+
+## Verification on Linux
+
+The native Linux x86-64 debug client from [the build at b2cec66](https://github.com/SohailKhan0525/agentxcode/actions/runs/51974842771) was exercised in real pseudo-terminals. A fresh 80-column home opened the normal managed service. A 100-column home used the standalone service. In both cases typing `/models` without a connection opened the integration picker. A 40-column terminal with a placeholder OpenAI key showed the two-line wordmark and searchable provider models. Each session closed successfully, and the managed service accepted `service stop`.
+
+Model discovery with the placeholder key returned 81 OpenAI choices and no excluded provider IDs. No paid model request was made. These checks exercise startup, discovery, layout and input. They do not establish paid account access, native Android support, Windows or macOS behavior, or the result of every upstream parity test.
+
+## Reproduce the comparison
+
+Run from a checkout with upstream history. These commands read Git objects and the working tree.
+
+```sh
+base=e78283a2217c8c7501c5b45a4687ab1781f8e8c2
+git merge-base --is-ancestor "$base" HEAD
+git diff --find-renames=100% --name-status "$base" HEAD
+git diff --diff-filter=D --name-only "$base" HEAD
+git diff "$base" HEAD -- packages/cli-rs packages/core/src/model-source.ts
+git show "$base:packages/core/src/models-dev/snapshot.txt" | bun -e '
+  const before = await Bun.stdin.json()
+  delete before.opencode
+  delete before["opencode-go"]
+  const after = await Bun.file("packages/core/src/models-dev/snapshot.txt").text()
+  if (JSON.stringify(before) !== after) throw new Error("unexpected catalog difference")
+  console.log(Object.keys(before).length, Object.values(before).reduce((n, p) => n + Object.keys(p.models).length, 0))
+'
+```

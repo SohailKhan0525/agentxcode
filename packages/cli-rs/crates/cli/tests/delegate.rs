@@ -204,7 +204,7 @@ fn upgrade_runs_no_opencode() {
         assert_eq!(ran, [false, false], "an opencode ran for {args:?}");
         output
     };
-    let method = "Error: agentxcode updates from its own releases and takes no --method; `opencode upgrade \
+    let method = "Error: agentxcode updates from its own releases and takes no --method; `agentxcode-server upgrade \
                   --method` updates a separate TypeScript install\n";
     let source = "Error: This agentxcode is a development build (local); rebuild it to update it\n";
     let rows: [(&Path, &[&str], bool, bool, &str); 4] = [

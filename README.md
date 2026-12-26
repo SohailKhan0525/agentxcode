@@ -1,116 +1,57 @@
-<p align="center">
-  <a href="https://opencode.ai">
-    <picture>
-      <source srcset=".github/assets/logo-ornate-dark.svg" media="(prefers-color-scheme: dark)">
-      <source srcset=".github/assets/logo-ornate-light.svg" media="(prefers-color-scheme: light)">
-      <img src=".github/assets/logo-ornate-light.svg" alt="OpenCode logo">
-    </picture>
-  </a>
-</p>
-<p align="center">The open source AI coding agent.</p>
-<p align="center">
-  <a href="https://opencode.ai/discord"><img alt="Discord" src="https://img.shields.io/discord/1391832426048651334?style=flat-square&label=discord" /></a>
-  <a href="https://www.npmjs.com/package/@opencode/cli"><img alt="npm" src="https://img.shields.io/npm/v/@opencode/cli?style=flat-square" /></a>
-  <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
-</p>
+# AgentXCode
 
-<p align="center">
-  <a href="README.md">English</a> |
-  <a href="README.zh.md">简体中文</a> |
-  <a href="README.zht.md">繁體中文</a> |
-  <a href="README.ko.md">한국어</a> |
-  <a href="README.de.md">Deutsch</a> |
-  <a href="README.es.md">Español</a> |
-  <a href="README.fr.md">Français</a> |
-  <a href="README.it.md">Italiano</a> |
-  <a href="README.da.md">Dansk</a> |
-  <a href="README.ja.md">日本語</a> |
-  <a href="README.pl.md">Polski</a> |
-  <a href="README.ru.md">Русский</a> |
-  <a href="README.bs.md">Bosanski</a> |
-  <a href="README.ar.md">العربية</a> |
-  <a href="README.no.md">Norsk</a> |
-  <a href="README.br.md">Português (Brasil)</a> |
-  <a href="README.th.md">ไทย</a> |
-  <a href="README.tr.md">Türkçe</a> |
-  <a href="README.uk.md">Українська</a> |
-  <a href="README.bn.md">বাংলা</a> |
-  <a href="README.gr.md">Ελληνικά</a> |
-  <a href="README.vi.md">Tiếng Việt</a>
-</p>
+AgentXCode is a terminal coding assistant based on [OpenCode v2.6.7](https://github.com/anomalyco/opencode/tree/e78283a2217c8c7501c5b45a4687ab1781f8e8c2). The `dev` branch starts the Rust CLI and OpenTUI interface. It keeps the upstream command system, shortcuts, sessions, plugins, tools and permissions. The local service still runs in TypeScript with Bun.
 
-[![OpenCode Terminal UI](services/site/public/v1/docs/assets/lander/screenshot.png)](https://opencode.ai)
+The bundled catalog contains **334 providers and 11,667 model entries**. OpenCode's own Zen and Go routes are excluded. You can connect to a provider directly, use a compatible endpoint or run your own model server. Provider access, credentials and fees depend on your choice. AgentXCode does not bundle model weights.
 
----
+## Run the development branch
 
-### Installation
+Use Git, Bun 1.4.4, rustup, and a C/C++ build toolchain. The native workspace pins Rust 1.99.1. Run these commands from a terminal.
 
-```bash
-# YOLO
-curl -fsSL https://opencode.ai/v2/install | bash
-
-# Package managers
-npm i -g @opencode/cli@latest      # or bun/pnpm/yarn
-brew install anomalyco/tap/opencode-v2 # macOS and Linux (recommended, always up to date)
-brew install opencode              # macOS and Linux (official brew formula, updated less)
-sudo pacman -S opencode            # Arch Linux (Stable)
-paru -S opencode-beta              # Arch Linux (Latest from AUR)
-mise use -g opencode               # Any OS
-nix run github:anomalyco/opencode  # Nix
+```sh
+git clone --branch dev --single-branch https://github.com/SohailKhan0525/agentxcode.git
+cd agentxcode
+bun install --frozen-lockfile --ignore-scripts --filter @opencode/cli --filter @opencode/core --filter @opencode/ai --filter @opencode/tui
+bun run dev --version
+bun run dev
 ```
 
-> [!TIP]
-> Remove versions older than 0.1.x before installing.
+The first build downloads the Rust dependencies and the OpenTUI native library. Later launches reuse the build. The npm package at v4.2.0 belongs to the previous codebase. Use this checkout to try the fork.
 
-### Desktop App (BETA)
+1. Open `/connect` and select your provider. Use its sign-in flow or enter its key in the credential prompt.
+2. Open `/models` to select a model. On a new profile with no eligible model, this opens the connection picker. The catalog includes options that require setup before they can be selected.
+3. Use `/help` for the available commands and shortcuts. Use `/sessions` to return to a conversation.
+4. Run `bun run dev models` to list available model IDs from the shell. An unconfigured profile can return an empty list.
 
-OpenCode is also available as a desktop application. Download it from [opencode.ai/download](https://opencode.ai/download).
+If you choose a local server, start it first and check its configured address. To use a remote provider, connect to it directly. A running localhost model server is only needed for a provider configured to use one.
 
-| Platform              | Download                           |
-| --------------------- | ---------------------------------- |
-| macOS (Apple Silicon) | `opencode-desktop-mac-arm64.dmg`   |
-| macOS (Intel)         | `opencode-desktop-mac-x64.dmg`     |
-| Windows               | `opencode-desktop-win-x64.exe`     |
-| Linux                 | `.deb`, `.rpm`, or `.AppImage`     |
+## Build an optimized client
 
-```bash
-# macOS (Homebrew)
-brew install --cask opencode-desktop
+From the repository root on a Unix-like shell, run the following. Keep the checkout and Bun available for the service.
+
+```sh
+bun run build:agentxcode
+export AGENTXCODE_SERVER_BIN="$PWD/packages/cli/src/agentxcode-server.ts"
+export OPENCODE_CHANNEL=local
+export OPENCODE_DISABLE_AUTOUPDATE=1
+./packages/cli-rs/target/release/agentxcode
 ```
 
-To build OpenCode (Rune) from source or try `dev` desktop builds, see [`packages/desktop`](./packages/desktop).
+If you set `CARGO_TARGET_DIR`, use the binary under that directory. See the [native client guide](packages/cli-rs/README.md) for server selection and build details.
 
-#### Installation Directory
+## Configuration and privacy
 
-The install script installs OpenCode to `$HOME/.opencode/bin`.
+AgentXCode uses its own `agentxcode` directories for configuration, data, cache and state. Existing OpenCode sessions and credentials are not automatically copied. The fork keeps upstream project config filenames, environment variables, plugin APIs and internal package names for compatibility. Review the configuration and plugins in any project you open. Keep API keys out of source control.
 
-### Agents
+The local service uses the bundled catalog by default. Set `OPENCODE_MODELS_URL` to a trusted compatible catalog to enable metadata refresh. Use `OPENCODE_DISABLE_MODELS_FETCH=1` to prevent it.
 
-OpenCode includes two built-in agents you can switch between with the `Tab` key.
+The client runs locally. A remote model receives the requests and context you send it. Choosing a local model does not disable other network-capable tools or plugins.
 
-- **build** - Default, full-access agent for development work
-- **plan** - Read-only agent for analysis and code exploration
-  - Denies file edits by default
-  - Asks permission before running bash commands
-  - Ideal for exploring unfamiliar codebases or planning changes
+## What changed
 
-Also included is a **general** subagent for complex searches and multistep tasks.
-This is used internally and can be invoked using `@general` in messages.
+- [Fork history, removal report and retained features](FORK.md)
+- [Every excluded provider and model ID](fork/removed-models.tsv)
+- [Every changed source file](fork/changes.tsv)
+- [Native checks](https://github.com/SohailKhan0525/agentxcode/actions/workflows/agentxcode.yml?query=branch%3Adev)
 
-Learn more about [agents](https://opencode.ai/docs/agents).
-
-### Documentation
-
-For more info on how to configure OpenCode, [**head over to our docs**](https://opencode.ai/docs).
-
-### Contributing
-
-If you're interested in contributing to OpenCode, please read our [contributing docs](./CONTRIBUTING.md) before submitting a pull request.
-
-### Building on OpenCode
-
-If you are working on a project that's related to OpenCode and is using "opencode" as part of its name, for example "opencode-dashboard" or "opencode-mobile", please add a note to your README to clarify that it is not built by the OpenCode team and is not affiliated with us in any way.
-
----
-
-**Join our community** [Discord](https://discord.gg/opencode) | [X.com](https://x.com/opencode)
+The original [license](LICENSE) and upstream commit history are preserved. Other language editions of the README and upstream development guides may describe the original distribution.
