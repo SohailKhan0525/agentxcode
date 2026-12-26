@@ -23,3 +23,9 @@ The original scenarios and screens stay in place. Changed screens have their own
 Masks still cover variable data, including the randomized example that moved with the taller banner.
 The working directory click follows the link down one row. The native subagent popup preserves its
 selection when filters change, so replay moves up to the parser child before opening the recorded session.
+
+With the parser child selected correctly, the shell tab in E.13b opens the native X04 popup.
+Like the other three tab views, it dims the underlying session and differs from the inline drawer in
+2,712 cells. At most 239 can have different glyphs. Replay also checks the tabs, the highlighted
+`bun run build --watch` command and the kill shortcut on their expected rows. Closing the directory
+dialog in E.20 leaves the pointer over the link, so the reference includes its hover color.

@@ -248,6 +248,19 @@ fn run(recording: &Recording) -> (bool, String) {
                         result.comparison.is_equal() || app::allows(&checkpoint.deviation, &result.comparison)
                     })
                 });
+                if checkpoint.fixture == "E.13b/composer/shell" {
+                    // Check the native popup itself, including the selected command
+                    // and kill action. The TS reference uses an inline drawer.
+                    let row = |y: u32| -> String {
+                        (0..capture.width).map(|x| capture.cell(x, y).unwrap().symbol.as_str()).collect()
+                    };
+                    assert_eq!(
+                        row(10).split_whitespace().collect::<Vec<_>>(),
+                        ["Subagents", "2", "Shell", "Terminals", "esc"]
+                    );
+                    assert!(row(12).trim_start().starts_with("┃   ⋯ bun run build --watch "));
+                    assert_eq!(row(20).trim(), "ctrl+d kill");
+                }
                 let result = match compare(capture) {
                     Ok(result) => result,
                     Err(error) => {
@@ -356,6 +369,14 @@ fn fit(scenario: &str) -> (bool, usize) {
 
 fn with_allowance(checkpoint: &app::Checkpoint, cells: usize) -> app::Checkpoint {
     let mut checkpoint = checkpoint.clone();
+    if checkpoint.fixture == "E.13b/composer/shell" {
+        // The popup dims the whole transcript just like the other X04 tabs.
+        // Restrict actual glyph differences to the drawer and popup contents.
+        checkpoint.deviation = vec![
+            app::Deviation { file: "X04-subagents-view".into(), cells: 239, style_only: false },
+            app::Deviation { file: "agentxcode".into(), cells: 2473, style_only: true },
+        ];
+    }
     // Preserve upstream recordings for unchanged screens. The fork's alternate
     // frames are compared cell-for-cell, using the original scenario and requests.
     let fork = format!("agentxcode/{}", checkpoint.fixture);

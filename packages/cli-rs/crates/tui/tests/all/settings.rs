@@ -28,8 +28,13 @@ fn assert_dialog(app: &TestApp, name: &str, title: &str) {
                 prefix.contains("Theme").then(|| (prefix.chars().count() as u32, y))
             })
             .expect("upstream theme label");
+        // The two newly occupied cells inherit the value's color as well
+        // as its text. In an unselected row the preceding gap is brighter.
+        let label = expected.cell(x + 2, y).unwrap().clone();
         for (offset, ch) in "agentxcode".chars().enumerate() {
-            expected.cell_mut(x + offset as u32, y).unwrap().symbol = ch.to_string();
+            let cell = expected.cell_mut(x + offset as u32, y).unwrap();
+            cell.symbol = ch.to_string();
+            cell.fg = label.fg;
         }
     }
     let at = (0..expected.height)

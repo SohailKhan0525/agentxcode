@@ -173,7 +173,7 @@ edited	packages/cli-rs/crates/tui/src/routes/home.rs	72	45	-
 edited	packages/cli-rs/crates/tui/src/routes/session/messages/errors.rs	8	367	-
 edited	packages/cli-rs/crates/tui/src/routes/session/permission.rs	1	1	-
 edited	packages/cli-rs/crates/tui/src/terminal/pane.rs	1	1	-
-edited	packages/cli-rs/crates/tui/tests/all/app.rs	55	1	-
+edited	packages/cli-rs/crates/tui/tests/all/app.rs	76	1	-
 edited	packages/cli-rs/crates/tui/tests/all/cold_catalogs.rs	19	2	-
 edited	packages/cli-rs/crates/tui/tests/all/integrations.rs	25	18	-
 edited	packages/cli-rs/crates/tui/tests/all/mcp.rs	2	2	-
@@ -186,7 +186,7 @@ edited	packages/cli-rs/crates/tui/tests/all/program_resume.rs	1	1	-
 edited	packages/cli-rs/crates/tui/tests/all/prompt.rs	1	1	-
 edited	packages/cli-rs/crates/tui/tests/all/review_ms34.rs	18	16	-
 edited	packages/cli-rs/crates/tui/tests/all/session_view.rs	18	15	-
-edited	packages/cli-rs/crates/tui/tests/all/settings.rs	15	1	-
+edited	packages/cli-rs/crates/tui/tests/all/settings.rs	20	1	-
 edited	packages/cli-rs/crates/tui/tests/all/shell.rs	23	3	-
 edited	packages/cli-rs/crates/tui/tests/all/system.rs	28	21	-
 edited	packages/cli-rs/crates/tui/tests/all/system_commands.rs	1	1	-
@@ -199,7 +199,7 @@ edited	packages/cli-rs/parity/acp/run.ts	2	2	-
 edited	packages/cli-rs/parity/cli/client.ts	3	3	-
 edited	packages/cli-rs/parity/component/E.16-models.tsx	1	45	-
 deleted	packages/cli-rs/parity/deviations/DLG07-go-upsell-art.md	0	23	-
-added	packages/cli-rs/parity/deviations/agentxcode.md	25	0	-
+added	packages/cli-rs/parity/deviations/agentxcode.md	31	0	-
 added	packages/cli-rs/parity/fixtures/agentxcode/C.13/auto/home.json	32	0	-
 added	packages/cli-rs/parity/fixtures/agentxcode/E.1/cold/home.json	32	0	-
 added	packages/cli-rs/parity/fixtures/agentxcode/E.1/cold/models.json	32	0	-
