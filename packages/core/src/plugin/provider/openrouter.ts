@@ -5,9 +5,11 @@ import { App } from "../../app.js"
 import { Config } from "../../config.js"
 import { Integration } from "../../integration.js"
 import { IntegrationConnection } from "../../integration/connection.js"
+import { hostedEndpoint } from "../../model-source.js"
 import { Provider } from "../../provider.js"
 import { SharedCache } from "../../shared-cache.js"
 import type { PluginInternal } from "../internal.js"
+import { referer } from "./attribution.js"
 import { configuredAPIKey, foldSettings } from "./configured.js"
 import { activeCredential } from "./credential-settings.js"
 import { ProviderRefresh } from "./refresh.js"
@@ -15,7 +17,6 @@ import { ProviderRefresh } from "./refresh.js"
 const integrationID = Integration.ID.make("openrouter")
 const openrouterPackage = "@opencode/ai/providers/openrouter"
 const defaultBaseURL = "https://openrouter.ai/api/v1"
-const referer = { "HTTP-Referer": "https://opencode.ai/", "X-Title": "opencode" }
 
 const UserModelsResponse = Schema.Struct({ data: Schema.Array(Schema.Unknown) })
 const decodeUserModel = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.NonEmptyString }))
@@ -131,6 +132,7 @@ function resolveBaseURL(input: unknown) {
   const trimmed = input.trim().replace(/\/+$/, "")
   const parsed = URL.parse(trimmed)
   if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) return undefined
+  if (hostedEndpoint(parsed.href)) return undefined
   return trimmed
 }
 

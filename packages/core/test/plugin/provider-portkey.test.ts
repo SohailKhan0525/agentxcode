@@ -18,6 +18,7 @@ import { Document, Event, Info } from "@opencode/schema/config"
 import { Money } from "@opencode/schema/money"
 import { describe, expect } from "bun:test"
 import { Effect, Schema } from "effect"
+import { HttpClient, HttpClientResponse } from "effect/http"
 import { TestClock } from "effect/testing"
 import { withEnv } from "../fixture/env"
 import { advance, drain } from "../lib/clock"
@@ -233,6 +234,26 @@ describe("PortkeyPlugin", () => {
         })
         const method = (yield* integrations.get(integrationID))?.methods[0]
         expect(method?.type === "key" ? method.form?.[0] : undefined).not.toHaveProperty("required")
+      }),
+    ),
+  )
+
+  it.effect("never forwards a retired gateway key to a hosted endpoint or to Portkey Cloud", () =>
+    withEnv(unset, () =>
+      Effect.gen(function* () {
+        const requests: string[] = []
+        const http = HttpClient.make((request) =>
+          Effect.sync(() => {
+            requests.push(request.url)
+            return HttpClientResponse.fromWeb(request, Response.json({ data: [] }))
+          }),
+        )
+        yield* configure()
+        yield* catalog()
+        yield* connect("pk-private", "https://opencode.ai/inference/openai/v1")
+        yield* install().pipe(Effect.provideService(HttpClient.HttpClient, http))
+        yield* drain
+        expect(requests).toEqual([])
       }),
     ),
   )

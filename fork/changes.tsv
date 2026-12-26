@@ -27,8 +27,8 @@ moved intact	.github/upstream-workflows/triage-compliance-close.yml	0	0	.github/
 moved intact	.github/upstream-workflows/triage-contributor.yml	0	0	.github/workflows/triage-contributor.yml
 moved intact	.github/upstream-workflows/triage-pr-standards.yml	0	0	.github/workflows/triage-pr-standards.yml
 moved intact	.github/upstream-workflows/triage-slop.yml	0	0	.github/workflows/triage-slop.yml
-added	.github/workflows/agentxcode.yml	110	0	-
-edited	README.md	54	94	-
+added	.github/workflows/agentxcode.yml	114	0	-
+edited	README.md	56	94	-
 edited	package.json	3	1	-
 edited	packages/ai-rs/README.md	1	1	-
 edited	packages/ai-rs/crates/opencode-ai-bench/benches/pipeline.rs	22	12	-
@@ -356,13 +356,20 @@ edited	packages/core/src/models-dev.ts	9	5	-
 edited	packages/core/src/models-dev/snapshot.txt	1	1	-
 edited	packages/core/src/plugin/internal.ts	2	4	-
 edited	packages/core/src/plugin/provider.ts	0	2	-
-edited	packages/core/src/plugin/provider/bifrost.ts	0	1	-
+edited	packages/core/src/plugin/provider/attribution.ts	8	5	-
+edited	packages/core/src/plugin/provider/bifrost.ts	2	5	-
+edited	packages/core/src/plugin/provider/discovery.ts	2	0	-
 edited	packages/core/src/plugin/provider/gateway.ts	0	1	-
+edited	packages/core/src/plugin/provider/local.ts	2	1	-
+edited	packages/core/src/plugin/provider/modal.ts	2	0	-
 edited	packages/core/src/plugin/provider/opencode.ts	11	349	-
+edited	packages/core/src/plugin/provider/openrouter.ts	3	1	-
+edited	packages/core/src/plugin/provider/portkey.ts	5	4	-
 edited	packages/core/src/provider-packages.generated.ts	0	24	-
 edited	packages/core/src/provider.ts	2	0	-
 edited	packages/core/src/session/to-session-error.ts	3	3	-
 edited	packages/core/src/usage-limits.ts	4	183	-
+edited	packages/core/src/util/gateway-url.ts	3	1	-
 edited	packages/core/src/variant.ts	0	1	-
 edited	packages/core/src/voice.ts	26	95	-
 edited	packages/core/test/catalog.test.ts	7	11	-
@@ -374,7 +381,17 @@ added	packages/core/test/model-source.test.ts	42	0	-
 edited	packages/core/test/models.test.ts	22	1	-
 edited	packages/core/test/plugin/fixtures/models-dev-reasoning.json	4	4	-
 edited	packages/core/test/plugin/models-dev.test.ts	1	1	-
+edited	packages/core/test/plugin/provider-cerebras.test.ts	3	3	-
+edited	packages/core/test/plugin/provider-discovery.test.ts	17	0	-
+edited	packages/core/test/plugin/provider-gateway.test.ts	6	0	-
+edited	packages/core/test/plugin/provider-kilo.test.ts	5	5	-
+edited	packages/core/test/plugin/provider-llmgateway.test.ts	4	4	-
+edited	packages/core/test/plugin/provider-nvidia.test.ts	8	8	-
+edited	packages/core/test/plugin/provider-ollama.test.ts	21	0	-
 edited	packages/core/test/plugin/provider-opencode.test.ts	16	1671	-
+edited	packages/core/test/plugin/provider-openrouter.test.ts	22	5	-
+edited	packages/core/test/plugin/provider-portkey.test.ts	21	0	-
+edited	packages/core/test/plugin/provider-zenmux.test.ts	3	3	-
 edited	packages/core/test/plugin/supervisor.test.ts	2	2	-
 edited	packages/core/test/preload.test.ts	6	6	-
 edited	packages/core/test/preload.ts	1	1	-

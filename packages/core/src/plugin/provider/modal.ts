@@ -3,6 +3,7 @@ import { HttpClient } from "effect/http"
 import { define } from "@opencode/plugin/effect/plugin"
 import { IntegrationConnection } from "../../integration/connection.js"
 import { ModalModels } from "../../modal/models.js"
+import { hostedEndpoint } from "../../model-source.js"
 import { Provider } from "../../provider.js"
 import { SharedCache } from "../../shared-cache.js"
 import type { PluginInternal } from "../internal.js"
@@ -31,6 +32,7 @@ export const ModalPlugin = define({
         const apiKey = credential?.type === "key" ? credential.key : process.env.MODAL_PROXY_TOKEN
         const provider = yield* providers.get(providerID)
         const baseURL = typeof provider?.settings?.baseURL === "string" ? provider.settings.baseURL : undefined
+        if (hostedEndpoint(baseURL)) return { connection, value: {}, poll: false }
         if (!apiKey || !baseURL) return { connection, value: {}, poll: Boolean(apiKey) }
         const models = yield* cache
           .get({

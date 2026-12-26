@@ -22,7 +22,7 @@ describe("LLMGatewayPlugin", () => {
     expect(ProviderPlugins.map((item) => item.id)).toContain("opencode.provider.llmgateway")
   })
 
-  it.effect("applies legacy referer headers only to enabled llmgateway", () =>
+  it.effect("applies client attribution headers only to enabled llmgateway", () =>
     Effect.gen(function* () {
       const catalog = yield* Provider.Service
       const integrations = yield* Integration.Service
@@ -41,9 +41,9 @@ describe("LLMGatewayPlugin", () => {
       yield* addPlugin()
       expect((yield* catalog.get(Provider.ID.make("llmgateway")))?.headers).toEqual({
         Existing: "value",
-        "HTTP-Referer": "https://opencode.ai/",
-        "X-Title": "opencode",
-        "X-Source": "opencode",
+        "HTTP-Referer": "https://github.com/SohailKhan0525/agentxcode",
+        "X-Title": "AgentXCode",
+        "X-Source": "agentxcode",
       })
       expect((yield* catalog.get(Provider.ID.openrouter))?.headers).toBeUndefined()
     }),

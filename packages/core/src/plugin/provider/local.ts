@@ -5,6 +5,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { Config } from "../../config.js"
 import { Environment } from "../../environment/index.js"
 import { Model } from "../../model.js"
+import { hostedEndpoint } from "../../model-source.js"
 import type { PluginInternal } from "../internal.js"
 import { foldSettings } from "./configured.js"
 import { activeCredential } from "./credential-settings.js"
@@ -238,7 +239,7 @@ function configured(entries: readonly Entry[], providerID: string, origin: strin
   ).replace(/\/+$/, "")
   const apiKey = typeof settings?.apiKey === "string" ? settings.apiKey : undefined
   const explicit = typeof settings?.baseURL === "string"
-  if (!URL.canParse(baseURL)) return { baseURL, apiKey, explicit }
+  if (!URL.canParse(baseURL) || hostedEndpoint(baseURL)) return { baseURL, apiKey, explicit }
   const url = new URL(baseURL)
   if (url.protocol !== "http:" && url.protocol !== "https:") return { baseURL, apiKey, explicit }
   const prefix = url.pathname.replace(/\/+$/, "").replace(suffix, "")

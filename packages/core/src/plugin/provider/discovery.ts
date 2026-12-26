@@ -13,6 +13,7 @@ import { AIHttpClient } from "../../effect/app-node-platform.js"
 import { Identity } from "../../identity.js"
 import { IntegrationConnection } from "../../integration/connection.js"
 import { Model } from "../../model.js"
+import { hostedEndpoint } from "../../model-source.js"
 import { Provider } from "../../provider.js"
 import { SharedCache } from "../../shared-cache.js"
 import { Variant } from "../../variant.js"
@@ -196,6 +197,7 @@ export const GatewayDiscoveryPlugin = define({
           const configured = folded.settings?.baseURL ?? provider?.settings?.baseURL
           const baseURL = typeof configured === "string" ? URL.parse(configured.trim()) : null
           if (!baseURL || (baseURL.protocol !== "http:" && baseURL.protocol !== "https:")) return undefined
+          if (hostedEndpoint(baseURL.href)) return undefined
           const url = listURL(source, baseURL)
           if (!url) return undefined
           return {

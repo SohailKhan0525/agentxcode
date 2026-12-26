@@ -12,6 +12,12 @@ describe("gatewayURL", () => {
     )
   })
 
+  test("excludes the retired model gateways before discovery", () => {
+    expect(gatewayURL("https://opencode.ai/inference/openai/v1", "/v1")).toBeUndefined()
+    expect(gatewayURL("https://MODELS.OpenCode.ai./v1", "/v1")).toBeUndefined()
+    expect(gatewayURL("https://opencode.ai.example.org/v1", "/v1")).toBe("https://opencode.ai.example.org")
+  })
+
   test("strips the suffix once, only at the end", () => {
     expect(gatewayURL("https://proxy.example.com/v1/v1", "/v1")).toBe("https://proxy.example.com/v1")
     expect(gatewayURL("https://proxy.example.com/v1beta", "/v1")).toBe("https://proxy.example.com/v1beta")

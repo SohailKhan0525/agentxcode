@@ -3,9 +3,12 @@ import { define } from "@opencode/plugin/effect/plugin"
 import { Integration } from "../../integration.js"
 import type { Provider } from "../../provider.js"
 
-const referer = { "HTTP-Referer": "https://opencode.ai/", "X-Title": "opencode" }
+export const referer = {
+  "HTTP-Referer": "https://github.com/SohailKhan0525/agentxcode",
+  "X-Title": "AgentXCode",
+}
 
-/** A provider whose endpoints expect OpenCode's attribution headers. */
+/** A provider whose endpoints accept client attribution headers. */
 interface Attribution {
   readonly id: string
   /** The endpoint package and, when given, the exact base URL that receive the headers. */
@@ -37,18 +40,18 @@ const attribution = {
   nvidia: {
     id: "opencode.provider.nvidia",
     match: { package: "@opencode/ai/providers/openai-compatible", baseURL: "https://integrate.api.nvidia.com/v1" },
-    headers: { ...referer, "X-BILLING-INVOKE-ORIGIN": "OpenCode" },
+    headers: { ...referer, "X-BILLING-INVOKE-ORIGIN": "AgentXCode" },
     userWins: ["X-BILLING-INVOKE-ORIGIN"],
   },
   cerebras: {
     id: "opencode.provider.cerebras",
     match: { package: "@opencode/ai/providers/cerebras" },
-    headers: { "X-Cerebras-3rd-Party-Integration": "opencode" },
+    headers: { "X-Cerebras-3rd-Party-Integration": "agentxcode" },
   },
   llmgateway: {
     id: "opencode.provider.llmgateway",
     match: { package: "@opencode/ai/providers/openai-compatible", baseURL: "https://api.llmgateway.io/v1" },
-    headers: { ...referer, "X-Source": "opencode" },
+    headers: { ...referer, "X-Source": "agentxcode" },
     configuredOnly: true,
     activeOnly: true,
   },

@@ -25,6 +25,8 @@ The first build downloads the Rust dependencies and the OpenTUI native library. 
 
 If you choose a local server, start it first and check its configured address. To use a remote provider, connect to it directly. A running localhost model server is only needed for a provider configured to use one.
 
+The default mode keeps a local service running between sessions. Use `bun run dev service stop` to release its memory, or `bun run dev --standalone` for a one-session service. See [measured startup times, memory and CLI comparisons](FORK.md#linux-startup-measurements).
+
 ## Use a local endpoint
 
 For an OpenAI-compatible server that accepts requests without authentication, you can add the following provider to the project's `opencode.json`. Replace `sample` with the server's model ID and set the correct local port. The filename is kept for upstream compatibility.

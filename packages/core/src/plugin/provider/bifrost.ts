@@ -15,6 +15,7 @@ import { IntegrationConnection } from "../../integration/connection.js"
 import { Model } from "../../model.js"
 import { Provider } from "../../provider.js"
 import { SharedCache } from "../../shared-cache.js"
+import { gatewayURL } from "../../util/gateway-url.js"
 import { Variant } from "../../variant.js"
 import type { PluginInternal } from "../internal.js"
 import { configuredAPIKey, foldProvider } from "./configured.js"
@@ -494,10 +495,7 @@ function positive(value: number | null | undefined) {
 // Bifrost serves its OpenAI-compatible API under `/v1`, behind any `server.base_path`, so both spellings of the URL
 // name the same gateway.
 function resolveRoot(input: unknown) {
-  if (typeof input !== "string") return undefined
-  const url = URL.parse(input.trim())
-  if (!url || (url.protocol !== "http:" && url.protocol !== "https:")) return undefined
-  return `${url.origin}${url.pathname}`.replace(/\/+$/, "").replace(/\/v1$/, "")
+  return gatewayURL(input, "/v1")
 }
 
 function fingerprint(secret: string | undefined) {

@@ -324,6 +324,23 @@ describe("GatewayDiscoveryPlugin", () => {
     }),
   )
 
+  it.effect("skips hosted gateway discovery before sending the configured key", () =>
+    Effect.gen(function* () {
+      const requests: string[] = []
+      const http = HttpClient.make((request) =>
+        Effect.sync(() => {
+          requests.push(request.url)
+          return HttpClientResponse.fromWeb(request, Response.json({ data: [] }))
+        }),
+      )
+      const settings = { baseURL: "https://opencode.ai/inference/openai/v1", apiKey: "gateway-key" }
+      yield* configure({ providers: { "acme-ai": acme("https://opencode.ai", { settings }) } })
+      yield* install().pipe(Effect.provideService(HttpClient.HttpClient, http), Effect.provideService(AIHttpClient, http))
+      yield* drain
+      expect(requests).toEqual([])
+    }),
+  )
+
   it.effect("never sends the credential to another host, whatever the path says", () =>
     Effect.gen(function* () {
       const acmeGateway = yield* gateway

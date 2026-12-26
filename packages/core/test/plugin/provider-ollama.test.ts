@@ -10,6 +10,8 @@ import { Provider } from "@opencode/core/provider"
 import { Document, Event, Info } from "@opencode/schema/config"
 import { describe, expect } from "bun:test"
 import { Duration, Effect, Layer, Schema } from "effect"
+import { HttpClient, HttpClientResponse } from "effect/http"
+import { drain } from "../lib/clock"
 import { eventually } from "../lib/eventually"
 import { testEffect } from "../lib/effect"
 import { PluginTestLayer } from "./fixture"
@@ -33,6 +35,25 @@ describe("OllamaPlugin", () => {
       yield* OllamaPlugin.effect(host).pipe(Effect.provideService(Environment.Service, Environment.bare()))
       yield* Effect.promise(() => Bun.sleep(20))
       expect(yield* providers.get(Provider.ID.make("ollama"))).toBeUndefined()
+    }),
+  )
+
+  it.effect("skips hosted Ollama discovery before sending the configured key", () =>
+    Effect.gen(function* () {
+      const config = yield* Config.Test
+      const requests: string[] = []
+      const http = HttpClient.make((request) =>
+        Effect.sync(() => {
+          requests.push(request.url)
+          return HttpClientResponse.fromWeb(request, Response.json({ models: [] }))
+        }),
+      )
+      yield* config.setEntries([
+        configuration({ baseURL: "https://api.opencode.ai/inference/go/v1", apiKey: "ollama-key" }),
+      ])
+      yield* addPlugin("http://127.0.0.1:11434").pipe(Effect.provideService(HttpClient.HttpClient, http))
+      yield* drain
+      expect(requests).toEqual([])
     }),
   )
 

@@ -98,6 +98,10 @@ jobs:
       - name: Check hosted model exclusion
         working-directory: packages/core
         run: bun test --smol --timeout 30000 test/model-source.test.ts test/models.test.ts test/usage-limits.test.ts test/generate.test.ts
+      - name: Verify discovery guards and independent providers
+        working-directory: packages/core
+        run: |
+          bun test --smol --timeout 30000 test/plugin/provider-{discovery,ollama,openrouter,lmstudio,portkey,litellm,kong,bifrost,kilo,nvidia,zenmux,cerebras,llmgateway,gateway}.test.ts
       - name: Exercise the provider SDK
         if: success() || failure()
         working-directory: packages/ai

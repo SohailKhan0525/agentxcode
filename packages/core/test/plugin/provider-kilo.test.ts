@@ -21,7 +21,7 @@ describe("KiloPlugin", () => {
     expect(ProviderPlugins.map((item) => item.id)).toContain("opencode.provider.kilo")
   })
 
-  it.effect("applies legacy referer headers only to Kilo endpoints", () =>
+  it.effect("applies client attribution headers only to Kilo endpoints", () =>
     Effect.gen(function* () {
       const catalog = yield* Provider.Service
       yield* catalog.transform((catalog) => {
@@ -35,8 +35,8 @@ describe("KiloPlugin", () => {
       yield* addPlugin()
       expect((yield* catalog.get(Provider.ID.make("kilo")))?.headers).toEqual({
         Existing: "value",
-        "HTTP-Referer": "https://opencode.ai/",
-        "X-Title": "opencode",
+        "HTTP-Referer": "https://github.com/SohailKhan0525/agentxcode",
+        "X-Title": "AgentXCode",
       })
       expect((yield* catalog.get(Provider.ID.openrouter))?.headers).toBeUndefined()
     }),
@@ -58,8 +58,8 @@ describe("KiloPlugin", () => {
 
       expect((yield* catalog.get(Provider.ID.make("kilo")))?.headers).toBeUndefined()
       expect((yield* catalog.get(Provider.ID.make("custom-kilo")))?.headers).toEqual({
-        "HTTP-Referer": "https://opencode.ai/",
-        "X-Title": "opencode",
+        "HTTP-Referer": "https://github.com/SohailKhan0525/agentxcode",
+        "X-Title": "AgentXCode",
       })
     }),
   )

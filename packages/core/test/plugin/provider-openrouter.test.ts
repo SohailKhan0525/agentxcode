@@ -94,7 +94,7 @@ describe("OpenRouterPlugin", () => {
     expect(ProviderPlugins.map((item) => item.id)).toContain("opencode.provider.openrouter")
   })
 
-  it.effect("applies legacy referer headers only to openrouter", () =>
+  it.effect("applies client attribution headers only to openrouter", () =>
     Effect.gen(function* () {
       const catalog = yield* Provider.Service
       yield* catalog.transform((catalog) => {
@@ -108,8 +108,8 @@ describe("OpenRouterPlugin", () => {
 
       expect((yield* catalog.get(Provider.ID.openrouter))?.headers).toEqual({
         Existing: "value",
-        "HTTP-Referer": "https://opencode.ai/",
-        "X-Title": "opencode",
+        "HTTP-Referer": "https://github.com/SohailKhan0525/agentxcode",
+        "X-Title": "AgentXCode",
       })
       expect((yield* catalog.get(Provider.ID.make("nvidia")))?.headers).toBeUndefined()
     }),
@@ -133,8 +133,8 @@ describe("OpenRouterPlugin", () => {
           headers: {
             authorization: "Bearer sk-or-test",
             accept: "application/json",
-            "http-referer": "https://opencode.ai/",
-            "x-title": "opencode",
+            "http-referer": "https://github.com/SohailKhan0525/agentxcode",
+            "x-title": "AgentXCode",
             "user-agent": expect.any(String),
           },
         })
@@ -173,6 +173,23 @@ describe("OpenRouterPlugin", () => {
 
         expect(fixture.remote.requests[0]?.headers.authorization).toBe("Bearer env-or-key")
         expect(yield* openrouterModelIDs).toEqual(["anthropic/claude-sonnet-4-6"])
+      }),
+    ),
+  )
+
+  it.effect("skips hosted OpenRouter discovery before sending the saved key", () =>
+    withEnv({ OPENROUTER_API_KEY: undefined }, () =>
+      Effect.gen(function* () {
+        const fixture = yield* discovery
+        const config = yield* Config.Test
+        const settings = { baseURL: "https://OpenCode.AI./inference/openai/v1/" }
+        yield* config.setEntries([
+          new Document({ type: "document", info: decodeConfig({ providers: { openrouter: { settings } } }) }),
+        ])
+        yield* keyCredential("router-key")
+        yield* fixture.install
+        yield* drain
+        expect(fixture.remote.requests).toEqual([])
       }),
     ),
   )

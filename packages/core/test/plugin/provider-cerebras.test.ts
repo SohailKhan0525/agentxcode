@@ -16,7 +16,7 @@ const addPlugin = Effect.fn(function* () {
 })
 
 describe("CerebrasPlugin", () => {
-  it.effect("applies the legacy integration header", () =>
+  it.effect("applies the client integration header", () =>
     Effect.gen(function* () {
       const catalog = yield* Provider.Service
       yield* catalog.transform((catalog) => {
@@ -28,7 +28,7 @@ describe("CerebrasPlugin", () => {
       yield* addPlugin()
       expect((yield* catalog.get(Provider.ID.make("cerebras")))?.headers).toEqual({
         Existing: "1",
-        "X-Cerebras-3rd-Party-Integration": "opencode",
+        "X-Cerebras-3rd-Party-Integration": "agentxcode",
       })
     }),
   )
@@ -55,7 +55,7 @@ describe("CerebrasPlugin", () => {
       yield* addPlugin()
       expect((yield* catalog.get(providerID))?.headers).toEqual({
         Existing: "1",
-        "X-Cerebras-3rd-Party-Integration": "opencode",
+        "X-Cerebras-3rd-Party-Integration": "agentxcode",
       })
     }),
   )

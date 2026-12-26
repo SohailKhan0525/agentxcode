@@ -11,6 +11,7 @@ import { Identity } from "../../identity.js"
 import { Integration } from "../../integration.js"
 import { IntegrationConnection } from "../../integration/connection.js"
 import { Model } from "../../model.js"
+import { hostedEndpoint } from "../../model-source.js"
 import { Provider } from "../../provider.js"
 import { SharedCache } from "../../shared-cache.js"
 import { gatewayURL } from "../../util/gateway-url.js"
@@ -163,10 +164,10 @@ export const PortkeyPlugin = define({
             ? yield* ctx.integration.connection.resolve(connection).pipe(Effect.orElseSucceed(() => undefined))
             : undefined
         // Config overlays the provider's settings after this plugin, so it also wins for discovery.
-        const explicit = gatewayURL(
-          configured.settings?.baseURL ?? credential?.metadata?.baseURL ?? process.env[baseURLEnv],
-          versionPath,
-        )
+        const target = configured.settings?.baseURL ?? credential?.metadata?.baseURL ?? process.env[baseURLEnv]
+        // A retired custom endpoint must never fall through to Portkey Cloud.
+        if (hostedEndpoint(target)) return { connection, value: undefined, poll: false }
+        const explicit = gatewayURL(target, versionPath)
         const apiKey = named ? undefined : credential?.type === "key" ? credential.key : request.apiKey
         // Portkey Cloud always needs a key, so without one or a gateway of its own this provider isn't in use.
         if (!named && !apiKey && !explicit && !hasAuthHeader(request.headers))

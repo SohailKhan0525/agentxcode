@@ -47,6 +47,8 @@ For example, the retained snapshot has 470 Kilo, 663 OpenRouter, 73 OpenAI, 57 G
 
 - **Catalog loading** — The client no longer depends on `models.opencode.ai`. The local service reads the bundled catalog by default. Setting `OPENCODE_MODELS_URL` to a trusted catalog enables refresh. The disable flag also prevents forced refresh. The maintenance script can still fetch public metadata from `models.dev` when explicitly run. Cached, configured and refreshed provider lists are filtered again.
 - **Provider registration** — Removed automatic registration of the OpenCode Console provider, device login, service-account setup, token exchange and hosted model configuration. Removed the gateway and Bifrost Zen alias mappings, the hosted default and small-model preferences, request-specific gateway headers, encoding rules, variant special cases and the Go promotion in model errors. The local policy plugin remains guarded.
+- **Discovery and credentials** — The service rejects model endpoints on `opencode.ai` and its subdomains before discovery by OpenRouter, Ollama, LM Studio, custom gateways, Bifrost, Kong, LiteLLM, Modal and Portkey. A rejected Portkey target cannot fall through to its public cloud for discovery. Stubbed HTTP tests check that saved and configured keys generate no request in the OpenRouter, Ollama, custom gateway and Portkey cases.
+- **Provider display names** — OpenRouter, Kilo, NVIDIA, ZenMux, Cerebras and LLM Gateway now receive AgentXCode attribution where the original client identified itself. The application link in those headers points to this repository. User overrides keep the upstream precedence rules.
 - **Voice** — Removed automatic fallback from an unconnected OpenAI realtime engine to Console credentials and Console-hosted realtime model discovery. A configured provider supplies its own credentials. Local and custom realtime transports remain.
 - **Billing** — Removed automatic loading of hosted usage limits, balance and renewal actions, quota reset promotions, subscription offers, plan-specific error cards and Go upsell artwork. The old usage API responds without hosted account information. The Rust `/usage` dialog can display budgets a compatible service supplies and otherwise reports that limits are unavailable. The separate TypeScript view shows session totals.
 - **Model selection** — Removed the two gateways and their alias from connection and model choices, native and mini selection, fallback selection and restored preferences. The CLI rejects those hosted model selectors. No credentials, sessions or model files on users' machines were deleted. A disconnected terminal can open `/connect` from `/models`.
@@ -84,6 +86,38 @@ Removed test cases tied to Console device authentication, hosted inference, plan
 The native Linux x86-64 debug client from [the build at b2cec66](https://github.com/SohailKhan0525/agentxcode/actions/runs/51974842771) was exercised in real pseudo-terminals. A fresh 80-column home opened the normal managed service. A 100-column home used the standalone service. In both cases typing `/models` without a connection opened the integration picker. A 40-column terminal with a placeholder OpenAI key showed the two-line wordmark and searchable provider models. Each session closed successfully, and the managed service accepted `service stop`.
 
 Model discovery with the placeholder key returned 81 OpenAI choices and no excluded provider IDs. A separate end-to-end test ran the Rust client against a temporary local OpenAI-compatible server without a key, listed its model, sent a prompt and read back the expected streamed answer. The server used a scripted reply. No paid model request was made. These checks exercise startup, discovery, layout and input. They do not establish paid account access, native Android support, Windows or macOS behavior, or the result of every upstream parity test.
+
+## Linux startup measurements
+
+Leaving the managed service running between sessions gave the quickest return to the prompt on the test host. Use `agentxcode service stop` after your last session to free its memory. With `--standalone`, closing the terminal also stops its companion.
+
+These results use the [Linux x86-64 debug client at 5c423d8](https://github.com/SohailKhan0525/agentxcode/actions/runs/51977041787) with the local Bun 1.4.4 service and the new discovery guards. One warm-up was followed by 11 sequential launches in each mode. Each launch had a 95 × 27 pseudo-terminal in an empty project without credentials. Timings start before the fork and end when the ASCII banner and the server-ready indicator first appear in terminal output. They exclude the build, dependency installation, terminal painting and model inference.
+
+| Launch mode | Median banner | Median server ready | Median resident memory |
+| --- | ---: | ---: | ---: |
+| Managed service already running | 968 ms | 984 ms | 74.7 MiB for the client and its children |
+| New standalone service | 1,892 ms | 2,609 ms | 488.5 MiB for the client and its companion |
+
+The memory sample sums resident sizes from Linux `/proc` 400 ms after the ready indicator. **The managed figure excludes the separate background server.** The standalone sum can double-count shared pages. Neither is a peak or a full-machine requirement. The first managed launch from a new profile took 4.82 seconds to display the banner and 5.71 seconds to show the ready indicator.
+
+### Short commands across coding CLIs
+
+The same [Rust benchmark program](https://github.com/SohailKhan0525/agentxcode/blob/v4.2.0/scripts/bench.rs) measured 11 runs of each command. The first two rows were measured together. The remaining rows are [earlier samples](https://github.com/SohailKhan0525/agentxcode/blob/v4.2.0/benchmarks/startup-4.2.0.tsv) from the same Linux workspace. The fork is a direct debug executable. Other entries used their installed launchers. Differences in build profile, launcher and host load limit direct comparisons. These short commands do not open the interactive terminal or measure model quality.
+
+| Client | Median version flag | Median help flag | Highest process RSS for either flag |
+| --- | ---: | ---: | ---: |
+| AgentXCode dev, debug | 7.58 ms | 11.40 ms | 28.09 MiB |
+| AgentXCode 4.2.0, previous implementation | 1.53 ms | 1.53 ms | 1.84 MiB |
+| OpenCode 2.6.7 | 112.50 ms | 113.46 ms | 85.38 MiB |
+| Codex 0.180.0 | 53.56 ms | 51.07 ms | 29.44 MiB |
+| Kilo 7.11.3 | 1,302.87 ms | 1,367.13 ms | 189.07 MiB |
+| Gemini 0.74.1 | 2,138.95 ms | 2,223.79 ms | 189.91 MiB |
+| Qwen 0.32.0 | 55.60 ms | 98.73 ms | 42.57 MiB |
+| Cline 3.0.77 | 1,127.44 ms | 1,128.06 ms | 221.97 MiB |
+| Continue 1.5.47 | 1,696.02 ms | 1,639.72 ms | 273.73 MiB |
+| Pi 1.12.0 | 304.37 ms | 375.90 ms | 92.25 MiB |
+
+The previous minimal client used considerably less memory and completed both flags faster in this run. An optimized build still needs separate measurements.
 
 ## Reproduce the comparison
 
