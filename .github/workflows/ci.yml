@@ -11,12 +11,15 @@ concurrency:
   group: agentxcode-release
   cancel-in-progress: false
 env:
-  SOURCE: "11545547c572933270d5995b6f1c230cf6862b9a"
-  NATIVE_RUN: "51982965942"
-  SERVER_RUN: "51982965917"
-  CHECK_RUN: "51982965991"
-  VERSION: "5.0.0"
-  BALL: agent-qofeno-agentx-cli-5.0.0.tgz
+  SOURCE: "7c653bbb79e39b010050fc37728da9fb8e8d2260"
+  NATIVE_RUN: "51992746054"
+  SERVER_RUN: "51992746064"
+  CHECK_RUN: "51994251691"
+  ANDROID_RUN: "51992746110"
+  ANDROID_SERVER_RUN: "51992746193"
+  CHECK_SOURCE: "4b10172908665cc6f1a872a61259ed07722ca114"
+  VERSION: "5.1.0"
+  BALL: agent-qofeno-agentx-cli-5.1.0.tgz
   PKG: "@agent-qofeno/agentx-cli"
   GH_REPO: ${{ github.repository }}
 jobs:
@@ -39,7 +42,9 @@ jobs:
         run: |
           set -euo pipefail
           git merge-base --is-ancestor "$SOURCE" HEAD
-          git diff --exit-code "$SOURCE" HEAD -- packages script bun.lock package.json release/compress.mjs
+          git merge-base --is-ancestor "$CHECK_SOURCE" HEAD
+          git diff --exit-code "$CHECK_SOURCE" HEAD -- packages script bun.lock package.json release/compress.mjs release/termux release/npm/bin release/npm/package.json ':(exclude)packages/cli-rs/README.md' ':(exclude)release/termux/check-termux.sh'
+          git diff --exit-code "$SOURCE" "$CHECK_SOURCE" -- packages script bun.lock package.json release/compress.mjs ':(exclude)packages/cli-rs/crates/tui/tests/all/system.rs' ':(exclude)packages/cli-rs/crates/tui/tests/all/complete.rs' ':(exclude)packages/core/test/plugin/provider-openai.test.ts'
           cd release/npm
           test "$(node -p 'require("./package.json").name')" = "$PKG"
           test "$(node -p 'require("./package.json").version')" = "$VERSION"
@@ -49,10 +54,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for job in "$NATIVE_RUN" "$SERVER_RUN" "$CHECK_RUN"; do
+          for job in "$NATIVE_RUN" "$SERVER_RUN" "$ANDROID_RUN" "$ANDROID_SERVER_RUN"; do
+            expected="$SOURCE"
             for n in {1..100}; do
               run=$(gh api "repos/$GH_REPO/actions/runs/$job")
-              jq -e --arg sha "$SOURCE" '.head_sha==$sha and .head_branch=="dev" and .event=="push"' <<<"$run"
+              jq -e --arg sha "$expected" '.head_sha==$sha and .head_branch=="dev" and .event=="push"' <<<"$run"
               if [[ "$(jq -r .status <<<"$run")" == completed ]]; then break; fi
               sleep 20
             done
@@ -70,17 +76,31 @@ jobs:
           run-id: ${{ env.SERVER_RUN }}
           path: assets
           merge-multiple: true
-      - name: Make the exact public package with ten binary digests
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.ANDROID_RUN }}
+          path: assets
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.ANDROID_SERVER_RUN }}
+          path: assets
+          merge-multiple: true
+      - name: Make the exact public package with fourteen binary digests
         run: |
           set -euo pipefail
-          for platform in linux-x64 linux-arm64 darwin-x64 darwin-arm64 win32-x64; do
-            test -s "assets/licenses-$platform.tar.gz"
-            tar -tzf "assets/licenses-$platform.tar.gz" > notices.txt
-            grep THIRD-PARTY-NOTICES notices.txt
+          for platform in linux-x64 linux-arm64 darwin-x64 darwin-arm64 win32-x64 android-arm64 android-x64; do
+            for prefix in licenses server-licenses; do
+              test -s "assets/$prefix-$platform.tar.gz"
+              tar -tzf "assets/$prefix-$platform.tar.gz" > notices.txt
+              grep THIRD-PARTY-NOTICES notices.txt
+            done
           done
           node release/npm/script/manifest.mjs "$PWD/assets"
           cd release/npm
-          test "$(node -p 'Object.keys(require("./checksums.json")).length')" = 10
+          test "$(node -p 'Object.keys(require("./checksums.json")).length')" = 14
           npm pack
           tar -tzf "$BALL" | sort
           test "$(tar -tzf "$BALL" | wc -l)" -eq 7
@@ -141,11 +161,86 @@ jobs:
           npm install --no-audit --no-fund --prefix ./staged --offline --ignore-scripts=false --foreground-scripts "./assets/$BALL"
           ./staged/node_modules/.bin/agentxcode --version | grep -F "agentxcode v$VERSION"
           node release/smoke.mjs ./staged/node_modules/@agent-qofeno/agentx-cli
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            export PATH="$PWD/staged/node_modules/.bin:$PATH"
+            python3 release/permissions.py
+            python3 release/isolation.py
+            python3 release/signin.py
+            python3 release/workers.py
+            python3 release/termux/smoke.py
+          fi
+
+  checks:
+    needs: pack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 38
+    steps:
+      - name: Require successful native and provider tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for n in {1..100}; do
+            run=$(gh api "repos/$GH_REPO/actions/runs/$CHECK_RUN")
+            jq -e --arg sha "$CHECK_SOURCE" '.head_sha==$sha and .head_branch=="dev" and .event=="push" and .path==".github/workflows/agentxcode.yml"' <<<"$run" >/dev/null
+            if [[ "$(jq -r .status <<<"$run")" == completed ]]; then break; fi
+            sleep 20
+          done
+          jq -e '.conclusion=="success"' <<<"$run"
+
+  termux:
+    needs: pack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: package
+          path: assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.ANDROID_RUN }}
+          name: client-android-x64
+          path: assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.ANDROID_SERVER_RUN }}
+          name: server-android-x64
+          path: assets
+      - name: Prepare the two release binaries and KVM
+        run: |
+          set -euo pipefail
+          cd assets
+          sha256sum --check --ignore-missing SHA256SUMS
+          node - <<'JS'
+          const fs = require("node:fs")
+          const { brotliDecompressSync } = require("node:zlib")
+          for (const name of ["agentxcode", "agentxcode-server"]) {
+            fs.writeFileSync(name, brotliDecompressSync(fs.readFileSync(name + "-android-x64.br")), { mode: 0o755 })
+          }
+          JS
+          printf '%s\n' "$VERSION" > opencode.version
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+      - name: Check the TUI, model selection and streaming on Android
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          script: |
+            python3 release/termux/smoke.py --adb assets
+            bash release/termux/check-termux.sh assets "assets/$BALL"
 
   github:
     if: >-
-      github.event_name == 'push' && github.event.head_commit.message == 'release: agentxcode 5.0.0'
-    needs: install
+      github.event_name == 'push' && github.event.head_commit.message == 'release: agentxcode 5.1.0'
+    needs: [checks, install, termux]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -170,6 +265,18 @@ jobs:
           run-id: ${{ env.SERVER_RUN }}
           path: assets
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.ANDROID_RUN }}
+          path: assets
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.ANDROID_SERVER_RUN }}
+          path: assets
+          merge-multiple: true
       - name: Publish the verified binaries and tarball on GitHub
         env:
           GH_TOKEN: ${{ github.token }}
@@ -185,7 +292,7 @@ jobs:
             cmp SHA256SUMS check/SHA256SUMS
           else
             if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then exit 1; fi
-            gh release create "$tag" --target "$GITHUB_SHA" --title "AgentXCode $VERSION" --notes-file ../release/NOTES.md --latest *.br *.tar.gz "$BALL" SHA256SUMS
+            gh release create "$tag" --target "$GITHUB_SHA" --title "AgentXCode $VERSION Rust preview" --notes-file ../release/NOTES.md --prerelease *.br *.tar.gz "$BALL" SHA256SUMS
           fi
           test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = false
 
@@ -228,24 +335,26 @@ jobs:
           if existing=$(npm view "$PKG@$VERSION" dist.integrity 2>view.log); then
             test "$existing" = "$expected"
           elif grep -q E404 view.log; then
-            test "$(npm view "$PKG@latest" version)" = "4.2.0"
-            npm publish "./$BALL" --access public --tag latest --provenance --ignore-scripts
+            test "$(npm view "$PKG@latest" version)" = "5.0.0"
+            npm publish "./$BALL" --access public --tag rust --provenance --ignore-scripts
           else
             echo "Could not check version availability on npm."
             exit 1
           fi
           echo "EXPECTED=$expected" >> "$GITHUB_ENV"
-      - name: Verify a new global install from the public latest tag
+      - name: Verify a new global install from the public rust tag
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/registry"
           mkdir -p "$dir"
           for n in {1..60}; do
-            actual=$(npm view "$PKG@latest" dist.integrity --prefer-online --cache "$dir/cache" --fetch-retries=0 --fetch-timeout=15000 2>/dev/null || true)
+            actual=$(npm view "$PKG@rust" dist.integrity --prefer-online --cache "$dir/cache" --fetch-retries=0 --fetch-timeout=15000 2>/dev/null || true)
             if [[ "$actual" == "$EXPECTED" ]]; then break; fi
             sleep 20
           done
           test "$actual" = "$EXPECTED"
-          npm install -g --no-audit --no-fund --cache "$dir/cache" --prefer-online --foreground-scripts --ignore-scripts=false --prefix "$dir" "$PKG@latest"
+          npm install -g --no-audit --no-fund --cache "$dir/cache" --prefer-online --foreground-scripts --ignore-scripts=false --prefix "$dir" "$PKG@rust"
           "$dir/bin/agentxcode" --version | grep -F "agentxcode v$VERSION"
           node release/smoke.mjs "$dir/lib/node_modules/@agent-qofeno/agentx-cli"
+          test "$(npm view "$PKG@latest" version)" = "5.0.0"
+          PATH="$dir/bin:$PATH" python3 release/isolation.py

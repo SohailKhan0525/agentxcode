@@ -6,7 +6,7 @@ This workspace builds two executables. `agentxcode` runs the Rust terminal inter
 
 See the [installation guide](../../release/npm/README.md) for the preview package, desktop builds and Android Termux targets. From your project directory, run `agentxcode --standalone` to close the service when you exit. For repeated use, run `agentxcode` and stop the background service with `agentxcode service stop` when finished.
 
-1. Open `/connect` and enter your provider's API key, or set its supported environment variable before starting the service.
+1. Open `/connect` and choose **OpenAI → Continue with ChatGPT**, enter your provider's API key, or set its supported environment variable before starting the service.
 2. Choose a model with `/models`. The bundled catalog excludes OpenCode Zen and Go. The available list can be empty until you connect a provider or configure an endpoint.
 3. Use **Plan** to inspect a project with read-only tools and **Build** to propose edits. Review each tool request before approving it.
 4. Use `/init` to ask the model for an `AGENTS.md` project guide, `/review` to request a code review and `/sessions` to resume work. Open `/help` for shortcuts.
@@ -46,6 +46,7 @@ AgentXCode keeps separate directories under the XDG roots. The table shows the d
 | User configuration | `~/.config/agentxcode/agentxcode.json` or `agentxcode.jsonc` |
 | Project configuration | `agentxcode.json` or `agentxcode.jsonc` in the project or its `.agentxcode/` directory |
 | Credentials | `~/.local/share/agentxcode/native-credentials.json` |
+| ChatGPT registration and credentials | `~/.local/share/agentxcode/chatgpt/account.json` |
 | Session transcripts | `~/.local/share/agentxcode/rust-sessions/` |
 | Service registration and terminal state | `~/.local/state/agentxcode/` |
 
@@ -55,6 +56,12 @@ The backend skips project `opencode.json`, `opencode.jsonc` and `.opencode/`. It
 - `AGENTXCODE_DISABLE_PROJECT_CONFIG=1` skips project provider settings, commands and skills. Restart a running service after changing environment variables.
 - Project-defined endpoints cannot inherit saved credentials or expand environment secrets. Keep keys out of project files. Saved API keys are local JSON with restricted permissions on Unix. The file is unencrypted.
 - Native file tools restrict paths to the project and block sensitive files, including OpenCode settings, AgentXCode credentials, service registrations and session files. The optional Build shell requires `AGENTXCODE_ALLOW_SHELL=1`. Approved shell commands run with your OS permissions and can access files outside the project.
+
+## Session commands
+
+Use `/context` for local token counts and estimated remaining space. `/subagent` sends your task text to two independent workers and `/swarm` to three. Each request may be charged separately. Workers cannot use tools or read the transcript. Choose models marked **Using ChatGPT plan** for eligible plan usage. [Manage usage](https://chatgpt.com/settings/usage). API-key models are billed separately.
+
+Use `agentxcode session export SESSION_ID --markdown` for a readable transcript. Keep the default JSON format for reimport.
 
 ## Markdown commands and skills
 
@@ -75,7 +82,7 @@ After installing the preview, run `agentxcode session import conversation.json`.
 
 ## Preview limitations
 
-Some commands in the existing TUI require backend features still missing in this preview. These include OAuth sign-in, MCP servers, third-party server plugins, persistent terminals, background jobs and automatic file rollback. Use Git to restore file edits. The [plugin](docs/plugins.md) and [architecture](docs/architecture.md) guides cover the broader upstream implementation.
+Some commands in the existing TUI require backend features still missing in this preview. These include general third-party OAuth, MCP servers, third-party server plugins, persistent terminals, background jobs and automatic file rollback. Use Git to restore file edits. The [plugin](docs/plugins.md) and [architecture](docs/architecture.md) guides cover the broader upstream implementation.
 
 ## Build and test
 

@@ -8,6 +8,7 @@ import fcntl
 import json
 import os
 import pty
+import select
 import shutil
 import struct
 import subprocess
@@ -73,7 +74,7 @@ def check(binary, home, server):
     provider = {
         "name": "Local test", "package": "aisdk:@ai-sdk/openai-compatible",
         "settings": {"baseURL": f"http://127.0.0.1:{server.server_port}/v1"},
-        "models": {"sample": {}},
+        "models": {"sample": {"limit": {"context": 1000}}},
     }
     config = {"model": "loopback/sample", "providers": {"loopback": provider}}
     (project / "agentxcode.json").write_text(json.dumps(config))
@@ -128,8 +129,27 @@ def check(binary, home, server):
                 submit(1, "subagent", "Assess previous design")
                 submit(2, "swarm", "Review a new proposal")
                 submit(3, "subagent", "Handle unexpected output")
+                time.sleep(0.4)
+                os.write(master, b"/context")
+                receive(child, master, b"context")
+                os.write(master, b"\r")
+                receive(child, master, b"Context usage", b"Session totals")
+                if len(server.requests) != 7:
+                    raise RuntimeError("The local context dialog contacted a model")
+                print("/context displayed usage without another model call", flush=True)
+                os.write(master, b"\x1b")
+                # Drain the session redraw after closing the dialog. A full
+                # pseudo-terminal can otherwise block the renderer on exit.
+                deadline = time.monotonic() + 0.5
+                while time.monotonic() < deadline:
+                    if select.select([master], [], [], 0.05)[0]:
+                        os.read(master, 65536)
                 os.write(master, b"\x03")
-                if child.wait(timeout=15) or len(server.requests) != 7:
+                deadline = time.monotonic() + 15
+                while child.poll() is None and time.monotonic() < deadline:
+                    if select.select([master], [], [], 0.1)[0]:
+                        os.read(master, 65536)
+                if child.wait(timeout=1) or len(server.requests) != 7:
                     raise RuntimeError("Unexpected exit status or request count")
             finally:
                 if child.poll() is None:

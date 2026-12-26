@@ -1,44 +1,64 @@
-# AgentXCode
+# AgentXCode 5.1.0 · Rust preview
 
-AgentXCode is a terminal coding assistant. Its Rust interface opens with an ASCII AGENTXCODE banner, a prompt and the familiar OpenCode commands. A companion process runs locally and manages tools, sessions and provider connections.
+AgentXCode runs a Rust terminal interface and a Rust service on your machine. The OpenTUI terminal keeps the ASCII AGENTXCODE home screen, model picker, shortcuts and approval prompts. You can use a local model, a provider API key, or a separate ChatGPT plan connection.
 
-## Install or update
+## Install the preview
 
-Use Node.js 22 or newer and npm. Close active sessions before updating. If you have a running v5 background service, stop it with `agentxcode service stop` first.
+Use Node.js 22 or newer. Before upgrading a 5.0 installation, export any conversations you want to carry over and run `agentxcode service stop`.
 
 ```sh
-npm install -g @agent-qofeno/agentx-cli@latest
+npm install -g @agent-qofeno/agentx-cli@rust
 agentxcode --version
-agentxcode
+agentxcode --standalone
 ```
 
-The installer downloads a matching client and companion from the [GitHub release](https://github.com/SohailKhan0525/agentxcode/releases/tag/v5.0.0). It verifies both compressed files against SHA-256 values in the npm package before installing the pair. Installation requires access to GitHub Releases and npm lifecycle scripts. The package includes the Bun runtime in the companion. You do not need a Rust toolchain or a separate Bun install.
+Check that the version is **5.1.0**. The `rust` tag selects the preview. The `latest` tag stays on 5.0.0 for users who still need the Bun service. Both versions install the same command. Reinstalling one replaces the command from the other.
 
-| System | Processor |
+| Platform | CPU |
 | --- | --- |
 | Linux with glibc | x64, ARM64 |
-| macOS 13 or later | Intel, Apple silicon |
+| macOS 13 or newer | Intel, Apple silicon |
 | Windows | x64 |
+| Android with Termux | ARM64, x86_64 |
 
-Native Android/Termux, musl Linux and Windows ARM64 builds are unavailable in v5. On those devices, keep your current working installation. Windows binaries have no publisher signature and macOS binaries are not notarized.
+### Android
 
-## Choose your provider
+Install inside Termux and work under your Termux home directory. Keep the npm installation on the private app filesystem. Run these commands in Termux.
 
-1. In your project folder, run `agentxcode`.
-2. Enter `/connect` to choose a provider and complete its authentication.
-3. Enter `/models` to select a model. On a fresh profile with no available model, this opens the connection picker.
-4. Use `/help` to see commands and `/sessions` to return to previous work.
+```sh
+pkg update
+pkg upgrade
+pkg install nodejs-lts npm
+npm install -g @agent-qofeno/agentx-cli@rust
+agentxcode --standalone
+```
 
-Use `agentxcode models` to see available model IDs from a shell. A local model server is needed only if you configure one. For a local OpenAI-compatible server, follow the [local endpoint example](https://github.com/SohailKhan0525/agentxcode/tree/dev#use-a-local-endpoint).
+Upgrade the Termux packages together before installing Node.js. Older bootstraps can lack the OpenSSL library required by new Node.js releases. If npm blocks the installer, use `npm install -g --allow-scripts=@agent-qofeno/agentx-cli @agent-qofeno/agentx-cli@rust` with npm 12.
 
-The CLI uses the bundled catalog of 334 providers and 11,667 model entries. Availability and charges depend on your provider and account. OpenCode Zen and Go are excluded. There are no model weights or bundled API keys. Remote providers receive the prompts and context you send. Check tool requests and permissions before accepting them.
+The installer links the command directly to the native client on Android. You can check your Node target with `node -p 'process.platform + "-" + process.arch'`. Android builds require `android-arm64` or `android-x64`. No 32-bit, Windows ARM64 or general-purpose musl Linux package is included. Windows builds are unsigned and macOS builds are not notarized.
 
-## Running locally
+## Connect and work
 
-The local service can stay running for quicker access to your next session. Use `agentxcode --standalone` to stop it when that session closes. To stop the managed service, run `agentxcode service stop`.
+- Open `/connect`, choose OpenAI and **Continue with ChatGPT** for a new **AGENTX CODE** registration. Review the requested permissions in your browser. For a separate API account, choose **API key**. From a shell, the browser flow is `agentxcode auth login openai --method chatgpt`.
+- Choose a model with `/models`. Models labeled **Using ChatGPT plan** use the signed-in plan or credits. [Manage ChatGPT usage](https://chatgpt.com/settings/usage). Other providers and OpenAI API keys have their own billing. The preview supports one active ChatGPT sign-in per profile. Sign out before switching accounts.
+- Use `/context` inside a conversation to check the last reported turn, approximate space left where the model publishes a limit, and session input/output totals. This command runs locally. Repeated context in a multi-request turn can inflate the estimate.
+- Try `/subagent Review this caching strategy…` for two independent perspectives, or `/swarm Design a safe database migration…` for three. **Each request may be billed separately.** Workers receive the text you type with the command. They have no tools, previous conversation or file attachments. The service runs up to three at once.
+- Use `/sessions` to resume, `/help` for shortcuts and `agentxcode models` for model IDs. With no connected provider, the list can be empty. For an OpenAI-compatible server, use the [local endpoint example](https://github.com/SohailKhan0525/agentxcode/tree/dev#use-a-local-endpoint). Install and start the model separately.
 
-Version 5 is a new implementation based on OpenCode v2.6.7. It keeps upstream commands, configuration filenames such as `opencode.json` and plugin interfaces. It uses AgentXCode data directories. Keep a backup of previous configuration and sessions before changing versions. Reconnect your providers in the new interface. If you need the earlier CLI, install `@agent-qofeno/agentx-cli@4.2.0` explicitly.
+Run `agentxcode` to reuse a local service between sessions. Use `agentxcode service stop` to release it. With `--standalone`, the service stops on exit. The service runs locally and connects to the model provider you choose. A remote model receives prompts, selected attachments and tool results.
 
-If installation scripts were disabled, review the [installer](https://github.com/SohailKhan0525/agentxcode/blob/dev/release/npm/bin/install.js). Where permitted, run `npm rebuild -g @agent-qofeno/agentx-cli --ignore-scripts=false --foreground-scripts`. For offline installation, place the matching pair of `.br` assets in a directory and set `AGENTXCODE_ASSET_DIR` to its absolute path before installing the matching npm tarball. The same integrity checks apply.
+## Separate storage and upgrades
 
-[Source and issue tracker](https://github.com/SohailKhan0525/agentxcode) · [Changes and removed models](https://github.com/SohailKhan0525/agentxcode/blob/dev/FORK.md) · [Performance measurements](https://github.com/SohailKhan0525/agentxcode/blob/dev/FORK.md#linux-startup-measurements)
+Run `agentxcode debug paths` to see the resolved directories. AgentXCode appends `agentxcode` to each XDG root. With default roots, it saves settings in `~/.config/agentxcode/`, data in `~/.local/share/agentxcode/`, state in `~/.local/state/agentxcode/` and cache in `~/.cache/agentxcode/`. Sessions use `rust-sessions/` in the data directory. API keys use `native-credentials.json`. ChatGPT uses `chatgpt/account.json`. Keep these files private. Local credentials are unencrypted.
+
+Use `agentxcode.json` or `agentxcode.jsonc` in the repository root or `.agentxcode/`. Use `AGENTXCODE_CONFIG_DIR` for a separate custom profile. The preview ignores inherited OpenCode configuration and binary overrides. It skips project `opencode.json`, `opencode.jsonc` and `.opencode/`. Older global configuration names are read only inside AgentXCode's own settings folder. Review and copy desired settings manually. The old CLI could edit OpenCode project configuration with `mcp add`. This update leaves those existing files as it finds them.
+
+Before switching from 5.0, run `agentxcode session export SESSION_ID > conversation.json` using the old version. Then install the preview, reconnect and run `agentxcode session import conversation.json` in the desired project. The new backend leaves the old SQLite store in place. Keep transcripts private. To export readable text in the preview, use `agentxcode session export SESSION_ID --markdown > conversation.md`. Add `--sanitize` for a redacted diagnostic export. Only JSON can be imported.
+
+## Limits and installation help
+
+The preview includes four streaming protocols, file tools with per-call approval, Markdown skills and project commands. OpenCode Zen and Go remain excluded. Some existing menu entries depend on older service features. Third-party server plugins, MCP execution, persistent terminals, background jobs, file rollback and voice are among the remaining gaps. Use Git to restore edits. The optional shell requires `AGENTXCODE_ALLOW_SHELL=1` and approval. Approved shell commands run with your operating-system permissions, including access outside the project.
+
+The [installer](https://github.com/SohailKhan0525/agentxcode/blob/dev/release/npm/bin/install.js) downloads both executables from the [GitHub release](https://github.com/SohailKhan0525/agentxcode/releases/tag/v5.1.0) and verifies the SHA-256 hashes shipped in the npm tarball. It needs lifecycle scripts and GitHub access. If npm requires approval, allow this package's install script and reinstall. For offline installation, download the matching tarball and both platform `.br` files. Set `AGENTXCODE_ASSET_DIR` to their absolute directory and install the tarball with npm. No Rust toolchain or separate Bun installation is needed.
+
+[Source](https://github.com/SohailKhan0525/agentxcode) · [Removal report and measurements](https://github.com/SohailKhan0525/agentxcode/blob/dev/FORK.md) · [Report a problem](https://github.com/SohailKhan0525/agentxcode/issues)

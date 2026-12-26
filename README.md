@@ -1,37 +1,64 @@
 # AgentXCode
 
-AgentXCode is a terminal coding assistant based on [OpenCode v2.6.7](https://github.com/anomalyco/opencode/tree/e78283a2217c8c7501c5b45a4687ab1781f8e8c2). The `dev` branch starts the Rust CLI and OpenTUI interface. It keeps the upstream command system, shortcuts, sessions, plugins, tools and permissions. The local service still runs in TypeScript with Bun.
-
-The bundled catalog contains **334 providers and 11,667 model entries**. OpenCode's own Zen and Go routes are excluded. You can connect to a provider directly, use a compatible endpoint or run your own model server. Provider access, credentials and fees depend on your choice. AgentXCode does not bundle model weights.
+AgentXCode is a terminal coding assistant based on [OpenCode v2.6.7](https://github.com/anomalyco/opencode/tree/e78283a2217c8c7501c5b45a4687ab1781f8e8c2). The **5.1.0 Rust preview** runs the terminal and backend locally in two native executables. It keeps the OpenTUI interface, responsive ASCII AGENTXCODE home screen, shortcuts and approval prompts.
 
 ## Install or update
 
-Use Node.js 22 or newer. The [npm package](https://www.npmjs.com/package/@agent-qofeno/agentx-cli) installs a Rust client and a bundled local service. No separate Rust or Bun installation is needed.
+Use Node.js 22 or newer. On Android, run `pkg install nodejs-lts npm` inside Termux first. If you use 5.0, export important sessions and run `agentxcode service stop` before updating.
 
 ```sh
-npm install -g @agent-qofeno/agentx-cli@5.0.0
+npm install -g @agent-qofeno/agentx-cli@rust
 agentxcode --version
-agentxcode
+agentxcode --standalone
 ```
 
-Linux glibc x64 and ARM64, macOS 13+ Intel and Apple silicon, and Windows x64 are supported. The installer needs access to GitHub Releases and enabled lifecycle scripts. It checks both binaries against hashes shipped with the npm package. See [installation details, offline mode and upgrade notes](release/npm/README.md).
+The [npm package](https://www.npmjs.com/package/@agent-qofeno/agentx-cli) installs the matching Rust client and server. The installer checks both downloads against pinned SHA-256 hashes. Desktop builds target glibc Linux x64 and ARM64, macOS 13+ Intel and Apple silicon, and Windows x64. Android Termux builds target ARM64 and x86_64. See [setup, offline installation and upgrades](release/npm/README.md).
 
-**Moving from v4** — Back up your settings and sessions before upgrading. This is a different implementation. Reconnect providers in the new interface. Native Android/Termux, musl and Windows ARM64 builds are unavailable in v5. Keep your prior version on unsupported systems.
+**Choose your version carefully.** The `rust` preview includes separate project files, Android and a new session store. The `latest` tag stays on 5.0.0, which bundles a Bun service. The preview lacks full support for MCP execution, third-party server plugins, persistent terminals, background jobs, file rollback and voice. TypeScript workspace projects and optional plugin code remain in the source tree. The npm installer and desktop launcher use JavaScript. OpenTUI provides the native renderer.
 
 ## First session
 
-1. Open `/connect` and select your provider. Use its sign-in flow or enter its key in the credential prompt.
-2. Open `/models` to select a model. On a new profile with no eligible model, this opens the connection picker. The catalog includes options that require setup before they can be selected.
-3. Use `/help` for the available commands and shortcuts. Use `/sessions` to return to a conversation.
-4. Run `agentxcode models` to list available model IDs from the shell. An unconfigured profile can return an empty list.
+1. Open `/connect`. For ChatGPT, choose **OpenAI → Continue with ChatGPT**. AgentXCode requests **AGENTX CODE** as the display name on new browser registrations. Approve only the permissions you intend. For an independent provider account, enter its API key or configure its local endpoint.
+2. Open `/models` to select a model. Entries marked **Using ChatGPT plan** use your eligible plan or credits. [Manage usage](https://chatgpt.com/settings/usage). API keys have separate billing. The native service keeps one active ChatGPT account per profile.
+3. Use **Plan** for read-only project tools and **Build** to propose edits. Check each operation before approving. Use `/help` for shortcuts and `/sessions` to resume.
+4. Run `agentxcode models` to list the available model IDs. This list can be empty until a provider is connected. A localhost model server is needed only if you configure one.
 
-If you choose a local server, start it first and check its configured address. To use a remote provider, connect to it directly. A running localhost model server is only needed for a provider configured to use one.
+The bundled source catalog retains **334 providers and 11,667 model entries**, including entries that need extra setup or use unsupported APIs. The Rust chat backend understands OpenAI Chat Completions, Responses, Anthropic Messages and Gemini GenerateContent. OpenCode Zen and Go remain excluded. Model weights and paid access are separate.
 
-The default mode keeps a local service running between sessions. Use `agentxcode service stop` to release its memory, or `agentxcode --standalone` for a one-session service. See [measured startup times, memory and CLI comparisons](FORK.md#linux-startup-measurements).
+## Commands for everyday work
+
+| Command | What happens |
+| --- | --- |
+| `/context` in a session | Reports the last turn, estimated remaining context if the model supplies a limit, and session token totals. No model request. |
+| `/subagent Compare two cache designs` | Two independent requests produce a plan and a risk review. |
+| `/swarm Plan the migration` | Three concurrent requests produce a plan, a risk review and tests. Results appear as they finish. |
+| `agentxcode session export SESSION_ID --markdown > conversation.md` | Writes user and assistant text without tool, shell or reasoning records. Review the text before sharing. |
+| `agentxcode debug paths` | Shows the active local profile and the Rust session directory. |
+
+Each worker request can be billed separately. Workers only receive the task text and their role. They cannot run tools, inspect your checkout or inherit the prior conversation. The service limits concurrent workers to three. Multi-request turns can count repeated input more than once in `/context`.
+
+The default command reuses a local service. Run `agentxcode service stop` to release its memory. With `--standalone`, closing the terminal stops the service. On one Linux x64 host, standalone startup to the banner fell from 479 ms to 71 ms and combined resident memory fell from 323 MiB to 48 MiB versus 5.0.0. Both figures are medians of 11 runs without a model. See [startup and memory measurements](FORK.md#linux-startup-measurements).
+
+## Keep OpenCode and AgentXCode separate
+
+| What is saved | Default path |
+| --- | --- |
+| Settings and provider configuration | `~/.config/agentxcode/` |
+| Conversations | `~/.local/share/agentxcode/rust-sessions/` |
+| API keys | `~/.local/share/agentxcode/native-credentials.json` |
+| ChatGPT registration and credentials | `~/.local/share/agentxcode/chatgpt/account.json` |
+| Service registration, history and UI state | `~/.local/state/agentxcode/` |
+| Cache | `~/.cache/agentxcode/` |
+
+XDG overrides change the parent directories. Use `AGENTXCODE_CONFIG_DIR` for a separate settings path. AgentXCode skips OpenCode project files and ignores inherited OpenCode config and server executable overrides. Use `agentxcode.json` or `agentxcode.jsonc` at the project root or in `.agentxcode/`. Older global filenames are still readable within AgentXCode's own settings directory. Shared `.agents/skills` remains available.
+
+**Existing users** can copy selected, trusted settings into the new filenames. Older versions could write to `opencode.json` via `mcp add`. This version leaves those files in place. Review previous changes using your own Git history or backups. To transfer a 5.0 session, use `agentxcode session export SESSION_ID > conversation.json` in 5.0 and `agentxcode session import conversation.json` in the preview. The Rust backend leaves the prior SQLite store alone. Reconnect providers.
+
+Credentials are private local JSON files, unencrypted at rest. Keep the profile and conversation exports private. The optional shell requires `AGENTXCODE_ALLOW_SHELL=1` and individual approval. Approved shell commands execute with your OS permissions and can reach outside the project. Remote providers receive the context, attachments and tool results you send.
 
 ## Use a local endpoint
 
-For an OpenAI-compatible server that accepts requests without authentication, you can add the following provider to the project's `opencode.json`. Replace `sample` with the server's model ID and set the correct local port. The filename is kept for upstream compatibility.
+For an OpenAI-compatible server that accepts requests without authentication, you can add the following provider to the project's `agentxcode.json`. Replace `sample` with the server's model ID and set the correct local port.
 
 ```json
 {
@@ -62,27 +89,14 @@ bun run dev
 
 The first build downloads the Rust dependencies and the OpenTUI native library. Later launches reuse the build. Use `bun run dev` in place of `agentxcode` when testing this checkout.
 
-## Build an optimized client
-
-From the repository root on a Unix-like shell, run the following. Keep the checkout and Bun available for the service.
+## Build the Rust terminal and service
 
 ```sh
 bun run build:agentxcode
-export AGENTXCODE_SERVER_BIN="$PWD/packages/cli/src/agentxcode-server.ts"
-export OPENCODE_CHANNEL=local
-export OPENCODE_DISABLE_AUTOUPDATE=1
-./packages/cli-rs/target/release/agentxcode
+./packages/cli-rs/target/release/agentxcode --standalone
 ```
 
-If you set `CARGO_TARGET_DIR`, use the binary under that directory. See the [native client guide](packages/cli-rs/README.md) for server selection and build details.
-
-## Configuration and privacy
-
-AgentXCode uses its own `agentxcode` directories for configuration, data, cache and state. Existing OpenCode sessions and credentials are not automatically copied. The fork keeps upstream project config filenames, environment variables, plugin APIs and internal package names for compatibility. Review the configuration and plugins in any project you open. Keep API keys out of source control.
-
-The local service uses the bundled catalog by default. Set `OPENCODE_MODELS_URL` to a trusted compatible catalog to enable metadata refresh. Use `OPENCODE_DISABLE_MODELS_FETCH=1` to prevent it.
-
-The client runs locally. A remote model receives the requests and context you send it. Choosing a local model does not disable other network-capable tools or plugins.
+Keep the two release executables together. If you use `CARGO_TARGET_DIR`, look under that directory. See the [native workspace guide](packages/cli-rs/README.md) for more configuration and tests.
 
 ## What changed
 

@@ -43,7 +43,9 @@ For example, the retained snapshot has 470 Kilo, 663 OpenRouter, 73 OpenAI, 57 G
 | `byteplus/api/v3` | Seedance video |
 | `systemone/v1` | System One requests |
 
-## Removed service behavior
+## Removed service behavior in the original fork
+
+The following details cover the 5.0 workspace and its TypeScript provider implementation. The [Rust preview](#rust-preview) has its own provider paths and credential store.
 
 - **Catalog loading** — The client no longer depends on `models.opencode.ai`. The local service reads the bundled catalog by default. Setting `OPENCODE_MODELS_URL` to a trusted catalog enables refresh. The disable flag also prevents forced refresh. The maintenance script can still fetch public metadata from `models.dev` when explicitly run. Cached, configured and refreshed provider lists are filtered again.
 - **Provider registration** — Removed automatic registration of the OpenCode Console provider, device login, service-account setup, token exchange and hosted model configuration. Removed the gateway and Bifrost Zen alias mappings, the hosted default and small-model preferences, request-specific gateway headers, encoding rules, variant special cases and the Go promotion in model errors. The local policy plugin remains guarded.
@@ -72,7 +74,7 @@ The paths in this table are relative to the italicized directory. [The exact pat
 
 Removed test cases tied to Console device authentication, hosted inference, plan billing, redirect actions and upsell playback. Added or adapted checks for the independent providers, preserved protocols, hosted-route rejection, model discovery, non-hosted voice, responsive branding, service selection and offline operation. Historical recordings and scenarios for unrelated behavior remain.
 
-## Other changes and boundaries
+## Original 5.0 changes and boundaries
 
 - **Native terminal** — The default command now runs upstream's Rust CLI and OpenTUI renderer as `agentxcode`. The ASCII AGENTXCODE wordmark uses a wide layout, a stacked mobile layout or compact text. On very short terminals the prompt takes priority. Titles, prompts, help, theme labels, notifications, recovery messages and exit text use the new branding. Spinner layout reuses its width measurement. Unchanged shimmer colors preserve animation timing.
 - **Local service** — The Rust binary starts a matching companion. The source launcher uses Bun in its lower-memory mode with automatic dependency installation, project Bun configuration and automatic dotenv loading disabled for that launch. The checked-out service and some plugin runtimes are still TypeScript. The existing Bun and Cargo workspaces remain. No claim of a complete Rust port or measured speedup is made.
@@ -81,13 +83,40 @@ Removed test cases tied to Console device authentication, hosted inference, plan
 - **Kept in source** — The desktop and web projects, unrelated infrastructure, plugins, permission checks, terminal tools, non-model integrations, upstream notices, translated documentation and license remain. Some historic names are part of API contracts or fixtures. The remaining Console module contains non-model hooks for workspace policy, watches, search and artifacts. It is no longer registered automatically with the removed provider. These hooks therefore do not activate through that login.
 - **Network scope** — Remote providers, plugins, tools and explicit custom endpoints can still access the network. The provider filter applies to known IDs and model endpoints on `opencode.ai` and its subdomains. It is not a firewall against proxies or arbitrary plugin code. No provider account, subscription or cloud resource was modified.
 
-## Version 5 distribution
+## Version 5.0 distribution
 
 The npm package installs a Rust client next to a matching self-contained Bun service for each supported target. The source of the npm launcher, including the hash check and rollback behavior, is under [release/npm](release/npm). Each compressed executable has its own SHA-256 pin generated from the corresponding build. A successful installation needs both executables. The package uses the operating system and CPU reported by Node. The GitHub release contains client license notices and the same compressed files as the installer uses.
 
 The two language runtimes and the bundled model metadata account for much of the footprint. The CLI no longer requires a running model server to browse available integrations. For actual inference, users still need to connect their chosen provider or supply a local endpoint.
 
-## Verification on Linux
+## Rust preview
+
+The [native service](packages/cli-rs/crates/backend/src) replaces the bundled TypeScript server in the **5.1.0** package. The existing Rust CLI and TUI continue to use the OpenTUI renderer. The npm installer, launcher, development tooling, optional plugin host and the rest of the upstream workspace still contain non-Rust code. The 5.0 package stays available separately.
+
+### What changed in 5.1
+
+| Area | Removed or replaced | What remains |
+| --- | --- | --- |
+| Runtime | Removed the bundled Bun executable and TypeScript service from the preview package | Two matching native executables. The service listens on authenticated IPv4 loopback, streams replies and saves sessions locally. |
+| Models | No further removals from the checked-in catalog | Only chat models supported by the four implemented adapters are candidates. Keys, model access and provider behavior still matter. No bundled weights. |
+| Sign-in | Removed the hardcoded browser and device client registration from the older OpenAI plugin. Changed the upstream sign-in label, wordmark and callback text. | New ChatGPT registrations request the name **AGENTX CODE**. Existing browser grants keep their previously authorized identity. The [Rust implementation](packages/cli-rs/crates/backend/src/chatgpt.rs) uses a per-profile host ID, a random local callback port, PKCE, nonce and state checks, signature validation and a protected credential file. ChatGPT plan inference uses the account model list and the public Responses endpoint. API-key connections are separate. |
+| Saved work | Replaced shared project filenames and inherited OpenCode settings overrides. Removed fallback to the OpenCode server binary override. | `agentxcode.json`, `agentxcode.jsonc` and `.agentxcode/`. Global files use XDG roots with an `agentxcode` subdirectory. Only AgentXCode's own config directory can supply legacy global filenames. Shared `.agents/skills`, SDK names and internal protocol identifiers remain. |
+| Sessions | No automatic SQLite conversion. Credentials and pending approvals are excluded from session migration. | Private JSON files under `rust-sessions/`, a streaming writer, and a metadata-only reader for the session list. JSON supports transfer. Markdown provides a readable transcript. |
+| Permissions | Removed implicit tool execution from the preview's worker requests | Each regular file operation needs approval. The optional shell requires opt-in and approval and runs with OS permissions. Worker commands use two or three independent text-only requests with a three-worker concurrency limit. |
+| Platform packaging | Replaced the desktop-only download map | Added Android ARM64 and x86_64. Termux uses a statically linked client, Android NDK server and direct native launcher. The npm installer checks all downloads against the bundled hashes. |
+
+The previous installation's settings, credentials and sessions remain on disk. No automatic cleanup, rewriting of previous project files or revocation of old browser grants occurs. A custom profile that redirects to OpenCode storage may be refused. [The isolation regression test](release/isolation.py) exercises default HOME, XDG overrides, credentials, terminal sessions, service registrations, linked files and MCP configuration writes in disposable profiles.
+
+### Requests from CLI users
+
+- [OpenCode #33324](https://github.com/anomalyco/opencode/issues/33324) and [Codex #36786](https://github.com/openai/codex/issues/36786) describe the need for clearer context and token counts. `/context` in an active session shows the latest turn, estimated remaining space when available, and input/output totals. The estimate can include repeated input from tool calls or workers.
+- [Gemini CLI #22290](https://github.com/google-gemini/gemini-cli/issues/22290) discusses exporting readable sessions. `agentxcode session export SESSION_ID --markdown` keeps user and assistant text, including code blocks. It omits separate reasoning, tool and attachment records. Messages themselves can contain private information. Use `--sanitize` for diagnostics and review any text before sharing.
+
+### Feature coverage
+
+The preview supports local and direct provider configuration, ChatGPT browser registration, API keys, streaming, session history and transfers, approved project tools, Plan and Build, Markdown skills and commands, and the worker commands. It does not implement the full upstream service. MCP configuration edits are separate from server execution. Third-party server plugins, general OAuth and device login, persistent terminals, long-running jobs, voice, full compaction, file rollback and some delegated CLI commands remain incomplete. Worker results stay in the current transcript. Workers are text-only and cannot independently edit projects. The older service's source remains available for compatibility work.
+
+## Verification on Linux for 5.0
 
 The native Linux x86-64 debug client from [the build at b2cec66](https://github.com/SohailKhan0525/agentxcode/actions/runs/51974842771) was exercised in real pseudo-terminals. A fresh 80-column home opened the normal managed service. A 100-column home used the standalone service. In both cases typing `/models` without a connection opened the integration picker. A 40-column terminal with a placeholder OpenAI key showed the two-line wordmark and searchable provider models. Each session closed successfully, and the managed service accepted `service stop`.
 
@@ -95,7 +124,20 @@ Model discovery with the placeholder key returned 81 OpenAI choices and no exclu
 
 ## Linux startup measurements
 
-### AgentXCode 5.0.0
+### AgentXCode 5.1.0 compared with 5.0.0
+
+The [standalone benchmark](release/benchmark.py) opened each installed npm command in a 95 × 27 pseudo-terminal on the same Linux x64 host. Each version used an empty project and profile, one warm-up and 11 measured launches. Every launch started a fresh local server. No provider credentials, prompts or model weights were involved.
+
+| Version | Median time to banner | p90 time to banner | Median combined RSS | p90 combined RSS |
+| --- | ---: | ---: | ---: | ---: |
+| 5.0.0 with Bun | 478.9 ms | 588.6 ms | 322.6 MiB | 324.1 MiB |
+| 5.1.0 with Rust | 71.2 ms | 84.5 ms | 47.9 MiB | 48.3 MiB |
+
+Median time to the banner and combined resident memory both fell by about **85%** in this test. The timer includes launcher startup and ends at the first ASCII banner. Memory sums the client and its child processes 400 ms after the version footer appeared. Shared pages can be counted twice. These figures do not measure peak memory, model latency or performance on other devices. The preview also has fewer backend features than 5.0.0.
+
+The two 5.1.0 Linux executables totaled about 128 MiB installed and 30.2 MiB compressed. The npm command took a median 58.56 ms for `--version` and 54.93 ms for `--help` over 11 runs each. To repeat the interactive comparison, run `python3 release/benchmark.py /absolute/path/to/agentxcode` for each installed version on an otherwise idle Linux host.
+
+### AgentXCode 5.0.0 in an earlier run
 
 On the Linux x64 test host, the optimized npm installation showed the ASCII banner in a median **57 ms** with the local server running. The first managed launch in a new profile took 834 ms. A fresh standalone server per invocation took a median 548 ms on subsequent runs.
 
