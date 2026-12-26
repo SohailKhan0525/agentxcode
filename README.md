@@ -1,20 +1,20 @@
 # AgentXCode
 
-AgentXCode is a terminal coding assistant based on [OpenCode v2.6.7](https://github.com/anomalyco/opencode/tree/e78283a2217c8c7501c5b45a4687ab1781f8e8c2). The **5.1.0 Rust preview** runs the terminal and backend locally in two native executables. It keeps the OpenTUI interface, responsive ASCII AGENTXCODE home screen, shortcuts and approval prompts.
+AgentXCode is a terminal coding assistant based on [OpenCode v2.6.7](https://github.com/anomalyco/opencode/tree/e78283a2217c8c7501c5b45a4687ab1781f8e8c2). **Version 5.2.0** runs the terminal and backend locally in two native executables. It keeps the OpenTUI interface, responsive ASCII AGENTXCODE home screen, shortcuts and approval prompts.
 
 ## Install or update
 
 Use Node.js 22 or newer. On Android, run `pkg install nodejs-lts npm` inside Termux first. If you use 5.0, export important sessions and run `agentxcode service stop` before updating.
 
 ```sh
-npm install -g @agent-qofeno/agentx-cli@rust
+npm install -g @agent-qofeno/agentx-cli@latest
 agentxcode --version
 agentxcode --standalone
 ```
 
 The [npm package](https://www.npmjs.com/package/@agent-qofeno/agentx-cli) installs the matching Rust client and server. The installer checks both downloads against pinned SHA-256 hashes. Desktop builds target glibc Linux x64 and ARM64, macOS 13+ Intel and Apple silicon, and Windows x64. Android Termux builds target ARM64 and x86_64. See [setup, offline installation and upgrades](release/npm/README.md).
 
-**Choose your version carefully.** The `rust` preview includes separate project files, Android and a new session store. The `latest` tag stays on 5.0.0, which bundles a Bun service. The preview lacks full support for MCP execution, third-party server plugins, persistent terminals, background jobs, file rollback and voice. TypeScript workspace projects and optional plugin code remain in the source tree. The npm installer and desktop launcher use JavaScript. OpenTUI provides the native renderer.
+**Upgrading from 5.0.0** brings a new local Rust service and session store. [Export important sessions first](#keep-opencode-and-agentxcode-separate). Version 5.1 users can keep their native sessions. Stop any older background service before launching the new version. Node.js handles npm installation and the desktop launcher. OpenTUI renders the interface. TypeScript tooling and optional plugin code remain in the source tree.
 
 ## First session
 
@@ -25,10 +25,22 @@ The [npm package](https://www.npmjs.com/package/@agent-qofeno/agentx-cli) instal
 
 The bundled source catalog retains **334 providers and 11,667 model entries**, including entries that need extra setup or use unsupported APIs. The Rust chat backend understands OpenAI Chat Completions, Responses, Anthropic Messages and Gemini GenerateContent. OpenCode Zen and Go remain excluded. Model weights and paid access are separate.
 
+## Which models can I use?
+
+`/models` and `agentxcode models` intersect the supported chat catalog and configuration with the provider's authenticated model list. ChatGPT uses the visible models from its own account. Model checks also apply to `-m`, saved preferences and queued prompts. No test prompts are sent to discover access.
+
+- **Two ways to pay.** Check the model label before sending. With no selection or configured default, the backend prefers a connected ChatGPT plan. If that plan cannot be verified, choose a model explicitly. Existing selections, including a configured API model, still apply. An unavailable configured default will not trigger an automatic switch to another account.
+- **Keys and endpoints.** API model lists are cached in memory for up to two minutes per credential, endpoint and request headers. Switching keys uses a different list. ChatGPT stores a short-lived list tied to the signed-in account. A model refusal invalidates the matching cached access. Discovery and inference reject HTTP redirects. A changed vendor destination needs its own explicit key.
+- **Empty list.** Confirm the account with `/connect`, check the model-list permission and retry `agentxcode --standalone models`. If the provider cannot be reached or rejects discovery, its authenticated list stays empty. No list can guarantee credits, quota or permission for every operation. For example, [OpenAI API discovery](https://developers.openai.com/api/reference/resources/models/methods/list) reports organization availability, while [ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) exposes account-specific choices.
+- **Manual entries.** A keyless local server can use [explicit IDs](#use-a-local-endpoint). For a custom gateway without a listing API, put the provider and explicit `models` in trusted user settings and set its `settings.discovery` to `false`. Those IDs are unverified. The built-in OpenAI, Anthropic, Google and OpenRouter connections require discovery. Never put a key in a project file.
+
 ## Commands for everyday work
 
 | Command | What happens |
 | --- | --- |
+| `/undo` and `/redo` | Review or reverse built-in writes and edits. An independent file change blocks replay. |
+| `/compact` | Build a short local digest for future turns without an extra model call. The original transcript stays on disk. |
+| `/voice` in a session | Insert a draft from a local transcription program. Review and submit it yourself. |
 | `/context` in a session | Reports the last turn, estimated remaining context if the model supplies a limit, and session token totals. No model request. |
 | `/subagent Compare two cache designs` | Two independent requests produce a plan and a risk review. |
 | `/swarm Plan the migration` | Three concurrent requests produce a plan, a risk review and tests. Results appear as they finish. |
@@ -37,7 +49,41 @@ The bundled source catalog retains **334 providers and 11,667 model entries**, i
 
 Each worker request can be billed separately. Workers only receive the task text and their role. They cannot run tools, inspect your checkout or inherit the prior conversation. The service limits concurrent workers to three. Multi-request turns can count repeated input more than once in `/context`.
 
-The default command reuses a local service. Run `agentxcode service stop` to release its memory. With `--standalone`, closing the terminal stops the service. On one Linux x64 host, standalone startup to the banner fell from 479 ms to 60 ms and combined resident memory fell from 323 MiB to 48 MiB versus 5.0.0. Both figures are medians of 11 runs without a model. See [startup and memory measurements](FORK.md#linux-startup-measurements).
+The default command reuses a local service. Run `agentxcode service stop` to release its memory. With `--standalone`, closing the terminal stops the service. On one Linux x64 host, standalone startup to the banner fell from 479 ms to 66 ms and combined resident memory fell from 323 MiB to 49 MiB versus 5.0.0. Both figures are medians of 11 runs without a model. See [startup and memory measurements](FORK.md#linux-startup-measurements).
+
+## Local tools and controls
+
+Restart the service after changing its environment, or launch `agentxcode --standalone`. Only enable programs you trust. Local programs run with your OS permissions and can access files outside the project. Restricting inherited environment variables does not sandbox a program.
+
+| To use | Set up |
+| --- | --- |
+| Automatic compaction | Set `AGENTXCODE_AUTO_COMPACT_BYTES=65536`. The minimum threshold is 16 KiB. The digest uses selected excerpts and may omit details. |
+| Voice drafts | Set `AGENTXCODE_VOICE_COMMAND` to an absolute executable path. The program records and transcribes locally if configured to do so, and must print UTF-8 text within 60 seconds. No recorder or model is bundled. |
+| Direct commands | Set `AGENTXCODE_ALLOW_JOBS=1`, then enter shell mode with `!` and type a command such as `git status`. Use a single program and arguments. The service tracks up to eight concurrent jobs, retains up to 64 KiB per job and supports cancellation of the direct child. |
+| Session terminal | Set `AGENTXCODE_TERMINAL=1`, then use `/terminal` in a session on Unix. A pane survives reconnects until the service stops or the pane closes. Replay is limited to 128 KiB per pane. |
+| Model-requested shell | Set `AGENTXCODE_ALLOW_SHELL=1` and approve individual operations in Build. This is separate from user commands. |
+
+**Undo scope.** Private session files retain up to 256 edits or 8 MiB of before/after content. Keep backups. Changes by external programs, including shell commands and MCP tools, are outside the journal. Snapshot data is excluded from conversation exports. Local transcripts and snapshots may contain sensitive content.
+
+### Local MCP tools
+
+Place an entry like this in `~/.config/agentxcode/agentxcode.json`. Replace the path with a trusted executable. Discovery starts the program and reads its tool list. Each model-requested tool call needs approval. Only trusted user settings can register a server. Remote OAuth, resources and remote MCP transports remain unavailable.
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "docs": { "type": "local", "enabled": true, "command": ["/absolute/path/to/docs-server"] }
+    }
+  }
+}
+```
+
+### Local command plugins
+
+For a command called `/ext-review`, put `{"enabled":true,"description":"Review a topic","command":["/absolute/path/to/reviewer"]}` in `~/.config/agentxcode/server-plugins/review.json`. Running `/ext-review startup` passes one JSON line, `{"version":1,"command":"ext-review","text":"startup"}`, to the program's standard input. It has ten seconds to print a JSON object such as `{"prompt":"Review startup performance"}`. The returned prompt goes to the selected model in Plan mode and can incur charges. The program receives the command arguments without the chat transcript or provider environment.
+
+General third-party OAuth, upstream JavaScript server hooks, Windows terminal panes and some upstream service commands are still unsupported. [See the detailed coverage report](FORK.md#native-service-in-52).
 
 ## Keep OpenCode and AgentXCode separate
 
@@ -52,9 +98,9 @@ The default command reuses a local service. Run `agentxcode service stop` to rel
 
 XDG overrides change the parent directories. Use `AGENTXCODE_CONFIG_DIR` for a separate settings path. AgentXCode skips OpenCode project files and ignores inherited OpenCode config and server executable overrides. Use `agentxcode.json` or `agentxcode.jsonc` at the project root or in `.agentxcode/`. Older global filenames are still readable within AgentXCode's own settings directory. Shared `.agents/skills` remains available.
 
-**Existing users** can copy selected, trusted settings into the new filenames. Older versions could write to `opencode.json` via `mcp add`. This version leaves those files in place. Review previous changes using your own Git history or backups. To transfer a 5.0 session, use `agentxcode session export SESSION_ID > conversation.json` in 5.0 and `agentxcode session import conversation.json` in the preview. The Rust backend leaves the prior SQLite store alone. Reconnect providers.
+**Existing users** can copy selected, trusted settings into the new filenames. Older versions could write to `opencode.json` via `mcp add`. This version leaves those files in place. Review previous changes using your own Git history or backups. To transfer a 5.0 session, use `agentxcode session export SESSION_ID > conversation.json` in 5.0 and `agentxcode session import conversation.json` in 5.2. The Rust backend leaves the prior SQLite store alone. Reconnect providers.
 
-Credentials are private local JSON files, unencrypted at rest. Keep the profile and conversation exports private. The optional shell requires `AGENTXCODE_ALLOW_SHELL=1` and individual approval. Approved shell commands execute with your OS permissions and can reach outside the project. Remote providers receive the context, attachments and tool results you send.
+Credentials are private local JSON files, unencrypted at rest. Keep the profile and conversation exports private. Never share `agentxcode auth export` output. Credential filters can miss secrets. Remote providers receive the context, attachments and tool results you send.
 
 ## Use a local endpoint
 

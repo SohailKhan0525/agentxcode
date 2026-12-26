@@ -89,7 +89,7 @@ The npm package installs a Rust client next to a matching self-contained Bun ser
 
 The two language runtimes and the bundled model metadata account for much of the footprint. The CLI no longer requires a running model server to browse available integrations. For actual inference, users still need to connect their chosen provider or supply a local endpoint.
 
-## Rust preview
+## Rust preview in 5.1
 
 The [native service](packages/cli-rs/crates/backend/src) replaces the bundled TypeScript server in the **5.1.0** package. The existing Rust CLI and TUI continue to use the OpenTUI renderer. The npm installer, launcher, development tooling, optional plugin host and the rest of the upstream workspace still contain non-Rust code. The 5.0 package stays available separately.
 
@@ -114,9 +114,38 @@ The previous installation's settings, credentials and sessions remain on disk. N
 - [OpenCode #33324](https://github.com/anomalyco/opencode/issues/33324) and [Codex #36786](https://github.com/openai/codex/issues/36786) describe the need for clearer context and token counts. `/context` in an active session shows the latest turn, estimated remaining space when available, and input/output totals. The estimate can include repeated input from tool calls or workers.
 - [Gemini CLI #22290](https://github.com/google-gemini/gemini-cli/issues/22290) discusses exporting readable sessions. `agentxcode session export SESSION_ID --markdown` keeps user and assistant text, including code blocks. It omits separate reasoning, tool and attachment records. Messages themselves can contain private information. Use `--sanitize` for diagnostics and review any text before sharing.
 
-### Feature coverage
+### Feature coverage in 5.1
 
 The preview supports local and direct provider configuration, ChatGPT browser registration, API keys, streaming, session history and transfers, approved project tools, Plan and Build, Markdown skills and commands, and the worker commands. It does not implement the full upstream service. MCP configuration edits are separate from server execution. Third-party server plugins, general OAuth and device login, persistent terminals, long-running jobs, voice, full compaction, file rollback and some delegated CLI commands remain incomplete. Worker results stay in the current transcript. Workers are text-only and cannot independently edit projects. The older service's source remains available for compatibility work.
+
+## Native service in 5.2
+
+The 5.2.0 npm release moves the Rust client and backend to `latest`. The [5.1.0 preview](https://github.com/SohailKhan0525/agentxcode/releases/tag/v5.1.0) and [5.0.0](https://github.com/SohailKhan0525/agentxcode/releases/tag/v5.0.0) remain available by version. Version 5.2 adds no new catalog deletions. The same 334 provider records and 11,667 model records remain in source. Source counts do not imply usable account access.
+
+### Model selection and credentials
+
+[OpenCode #4576](https://github.com/anomalyco/opencode/issues/4576) asks how to identify models a key can use. [OpenCode #62910](https://github.com/anomalyco/opencode/issues/62910) describes an unavailable default breaking a session. These problems also apply to direct providers.
+
+| Previous behavior or risk | Change in 5.2 | Boundary |
+| --- | --- | --- |
+| Showing every compatible catalog entry after connecting a key | [Authenticated discovery](packages/cli-rs/crates/backend/src/providers/discovery.rs) intersects the active provider response with supported chat IDs and configured limits. It supports OpenAI-style lists, Anthropic, Google generation models and OpenRouter's user list. | Up to 32 distinct discovery requests per refresh, four in parallel. Offline, malformed, expired and denied results fail closed. Keyless loopback entries and manually configured gateways can remain unverified. |
+| Stale models when switching credentials | Credentials, endpoint and request headers identify each in-memory API list. A successful result lasts at most two minutes. Failed lookups back off for ten seconds. A refusal during inference updates the picker. | An [organization list](https://developers.openai.com/api/reference/resources/models/methods/list) can overstate a particular key's permissions. No probe spends credits to test inference. |
+| Mixing plan and API billing | [ChatGPT](packages/cli-rs/crates/backend/src/plan.rs) has a separate account-bound cache and a fixed destination. Only the [account's visible plan models](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) qualify. Without a selection the service prefers a connected plan, and a failed plan lookup requires explicit selection. | Check the displayed model before submitting. A selected API model is still billed by its provider. Credentials are local JSON, unencrypted at rest. |
+| A saved key following a configured vendor URL to a different host | Destination overrides need explicit credentials. Project configuration cannot supply an alternate URL for a saved vendor key. HTTP redirects are disabled. | Explicit user configuration is trusted. Local programs can access files under your OS account. |
+| A blocked ID entered with `-m` or retained from a session | Resolution checks provider access on the server. Queued turns recheck the selected connection. A failed configured default does not trigger provider substitution. | Model availability, rate limits and credits can change at any time. |
+
+[CLI checks](release/smoke.mjs) use two keys with disjoint lists, a revoked key and a forbidden direct request. The [interactive picker check](release/access.py) handles an HTTP 403 after initial discovery and checks that the response body stays private. A separate fixture verifies the plan is preferred and an empty plan does not default to an available API key. [Sign-in tests](release/signin.py) check the registration request, callback state and declined consent. The fixtures use no live subscriptions or billable prompts.
+
+### Local features and limits
+
+| Added | Behavior and verification |
+| --- | --- |
+| Local compaction and undo | [History checks](release/history.py) cover a write, undo, service restart, independent edits, safe redo, transcript preservation and an unbilled local digest. The journal stores at most 256 edits or 8 MiB of snapshots. No rollback for external tools. |
+| Local MCP tools and managed commands | [Tool checks](release/tools.py) cover explicit approval and rejection, user versus project settings, environment filtering, output limits and cancellation. Only trusted local stdio tools are supported. The direct child can be cancelled. Descendant processes can outlive it. |
+| Unix terminal panes and command plugins | [Terminal checks](release/terminal.mjs) exercise replay, single-use connection tickets, reconnect and explicit global executable plugins. Programs run with OS permissions. Shell state lasts for the life of the pane in the service. |
+| Voice drafts | [Interactive checks](release/workers.py) exercise the draft with a stand-in recorder, verify no model submission and test two- and three-worker commands. The user supplies the actual transcription program. |
+
+This release does not port the full upstream JavaScript plugin system, remote MCP, all third-party OAuth and device flows or Windows terminal panes. Some upstream service commands still lack native equivalents. The installer and desktop entry point retain Node.js. No OpenCode-hosted inference or new cloud infrastructure was added.
 
 ## Verification on Linux for 5.0
 
@@ -126,7 +155,7 @@ Model discovery with the placeholder key returned 81 OpenAI choices and no exclu
 
 ## Linux startup measurements
 
-### AgentXCode 5.1.0 compared with 5.0.0
+### AgentXCode 5.2.0, 5.1.0 and 5.0.0
 
 The [standalone benchmark](release/benchmark.py) opened each installed npm command in a 95 × 27 pseudo-terminal on the same Linux x64 host. Each version used an empty project and profile, one warm-up and 11 measured launches. Every launch started a fresh local server. No provider credentials, prompts or model weights were involved.
 
@@ -134,8 +163,11 @@ The [standalone benchmark](release/benchmark.py) opened each installed npm comma
 | --- | ---: | ---: | ---: | ---: |
 | 5.0.0 with Bun | 478.9 ms | 588.6 ms | 322.6 MiB | 324.1 MiB |
 | 5.1.0 with Rust | 60.4 ms | 76.2 ms | 48.4 MiB | 48.7 MiB |
+| 5.2.0 with Rust | 65.6 ms | 86.4 ms | 49.0 MiB | 49.6 MiB |
 
-Median time to the banner fell by **87%** and combined resident memory fell by **85%** in this test. The first 5.1.0 candidate measured 71.2 ms and 47.9 MiB. The table uses the rebuilt server with consistent project IDs across path aliases. The timer includes launcher startup and ends at the first ASCII banner. Memory sums the client and its child processes 400 ms after the version footer appeared. Shared pages can be counted twice. These figures do not measure peak memory, model latency or performance on other devices. The preview also has fewer backend features than 5.0.0.
+With the new features in 5.2, median startup took about 5 ms longer and combined RSS rose by roughly 0.6 MiB compared with 5.1 on this host. Against 5.0, the median time to the banner fell by 86% and combined RSS fell by 85%. Measurements used the same procedure in separate runs. The [raw 5.2 samples](fork/startup-5.2.0.tsv) came from a local npm install with the Linux x64 release binaries. Those two executables total about 129 MiB installed.
+
+In 5.1 compared with 5.0, median time to the banner fell by **87%** and combined resident memory fell by **85%** in this test. The first 5.1.0 candidate measured 71.2 ms and 47.9 MiB. The table uses the rebuilt server with consistent project IDs across path aliases. The timer includes launcher startup and ends at the first ASCII banner. Memory sums the client and its child processes 400 ms after the version footer appeared. Shared pages can be counted twice. These figures do not measure peak memory, model latency or performance on other devices. The preview also has fewer backend features than 5.0.0.
 
 The two 5.1.0 Linux executables totaled about 128 MiB installed and 30.2 MiB compressed. The npm command took a median 58.56 ms for `--version` and 54.93 ms for `--help` over 11 runs each. To repeat the interactive comparison, run `python3 release/benchmark.py /absolute/path/to/agentxcode` for each installed version on an otherwise idle Linux host.
 
@@ -167,10 +199,11 @@ The memory sample sums resident sizes from Linux `/proc` 400 ms after the ready 
 
 ### Short commands across coding CLIs
 
-The same [Rust benchmark program](https://github.com/SohailKhan0525/agentxcode/blob/v4.2.0/scripts/bench.rs) measured 11 runs of each command. The first two rows were measured together. The remaining rows are [earlier samples](https://github.com/SohailKhan0525/agentxcode/blob/v4.2.0/benchmarks/startup-4.2.0.tsv) from the same Linux workspace. The fork is a direct debug executable. Other entries used their installed launchers. Differences in build profile, launcher and host load limit direct comparisons. These short commands do not open the interactive terminal or measure model quality.
+The same [Rust benchmark program](https://github.com/SohailKhan0525/agentxcode/blob/v4.2.0/scripts/bench.rs) measured 11 runs of each command. The 5.2.0 row uses the installed npm release candidate, measured separately. The dev and 4.2.0 rows were measured together. The remaining rows are [earlier samples](https://github.com/SohailKhan0525/agentxcode/blob/v4.2.0/benchmarks/startup-4.2.0.tsv) from the same Linux workspace. The fork is a direct debug executable. Other entries used their installed launchers. Differences in build profile, launcher and host load limit direct comparisons. These short commands do not open the interactive terminal or measure model quality.
 
 | Client | Median version flag | Median help flag | Highest process RSS for either flag |
 | --- | ---: | ---: | ---: |
+| AgentXCode 5.2.0, npm | 41.21 ms | 44.82 ms | 28.07 MiB |
 | AgentXCode dev, debug | 7.58 ms | 11.40 ms | 28.09 MiB |
 | AgentXCode 4.2.0, previous implementation | 1.53 ms | 1.53 ms | 1.84 MiB |
 | OpenCode 2.6.7 | 112.50 ms | 113.46 ms | 85.38 MiB |
@@ -182,7 +215,9 @@ The same [Rust benchmark program](https://github.com/SohailKhan0525/agentxcode/b
 | Continue 1.5.47 | 1,696.02 ms | 1,639.72 ms | 273.73 MiB |
 | Pi 1.12.0 | 304.37 ms | 375.90 ms | 92.25 MiB |
 
-A follow-up using the same Rust benchmark compared the installed 5.1.0 command (37.74 ms for version, 39.28 ms for help) with 5.0.0 (38.28 ms, 37.82 ms) and a direct Codex 0.172.0-alpha.2 executable (6.32 ms, 6.09 ms). The npm launcher adds overhead even when no server is started. Run-to-run variation and the distinction between direct and npm launches matter here.
+In the 5.2 run, the installed 5.1.0 command took 44.81 ms for version and 48.22 ms for help, and the direct Codex 0.172.0-alpha.2 executable took 7.58 ms and 9.25 ms. The [flag samples](fork/flags-5.2.0.tsv) include the maximum process RSS for each invocation.
+
+An earlier follow-up using the same Rust benchmark compared the installed 5.1.0 command (37.74 ms for version, 39.28 ms for help) with 5.0.0 (38.28 ms, 37.82 ms) and a direct Codex 0.172.0-alpha.2 executable (6.32 ms, 6.09 ms). The npm launcher adds overhead even when no server is started. Run-to-run variation and the distinction between direct and npm launches matter here.
 
 The previous minimal client used considerably less memory and completed both flags faster in this run. The separate v5 measurements above include the production npm launcher and optimized executables.
 

@@ -11,15 +11,15 @@ concurrency:
   group: agentxcode-release
   cancel-in-progress: false
 env:
-  DESKTOP_CLIENT_SOURCE: "7c653bbb79e39b010050fc37728da9fb8e8d2260"
-  NATIVE_RUN: "51992746054"
-  SERVER_RUN: "51996353455"
-  CHECK_RUN: "51996353443"
-  ANDROID_RUN: "51996353483"
-  ANDROID_SERVER_RUN: "51996353423"
-  SOURCE: "41c7216fac6815f5a4b508e28aed63ec7f7462e8"
-  VERSION: "5.1.0"
-  BALL: agent-qofeno-agentx-cli-5.1.0.tgz
+  DESKTOP_CLIENT_SOURCE: "9f854dc11de85f050ddf00b6c31de7d91c137dca"
+  NATIVE_RUN: "51999254600"
+  SERVER_RUN: "52000469695"
+  CHECK_RUN: "52000469681"
+  ANDROID_RUN: "52000469663"
+  ANDROID_SERVER_RUN: "52000469680"
+  SOURCE: "44bd284828956360640abc311e0fa9162f825d53"
+  VERSION: "5.2.0"
+  BALL: agent-qofeno-agentx-cli-5.2.0.tgz
   PKG: "@agent-qofeno/agentx-cli"
   GH_REPO: ${{ github.repository }}
 jobs:
@@ -44,8 +44,19 @@ jobs:
           git merge-base --is-ancestor "$SOURCE" HEAD
           git merge-base --is-ancestor "$DESKTOP_CLIENT_SOURCE" "$SOURCE"
           git diff --exit-code "$SOURCE" HEAD -- packages script bun.lock package.json release/compress.mjs release/termux release/npm/bin release/npm/package.json
-          # Reuse the five native clients. Only backend code, tests and docs changed.
-          git diff --exit-code "$DESKTOP_CLIENT_SOURCE" "$SOURCE" -- packages script bun.lock package.json release/compress.mjs ':(exclude)packages/cli-rs/README.md' ':(exclude)packages/cli-rs/crates/backend/src/routes.rs' ':(exclude)packages/cli-rs/crates/tui/tests/all/system.rs' ':(exclude)packages/cli-rs/crates/tui/tests/all/complete.rs' ':(exclude)packages/core/test/plugin/provider-openai.test.ts'
+          # Desktop clients and servers build independently. Verify that the
+          # only changes to Rust dependencies belong to the server package.
+          git diff --exit-code "$DESKTOP_CLIENT_SOURCE" "$SOURCE" -- packages script bun.lock package.json release/compress.mjs ':(exclude)packages/cli-rs/crates/backend/**' ':(exclude)packages/cli-rs/README.md' ':(exclude)packages/cli-rs/Cargo.lock'
+          python3 - <<'PYTHON'
+          import os, subprocess, tomllib
+          def dependencies(ref):
+              lock = subprocess.check_output(["git", "show", os.environ[ref] + ":packages/cli-rs/Cargo.lock"])
+              data = tomllib.loads(lock.decode())
+              data["package"] = [p for p in data["package"] if p["name"] != "agentxcode-server"]
+              return data
+          if dependencies("DESKTOP_CLIENT_SOURCE") != dependencies("SOURCE"):
+              raise SystemExit("Native client dependencies changed")
+          PYTHON
           cd release/npm
           test "$(node -p 'require("./package.json").name')" = "$PKG"
           test "$(node -p 'require("./package.json").version')" = "$VERSION"
@@ -169,6 +180,11 @@ jobs:
             python3 release/isolation.py
             python3 release/signin.py
             python3 release/workers.py
+            server="$PWD/staged/node_modules/@agent-qofeno/agentx-cli/native/agentxcode-server"
+            python3 release/access.py "$server"
+            python3 release/history.py "$server"
+            python3 release/tools.py "$server"
+            node release/terminal.mjs "$server"
             python3 release/termux/smoke.py
           fi
 
@@ -241,7 +257,7 @@ jobs:
 
   github:
     if: >-
-      github.event_name == 'push' && github.event.head_commit.message == 'release: agentxcode 5.1.0'
+      github.event_name == 'push' && github.event.head_commit.message == 'release: agentxcode 5.2.0'
     needs: [checks, install, termux]
     runs-on: ubuntu-24.04
     permissions:
@@ -294,7 +310,7 @@ jobs:
             cmp SHA256SUMS check/SHA256SUMS
           else
             if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then exit 1; fi
-            gh release create "$tag" --target "$GITHUB_SHA" --title "AgentXCode $VERSION Rust preview" --notes-file ../release/NOTES.md --prerelease *.br *.tar.gz "$BALL" SHA256SUMS
+            gh release create "$tag" --target "$GITHUB_SHA" --title "AgentXCode $VERSION" --notes-file ../release/NOTES.md --latest *.br *.tar.gz "$BALL" SHA256SUMS
           fi
           test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = false
 
@@ -338,25 +354,25 @@ jobs:
             test "$existing" = "$expected"
           elif grep -q E404 view.log; then
             test "$(npm view "$PKG@latest" version)" = "5.0.0"
-            npm publish "./$BALL" --access public --tag rust --provenance --ignore-scripts
+            npm publish "./$BALL" --access public --tag latest --provenance --ignore-scripts
           else
             echo "Could not check version availability on npm."
             exit 1
           fi
           echo "EXPECTED=$expected" >> "$GITHUB_ENV"
-      - name: Verify a new global install from the public rust tag
+      - name: Verify a new global install from the public latest tag
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/registry"
           mkdir -p "$dir"
           for n in {1..60}; do
-            actual=$(npm view "$PKG@rust" dist.integrity --prefer-online --cache "$dir/cache" --fetch-retries=0 --fetch-timeout=15000 2>/dev/null || true)
+            actual=$(npm view "$PKG@latest" dist.integrity --prefer-online --cache "$dir/cache" --fetch-retries=0 --fetch-timeout=15000 2>/dev/null || true)
             if [[ "$actual" == "$EXPECTED" ]]; then break; fi
             sleep 20
           done
           test "$actual" = "$EXPECTED"
-          npm install -g --no-audit --no-fund --cache "$dir/cache" --prefer-online --foreground-scripts --ignore-scripts=false --prefix "$dir" "$PKG@rust"
+          npm install -g --no-audit --no-fund --cache "$dir/cache" --prefer-online --foreground-scripts --ignore-scripts=false --prefix "$dir" "$PKG@latest"
           "$dir/bin/agentxcode" --version | grep -F "agentxcode v$VERSION"
           node release/smoke.mjs "$dir/lib/node_modules/@agent-qofeno/agentx-cli"
-          test "$(npm view "$PKG@latest" version)" = "5.0.0"
+          test "$(npm view "$PKG@latest" version)" = "$VERSION"
           PATH="$dir/bin:$PATH" python3 release/isolation.py

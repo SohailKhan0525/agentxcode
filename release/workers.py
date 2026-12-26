@@ -85,6 +85,10 @@ def check(binary, home, server):
     env = dict(PATH=os.environ["PATH"], HOME=str(home), TMPDIR=str(home), LANG="C.UTF-8", TERM="xterm-256color")
     if os.environ.get("AGENTXCODE_SERVER_BIN"):
         env["AGENTXCODE_SERVER_BIN"] = os.environ["AGENTXCODE_SERVER_BIN"]
+    recorder = home / "local-recorder"
+    recorder.write_text("#!/bin/sh\ntest -z \"$TEST_API_KEY\" || exit 1\nprintf 'VoiceDraftFixture'\n")
+    recorder.chmod(0o700)
+    env.update(AGENTXCODE_VOICE_COMMAND=str(recorder), TEST_API_KEY="private-fixture")
     master, slave = pty.openpty()
 
     def submit(number, command, task):
@@ -144,6 +148,16 @@ def check(binary, home, server):
                 while time.monotonic() < deadline:
                     if select.select([master], [], [], 0.05)[0]:
                         os.read(master, 65536)
+                os.write(master, b"/voice")
+                receive(child, master, b"voice")
+                os.write(master, b"\r")
+                receive(child, master, b"VoiceDraftFixture")
+                time.sleep(0.3)
+                if len(server.requests) != 7:
+                    raise RuntimeError("Voice input was sent without review")
+                print("/voice drafted a local transcript without credentials or a model call", flush=True)
+                os.write(master, b"\x03")
+                time.sleep(0.15)
                 os.write(master, b"\x03")
                 deadline = time.monotonic() + 15
                 while child.poll() is None and time.monotonic() < deadline:
