@@ -1,0 +1,110 @@
+name: Build and test AgentXCode for Termux
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths:
+      - ".github/workflows/android-server.yml"
+      - "release/termux/build-server.sh"
+      - "release/termux/check-termux.sh"
+      - "release/termux/smoke.py"
+      - "packages/cli-rs/crates/backend/**"
+permissions:
+  contents: read
+  actions: read
+env:
+  CLIENT_RUN: "51988519395"
+  CLIENT_SOURCE: "cd9faf6f5560fd9b640deabf172715130a3d5119"
+  OPENCODE_VERSION: 5.1.0
+jobs:
+  server:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [android-arm64, android-x64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      AGENTXCODE_DISTRIBUTION: npm
+      OPENCODE_SERVER_VERSION: 5.1.0
+      OPENCODE_NATIVE_COMMIT: ${{ github.sha }}
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CARGO_INCREMENTAL: "0"
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.4"
+      - name: Build the Rust service with the Android NDK
+        run: bash release/termux/build-server.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: server-${{ matrix.platform }}
+          path: packages/cli-rs/out/*.br
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: server-licenses-${{ matrix.platform }}
+          path: packages/cli-rs/out/*.tar.gz
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+  emulator:
+    needs: server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify the pinned client build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for n in {1..90}; do
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CLIENT_RUN")
+            jq -e --arg sha "$CLIENT_SOURCE" '.head_sha==$sha and .head_branch=="dev" and .event=="push" and .path==".github/workflows/android.yml"' <<<"$run" > /dev/null
+            if [[ "$(jq -r .status <<<"$run")" == completed ]]; then break; fi
+            sleep 15
+          done
+          jq -e '.conclusion=="success"' <<<"$run"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.CLIENT_RUN }}
+          name: client-android-x64
+          path: assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: server-android-x64
+          path: assets
+      - name: Prepare the two release binaries and KVM
+        run: |
+          set -euo pipefail
+          cd assets
+          node - <<'JS'
+          const fs = require("node:fs")
+          const { brotliDecompressSync } = require("node:zlib")
+          for (const name of ["agentxcode", "agentxcode-server"]) {
+            fs.writeFileSync(name, brotliDecompressSync(fs.readFileSync(name + "-android-x64.br")), { mode: 0o755 })
+          }
+          JS
+          printf '%s\n' "$OPENCODE_VERSION" > opencode.version
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+      - name: Check the TUI, model selection and streaming on Android
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          script: |
+            python3 release/termux/smoke.py --adb assets
+            bash release/termux/check-termux.sh assets || echo "::warning::Termux app diagnostic did not complete. See the emulator log."

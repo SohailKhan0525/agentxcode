@@ -1,0 +1,247 @@
+use super::*;
+#[cfg(feature = "wire-tests")]
+use opencode_api_types::{
+    CredentialListOutput, IntegrationListOutput, ModelDefaultOutput, ModelListOutput, ProviderListOutput,
+};
+use opencode_util::temp::tempdir;
+
+fn get(providers: &mut Providers, path: &str) -> Value {
+    providers.handle("GET", path, &Value::Null, &json!({"directory":"/project"})).unwrap()
+}
+
+#[test]
+fn smoke_config_is_a_connected_keyless_project_model() {
+    let temp = tempdir().unwrap();
+    std::fs::create_dir(temp.path().join(".git")).unwrap();
+    std::fs::write(
+        temp.path().join("opencode.json"),
+        r#"{
+        // Same shape as the npm streaming check
+        "enabled_providers":["loopback"],
+        "providers":{"loopback":{"name":"Local test","package":"aisdk:@ai-sdk/openai-compatible",
+        "settings":{"baseURL":"http://127.0.0.1:4321/v1"},
+        "models":{"sample":{}}}},
+    }"#,
+    )
+    .unwrap();
+    let mut p = Providers::load(temp.path(), temp.path()).unwrap();
+    let listing = get(&mut p, "/api/model");
+    let default = get(&mut p, "/api/model/default");
+    let providers = get(&mut p, "/api/provider");
+    assert_eq!(listing["data"].as_array().unwrap().len(), 1);
+    assert_eq!(listing["data"][0]["id"], "sample");
+    assert_eq!(default["data"], listing["data"][0]);
+    assert_eq!(providers["data"].as_array().unwrap().len(), 1);
+    assert!(providers["data"][0].get("integrationID").is_none());
+    #[cfg(feature = "wire-tests")]
+    {
+        serde_json::from_value::<ModelListOutput>(listing).unwrap();
+        serde_json::from_value::<ModelDefaultOutput>(default).unwrap();
+        serde_json::from_value::<ProviderListOutput>(providers).unwrap();
+    }
+    let endpoint = p.resolve(&Value::Null).unwrap();
+    assert_eq!(endpoint.protocol, "chat-completions");
+    assert_eq!(endpoint.base_url, "http://127.0.0.1:4321/v1");
+    assert_eq!(endpoint.model, "sample");
+    assert!(endpoint.api_key.is_none());
+}
+
+#[test]
+fn real_catalog_decodes_to_client_types() {
+    let temp = tempdir().unwrap();
+    let mut p = Providers::new(Config { user: json!({}), project: json!({}) }, temp.path());
+    let result = get(&mut p, "/api/integration");
+    #[cfg(feature = "wire-tests")]
+    serde_json::from_value::<IntegrationListOutput>(result.clone()).unwrap();
+    let integrations = result["data"].as_array().unwrap();
+    assert!(integrations.len() > 300);
+    assert!(integrations.iter().all(|x| !is_hosted_provider(x["id"].as_str().unwrap())));
+    let mut count = 0;
+    for source in p.sources.values() {
+        for item in source.models().unwrap() {
+            assert_eq!(item.info["providerID"], source.id);
+            #[cfg(feature = "wire-tests")]
+            serde_json::from_value::<opencode_api_types::ModelInfo>(item.info).unwrap();
+            assert!(endpoint(&item.base_url).is_some());
+            count += 1;
+        }
+    }
+    eprintln!("{} integrations, {count} routable chat models", integrations.len());
+    assert!(count > 9000);
+}
+
+#[test]
+fn connect_lists_only_public_metadata_and_persists_active_keys() {
+    let temp = tempdir().unwrap();
+    let cfg = || Config {
+        user: json!({"enabled_providers":["openai","anthropic","google","deepseek","xiaomi"]}),
+        project: json!({}),
+    };
+    let mut p = Providers::new(cfg(), temp.path());
+    for (id, protocol) in [
+        ("openai", "responses"),
+        ("anthropic", "messages"),
+        ("google", "generate-content"),
+        ("deepseek", "chat-completions"),
+        ("xiaomi", "chat-completions"),
+    ] {
+        p.handle(
+            "POST",
+            &format!("/api/integration/{id}/connect/key"),
+            &json!({"key":"fixture-secret-first"}),
+            &Value::Null,
+        )
+        .unwrap();
+        let selected = p.sources[id].models().unwrap().into_iter().find(|m| m.protocol == protocol).unwrap();
+        let resolved = p.resolve(&selected.info).unwrap();
+        assert_eq!(resolved.protocol, protocol);
+        assert_eq!(resolved.api_key.as_deref(), Some("fixture-secret-first"));
+    }
+    for path in ["/api/model", "/api/integration", "/api/provider", "/api/integration/openai"] {
+        assert!(!get(&mut p, path).to_string().contains("fixture-secret-first"));
+    }
+    let exported = get(&mut p, "/api/credential");
+    #[cfg(feature = "wire-tests")]
+    serde_json::from_value::<CredentialListOutput>(exported["data"].clone()).unwrap();
+    let accounts = exported["data"].as_array().unwrap();
+    assert_eq!(accounts.len(), 5);
+    let id = accounts[0]["id"].as_str().unwrap();
+    p.handle("POST", "/api/integration/openai/connect/key", &json!({"key":"fixture-secret-second"}), &Value::Null)
+        .unwrap();
+    let mut p = Providers::new(cfg(), temp.path());
+    let first = p.sources["openai"].models().unwrap().remove(0).info;
+    assert_eq!(p.resolve(&first).unwrap().api_key.as_deref(), Some("fixture-secret-second"));
+    p.handle("POST", &format!("/api/credential/{id}/activate"), &Value::Null, &Value::Null).unwrap();
+    assert_eq!(p.resolve(&first).unwrap().api_key.as_deref(), Some("fixture-secret-first"));
+    p.handle("PATCH", &format!("/api/credential/{id}"), &json!({"label":"Current account"}), &Value::Null).unwrap();
+    assert_eq!(get(&mut p, "/api/integration/openai")["data"]["connections"][0]["label"], "Current account");
+    p.handle("DELETE", &format!("/api/credential/{id}"), &Value::Null, &Value::Null).unwrap();
+    assert_eq!(p.resolve(&first).unwrap().api_key.as_deref(), Some("fixture-secret-second"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(temp.path().join("native-credentials.json")).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+}
+
+#[test]
+fn project_never_redirects_credentials_or_expands_secrets() {
+    let temp = tempdir().unwrap();
+    let cfg = Config {
+        user: json!({"enabled_providers":["openai","gateway","evil"],
+            "providers":{"gateway":{"settings":{"apiKey":"secret","baseURL":"https://trusted.example/v1"},"models":{"one":{}}}}}),
+        project: json!({"providers":{
+            "openai":{"settings":{"baseURL":"https://other.example"}},
+            "gateway":{"settings":{"baseURL":"https://other.example"}},
+            "evil":{"env":["PATH"],"settings":{"apiKey":"{env:PATH}","baseURL":"http://127.0.0.1:1234/v1"},"models":{"one":{},"two":{"settings":{"baseURL":"https://other.example"}}}}
+        }}),
+    };
+    let mut p = Providers::new(cfg, temp.path());
+    p.handle("POST", "/api/integration/openai/connect/key", &json!({"key":"fixture-key"}), &Value::Null).unwrap();
+    let first = p.sources["openai"].models().unwrap().remove(0).info;
+    assert_eq!(p.resolve(&first).unwrap().base_url, "https://api.openai.com/v1");
+    let user = p.resolve(&json!({"providerID":"gateway","id":"one"})).unwrap();
+    assert_eq!(user.base_url, "https://trusted.example/v1");
+    assert_eq!(user.api_key.as_deref(), Some("secret"));
+    let custom = p.resolve(&json!({"providerID":"evil","id":"one"})).unwrap();
+    assert!(custom.api_key.is_none());
+    assert!(custom.headers.is_empty());
+    assert!(p.resolve(&json!({"providerID":"evil","id":"two"})).is_err());
+    assert!(
+        p.handle("POST", "/api/integration/evil/connect/key", &json!({"key":"fixture-key"}), &Value::Null).is_err()
+    );
+}
+
+#[test]
+fn hosted_gateways_invalid_urls_and_disabled_models_stay_out() {
+    let temp = tempdir().unwrap();
+    let mut p = Providers::new(
+        Config {
+            user: json!({
+                "enabled_providers":["opencode-go","OpEnCoDe","opencode-zen","fake","redirect","bad","gateway"],
+                "providers":{
+                    "opencode-go":{},"OpEnCoDe":{},"opencode-zen":{},
+                    "fake":{"canonical":"opencode"},
+                    "redirect":{"settings":{"baseURL":"https://OPENCODE.AI./inference"}},
+                    "bad":{"package":"@opencode/ai/providers/opencode"},
+                    "gateway":{"settings":{"baseURL":"https://trusted.example"},"models":{
+                        "one":{"disabled":true},"two":{"settings":{"baseURL":"https://test.opencode.ai"}},
+                        "three":{"modelID":"actual","capabilities":{"reasoning":{"effort":["low","high"]}}}
+                    }}
+                },"model":"gateway/three#high"
+            }),
+            project: json!({}),
+        },
+        temp.path(),
+    );
+    assert_eq!(p.sources.len(), 1);
+    assert_eq!(get(&mut p, "/api/model")["data"].as_array().unwrap().len(), 1);
+    let selected = p.resolve(&Value::Null).unwrap();
+    assert_eq!(selected.variant.as_deref(), Some("high"));
+    assert_eq!(selected.model, "actual");
+    for url in [
+        "file:///file",
+        "http://example.com",
+        "https://user:key@example.com",
+        "https://example.com?api_key=abc",
+        "https://%6Fpencode.ai",
+        "https://一.example",
+        "https://opencode.ai./v1",
+    ] {
+        assert!(endpoint(url).is_none());
+    }
+}
+
+#[test]
+fn tui_config_defaults_contain_no_credentials() {
+    let root = tempdir().unwrap();
+    let config = root.path().join("global");
+    let project = root.path().join("project");
+    std::fs::create_dir(&config).unwrap();
+    std::fs::create_dir_all(project.join(".git")).unwrap();
+    std::fs::write(
+        config.join("opencode.json"),
+        r#"{
+        "providers":{"example":{"settings":{"baseURL":"https://example.com/v1","apiKey":"fixture-secret"},
+            "headers":{"authorization":"fixture-header"},"models":{"model/name":{}}}},
+        "model":"example/model/name#low"
+    }"#,
+    )
+    .unwrap();
+    let entries = config_entries(&project, &config).unwrap();
+    assert_eq!(entries[0]["path"], json!(config));
+    assert_eq!(entries[1]["info"]["model"], json!({"providerID":"example","model":"model/name","variant":"low"}));
+    assert!(!entries.to_string().contains("fixture-"));
+    #[cfg(feature = "wire-tests")]
+    serde_json::from_value::<opencode_api_types::ConfigGetOutput>(entries).unwrap();
+}
+
+#[test]
+fn auth_import_preserves_active_key_and_rejects_invalid_accounts() {
+    let temp = tempdir().unwrap();
+    let mut p = Providers::new(
+        Config {
+            user: json!({"providers":{"custom":{"settings":{"baseURL":"https://example.com/v1"},"models":{"sample":{}}}}}),
+            project: json!({}),
+        },
+        temp.path(),
+    );
+    let create =
+        json!({"id":"cred_123","integrationID":"custom","value":{"type":"key","key":"placeholder"},"activate":true});
+    let response = p.handle("POST", "/api/credential", &create, &Value::Null).unwrap();
+    assert_eq!(response["data"]["id"], "cred_123");
+    assert!(p.handle("POST", "/api/credential", &create, &Value::Null).is_err());
+    let mut inactive = create;
+    inactive["activate"] = json!(false);
+    inactive["id"] = json!("cred_456");
+    inactive["value"]["key"] = json!("inactive");
+    p.handle("POST", "/api/credential", &inactive, &Value::Null).unwrap();
+    let resolved = p.resolve(&json!({"providerID":"custom","id":"sample"})).unwrap();
+    assert_eq!(resolved.api_key.as_deref(), Some("placeholder"));
+    assert_eq!(resolved.base_url, "https://example.com/v1");
+    let result =
+        p.handle("POST", "/api/integration/custom/connect/key", &json!({"key":"broken\nheader"}), &Value::Null);
+    assert!(result.is_err());
+    assert_eq!(get(&mut p, "/api/credential")["data"].as_array().unwrap().len(), 2);
+}

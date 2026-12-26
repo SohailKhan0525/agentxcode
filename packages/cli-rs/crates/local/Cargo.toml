@@ -11,11 +11,15 @@ autotests = false
 [lints]
 workspace = true
 
+[features]
+default = ["client-config"]
+client-config = ["dep:opencode-api-types"]
+
 [dependencies]
 base64.workspace = true
 indexmap.workspace = true
 log.workspace = true
-opencode-api-types.workspace = true
+opencode-api-types = { workspace = true, optional = true }
 opencode-util.workspace = true
 rand.workspace = true
 serde.workspace = true

@@ -1,0 +1,475 @@
+//! Sessions live in separate private files. A writer owns a session until its
+//! generation completes, but other clients can read its last committed state.
+use crate::{
+    providers::Providers,
+    routes::project,
+    service::{App, Query, Result, VERSION, id, now, write_private},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
+use tokio::sync::{mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
+
+mod execute;
+mod input;
+mod legacy;
+mod stats;
+
+#[derive(Default, Serialize, Deserialize)]
+struct Session {
+    info: Value,
+    messages: Vec<Value>,
+    seq: u64,
+    #[serde(default)]
+    inbox: Vec<Value>,
+}
+
+struct Permission {
+    location: Value,
+    request: Value,
+    approve: oneshot::Sender<bool>,
+}
+struct Delivery {
+    method: String,
+    key: String,
+    body: Value,
+    reply: oneshot::Sender<Result<Value>>,
+}
+#[derive(Clone)]
+struct Running {
+    queue: mpsc::Sender<Delivery>,
+    stop: CancellationToken,
+    done: CancellationToken,
+}
+pub struct Sessions {
+    dir: PathBuf,
+    admission: tokio::sync::Mutex<()>,
+    active: Mutex<HashMap<String, Running>>,
+    approvals: Mutex<HashMap<String, Permission>>,
+}
+fn valid(s: &str) -> bool {
+    s.starts_with("ses_") && s.len() <= 96 && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+
+fn data(v: Value) -> Result<Value> {
+    Ok(json!({"data":v}))
+}
+fn tokens(input: u64, output: u64) -> Value {
+    json!({"input":input,"output":output,"reasoning":0,"cache":{"read":0,"write":0}})
+}
+
+impl Sessions {
+    pub fn new(dir: PathBuf) -> Self {
+        Self { dir, admission: Default::default(), active: Mutex::default(), approvals: Mutex::default() }
+    }
+    fn read(&self, sid: &str) -> Result<Session> {
+        if !valid(sid) {
+            return Err("Unknown session".into());
+        }
+        let f = fs::File::open(self.dir.join(format!("{sid}.json"))).map_err(|_| "Unknown Rust session")?;
+        let s: Session = serde_json::from_reader(std::io::BufReader::new(f)).map_err(|_| "Unable to read session")?;
+        if s.info["id"] != sid || !s.info["location"]["directory"].is_string() {
+            return Err("Invalid session file".into());
+        }
+        Ok(s)
+    }
+    fn writer(&self, sid: &str) -> Result<fs::File> {
+        if !valid(sid) {
+            return Err("Invalid session ID".into());
+        }
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.dir.join(format!("{sid}.lock")))
+            .map_err(|e| e.to_string())?;
+        file.try_lock().map_err(|_| "Session busy. Wait for completion or interrupt it first.")?;
+        Ok(file)
+    }
+    pub fn pending(&self, sid: Option<&str>, location: Option<&Value>) -> Value {
+        self.approvals
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|p| sid.is_none_or(|s| s == p.request["sessionID"]) && location.is_none_or(|l| l == &p.location))
+            .map(|p| p.request.clone())
+            .collect()
+    }
+    fn list(&self, q: &Query) -> Result<Value> {
+        let mut rows = vec![];
+        let needle = q.get("search").map(|s| s.to_lowercase()).unwrap_or_default();
+        for entry in fs::read_dir(&self.dir).map_err(|e| e.to_string())?.flatten() {
+            let name = entry.file_name();
+            let Some(sid) = name.to_str().and_then(|s| s.strip_suffix(".json")) else { continue };
+            let Ok(session) = self.read(sid) else { continue };
+            let item = session.info;
+            if q.get("project").or_else(|| q.get("projectID")).is_some_and(|id| item["projectID"] != id.as_str())
+                || q.get("parentID").is_some_and(|id| {
+                    if id == "null" || id.is_empty() {
+                        !item["parentID"].is_null()
+                    } else {
+                        item["parentID"] != id.as_str()
+                    }
+                })
+                || q.get("directory")
+                    .or_else(|| q.get("location[directory]"))
+                    .is_some_and(|dir| item["location"]["directory"] != dir.as_str())
+                || (item["time"]["archived"].is_number()
+                    && !matches!(q.get("archived").map(String::as_str), Some("true" | "include" | "only")))
+                || !item["title"].as_str().unwrap_or_default().to_lowercase().contains(&needle)
+            {
+                continue;
+            }
+            rows.push(item);
+        }
+        rows.sort_by_key(|i| std::cmp::Reverse(i["time"]["updated"].as_u64().unwrap_or_default()));
+        if q.get("order").is_some_and(|s| s == "asc") {
+            rows.reverse()
+        }
+        page(rows, q)
+    }
+}
+fn page(rows: Vec<Value>, q: &Query) -> Result<Value> {
+    let start = q.get("cursor").and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+    let limit = q.get("limit").and_then(|s| s.parse::<usize>().ok()).unwrap_or(200).clamp(1, 2000);
+    let mut cursor = json!({});
+    if start.saturating_add(limit) < rows.len() {
+        cursor["next"] = json!((start + limit).to_string())
+    }
+    if start > 0 {
+        cursor["previous"] = json!(start.saturating_sub(limit).to_string())
+    }
+    Ok(json!({"data":rows.into_iter().skip(start).take(limit).collect::<Vec<_>>(),"cursor":cursor}))
+}
+impl Session {
+    fn enqueue(&mut self, app: &App, item: Value) -> Result<()> {
+        if self.inbox.len() >= 8 {
+            return Err("The session queue is full".into());
+        }
+        let at = if item["delivery"] == "steer" {
+            self.inbox.iter().position(|v| v["delivery"] == "queue").unwrap_or(self.inbox.len())
+        } else {
+            self.inbox.len()
+        };
+        self.inbox.insert(at, item);
+        if let Err(e) = self.store(app) {
+            self.inbox.remove(at);
+            return Err(e);
+        }
+        self.emit(app, "inbox.enqueued", json!({"inboxID":self.inbox[at]["id"],"item":self.inbox[at]}));
+        Ok(())
+    }
+    fn deliver(&mut self, app: &App, method: &str, key: &str, body: Value) -> Result<Value> {
+        if method == "POST" {
+            let item = input::admit(self, body, key == "command")?;
+            if !self.messages.iter().chain(&self.inbox).any(|v| v["id"] == item["id"]) {
+                self.enqueue(app, item.clone())?;
+            }
+            return if key == "command" { Ok(Value::Null) } else { data(item) };
+        }
+        let index = self.inbox.iter().position(|v| v["id"] == key).ok_or("Unknown inbox item")?;
+        match method {
+            "DELETE" => {
+                self.inbox.remove(index);
+                self.emit(app, "inbox.cancelled", json!({"inboxID":key}));
+            }
+            "PATCH" if matches!(body["delivery"].as_str(), Some("queue" | "steer")) => {
+                self.inbox[index]["delivery"] = body["delivery"].clone();
+                self.inbox.sort_by_key(|v| v["delivery"] == "queue");
+                self.emit(app, "inbox.delivery.changed", json!({"inboxID":key,"delivery":body["delivery"]}));
+            }
+            _ => return Err("Invalid inbox change".into()),
+        }
+        self.store(app)?;
+        Ok(Value::Null)
+    }
+    fn sid(&self) -> &str {
+        self.info["id"].as_str().unwrap()
+    }
+    fn dir(&self) -> &Path {
+        Path::new(self.info["location"]["directory"].as_str().unwrap())
+    }
+    fn store(&self, app: &App) -> Result<()> {
+        let path = app.sessions.dir.join(format!("{}.json", self.sid()));
+        write_private(&path, self).map_err(|e| e.to_string())
+    }
+    fn emit(&mut self, app: &App, name: &str, mut payload: Value) {
+        payload["sessionID"] = self.info["id"].clone();
+        let mut event = json!({"id":id("evt"),"type":format!("session.{name}"),"location":self.info["location"],"created":now(),"data":payload});
+        if !name.ends_with(".delta") && name != "usage.updated" {
+            self.seq += 1;
+            event["durable"] = json!({"aggregateID":self.sid(),"seq":self.seq,"version":1});
+        }
+        app.emit(event);
+    }
+    fn revert_index(&self) -> Option<usize> {
+        let id = self.info["revert"]["messageID"].as_str()?;
+        self.messages.iter().position(|v| v["id"] == id)
+    }
+    fn commit_revert(&mut self, app: &App) {
+        if let Some(index) = self.revert_index() {
+            let boundary = self.messages[index]["id"].clone();
+            self.messages.truncate(index);
+            self.info.as_object_mut().unwrap().remove("revert");
+            self.emit(app, "revert.committed", json!({"to":boundary}));
+        }
+    }
+}
+
+fn create(app: &App, body: &Value, location: Value, mut messages: Vec<Value>) -> Result<Value> {
+    let sid = body["id"].as_str().map(str::to_owned).unwrap_or_else(|| id("ses"));
+    let _lock = app.sessions.writer(&sid)?;
+    if app.sessions.dir.join(format!("{sid}.json")).exists() {
+        return data(app.sessions.read(&sid)?.info);
+    }
+    let dir = Path::new(location["directory"].as_str().ok_or("Missing directory")?);
+    let mut info = json!({"id":sid,"projectID":project(dir)["id"],"location":location,"agent":"build","cost":0,"tokens":tokens(0,0),"time":{"created":now(),"updated":now()}});
+    for key in ["model", "title", "agent", "parentID", "metadata", "permissions"] {
+        if !body[key].is_null() {
+            info[key] = body[key].clone()
+        }
+    }
+    if info["model"].is_null()
+        && let Some(m) = Providers::load(dir, &app.paths.data)?.default_model()
+    {
+        info["model"] = m
+    }
+    if let Some(before) = body["before"].as_str() {
+        let index = messages.iter().position(|m| m["id"] == before).ok_or("Unknown message")?;
+        messages.truncate(index);
+    }
+    if let Some(source) = body["fork"]["sessionID"].as_str().filter(|s| valid(s))
+        && let Some(last) = messages.last()
+    {
+        info["fork"] = json!({"sessionID":source,"boundary":{"type":"through","messageID":last["id"]}});
+    }
+    let mut s = Session { info, messages, ..Default::default() };
+    let mut created = s.info.clone();
+    created["version"] = json!(VERSION);
+    created["slug"] = json!(sid);
+    s.emit(app, "created", created);
+    s.store(app)?;
+    data(s.info)
+}
+
+pub async fn route(
+    app: &Arc<App>,
+    method: &str,
+    parts: &[&str],
+    q: &Query,
+    body: Value,
+    location: Value,
+) -> Result<Value> {
+    let sessions = &app.sessions;
+    let (sid, rest) = match (method, parts) {
+        ("POST", ["import"]) => return legacy::import(app, body, location),
+        ("GET", ["stats"]) => return stats::stats(sessions, q),
+        ("GET", []) => return sessions.list(q),
+        ("POST", []) => return create(app, &body, location, vec![]),
+        ("GET", ["active"]) => {
+            let mut state = json!({});
+            for key in sessions.active.lock().unwrap().keys() {
+                state[key] = json!({"type":"busy"})
+            }
+            return data(state);
+        }
+        (_, [sid, rest @ ..]) if valid(sid) => (*sid, rest),
+        _ => return Err("Unknown session route".into()),
+    };
+    // The TUI sets the model, environment and viewed time concurrently.
+    // Protect only these short updates. A wait or interrupt must always be able to reach the running task.
+    let _admission = if method != "GET" && !matches!(rest, ["wait" | "interrupt"] | ["permission", ..]) {
+        Some(sessions.admission.lock().await)
+    } else {
+        None
+    };
+    let running = sessions.active.lock().unwrap().get(sid).cloned();
+    match (method, rest) {
+        // Accept the client environment update, but never persist a terminal environment
+        // or forward inherited credentials into untrusted model-requested subprocesses.
+        ("PUT", ["environment"]) => return Ok(Value::Null),
+        ("POST", ["view"]) if running.is_some() => return Ok(Value::Null),
+        ("POST", ["wait"]) => {
+            if let Some(r) = running {
+                r.done.cancelled().await
+            }
+            return Ok(Value::Null);
+        }
+        ("POST", ["interrupt"]) => {
+            if let Some(r) = &running {
+                r.stop.cancel()
+            }
+            return Ok(json!({"interrupted":running.is_some()}));
+        }
+        ("GET", ["permission"]) => return data(sessions.pending(Some(sid), None)),
+        ("GET", ["permission", pid]) => {
+            let approvals = sessions.approvals.lock().unwrap();
+            let permission =
+                approvals.get(*pid).filter(|p| p.request["sessionID"] == sid).ok_or("Unknown permission")?;
+            return data(permission.request.clone());
+        }
+        ("POST", ["permission", pid, "reply"]) => {
+            let mut approvals = sessions.approvals.lock().unwrap();
+            if !approvals.get(*pid).is_some_and(|p| p.request["sessionID"] == sid) {
+                return Err("Unknown permission".into());
+            }
+            let p = approvals.remove(*pid).unwrap();
+            let accept = matches!(body["decision"].as_str(), Some("once" | "always"));
+            app.changed(
+                "permission.replied",
+                &p.location,
+                json!({"sessionID":sid,"requestID":pid,"reply":if accept{"once"}else{"reject"}}),
+            );
+            let _ = p.approve.send(accept);
+            return Ok(Value::Null);
+        }
+        _ => {}
+    }
+    let key = match (method, rest) {
+        ("POST", [k @ ("prompt" | "command")]) => Some(*k),
+        ("DELETE" | "PATCH", ["inbox", k]) => Some(*k),
+        _ => None,
+    };
+    if let (Some(r), Some(key)) = (&running, key) {
+        let (tx, rx) = oneshot::channel();
+        let delivery = Delivery { method: method.into(), key: key.into(), body, reply: tx };
+        r.queue.send(delivery).await.map_err(|_| "Session is ending. Retry your message.")?;
+        return rx.await.map_err(|_| "Session is ending. Retry your message.")?;
+    }
+    let writer = if method == "GET" || rest == ["fork"] { None } else { Some(sessions.writer(sid)?) };
+    let mut s = sessions.read(sid)?;
+    match (method, rest) {
+        ("GET", ["export"]) => return legacy::export(s, q.get("sanitize").is_some_and(|v| v == "true" || v == "1")),
+        ("GET", []) => return data(s.info),
+        ("GET", ["message"]) => {
+            if q.get("order").is_some_and(|v| v == "desc") {
+                s.messages.reverse()
+            }
+            return page(s.messages, q);
+        }
+        ("GET", ["message", mid]) => {
+            return data(s.messages.into_iter().find(|m| m["id"] == *mid).ok_or("Unknown message")?);
+        }
+        ("GET", ["context"]) => return data(json!(s.messages)),
+        ("GET", ["inbox"]) => return data(json!(s.inbox)),
+        ("PATCH" | "DELETE", ["inbox", key]) => return s.deliver(app, method, key, body),
+        ("GET", ["form" | "diff"]) => return data(json!([])),
+        ("POST", ["fork"]) => {
+            let mut copy = s.info;
+            copy.as_object_mut().unwrap().remove("id");
+            copy["title"] = json!(format!("{} (fork)", copy["title"].as_str().unwrap_or("Session")));
+            copy["before"] = body["before"].clone();
+            copy["fork"] = json!({"sessionID":sid});
+            return create(app, &copy, copy["location"].clone(), s.messages);
+        }
+        ("DELETE", []) => {
+            fs::remove_file(sessions.dir.join(format!("{sid}.json"))).map_err(|e| e.to_string())?;
+            s.emit(app, "deleted", json!({"projectID":s.info["projectID"]}));
+            return Ok(Value::Null);
+        }
+        ("PATCH", []) => {
+            if let Some(title) = body["title"].as_str() {
+                s.info["title"] = json!(title);
+                s.emit(app, "renamed", json!({"title":title}))
+            }
+            if let Some(archive) = body["archived"].as_bool() {
+                if archive {
+                    s.info["time"]["archived"] = json!(now());
+                    s.emit(app, "archived", json!({}))
+                } else {
+                    s.info["time"].as_object_mut().unwrap().remove("archived");
+                    s.emit(app, "unarchived", json!({}))
+                }
+            }
+            if body["metadata"].is_object() {
+                s.info["metadata"] = body["metadata"].clone()
+            }
+        }
+        ("POST", ["agent"]) => {
+            if !matches!(body["agent"].as_str(), Some("plan" | "build")) {
+                return Err("Unknown agent".into());
+            }
+            s.info["agent"] = body["agent"].clone();
+            s.emit(app, "agent.selected", body)
+        }
+        ("POST", ["model"]) => {
+            Providers::load(s.dir(), &app.paths.data)?.resolve(&body["model"])?;
+            if s.info["model"] == body["model"] {
+                return Ok(Value::Null);
+            }
+            s.info["model"] = body["model"].clone();
+            s.emit(app, "model.selected", body)
+        }
+        ("POST", ["view"]) => {
+            s.info["time"]["viewed"] = json!(now());
+            s.emit(app, "viewed", body);
+            return s.store(app).map(|_| Value::Null);
+        }
+        ("POST", ["revert", "stage"]) => {
+            if body["files"] == true {
+                return Err("File rollback is unavailable. Use Git to restore edits.".into());
+            }
+            let revert = json!({"messageID":body["messageID"]});
+            s.info["revert"] = revert.clone();
+            s.revert_index().ok_or("Unknown message")?;
+            s.emit(app, "revert.staged", json!({"revert":revert}));
+            s.store(app)?;
+            return data(revert);
+        }
+        ("DELETE", ["revert"]) => {
+            s.info.as_object_mut().unwrap().remove("revert");
+            s.emit(app, "revert.cleared", json!({}));
+        }
+        ("POST", ["revert", "commit"]) => s.commit_revert(app),
+        ("POST", ["prompt" | "command"]) => {
+            let command = rest == ["command"];
+            let input = input::admit(&s, body, command)?;
+            let mid = input["id"].as_str().unwrap();
+            if s.messages.iter().any(|m| m["id"] == mid) || s.inbox.iter().any(|m| m["id"] == mid) {
+                return if command { Ok(Value::Null) } else { data(input) };
+            }
+            let providers = Providers::load(s.dir(), &app.paths.data)?;
+            if s.info["model"].is_null() {
+                s.info["model"] = providers
+                    .default_model()
+                    .ok_or("Connect a provider with /connect and choose a model with /models.")?
+            }
+            let endpoint = providers.resolve(&s.info["model"])?;
+            s.commit_revert(app);
+            s.enqueue(app, input.clone())?;
+            let (queue, mut incoming) = mpsc::channel::<Delivery>(8);
+            let task = Running { queue, stop: CancellationToken::new(), done: CancellationToken::new() };
+            sessions.active.lock().unwrap().insert(sid.to_string(), task.clone());
+            let ctx = app.clone();
+            tokio::spawn(async move {
+                let owner = s.sid().to_string();
+                while !s.inbox.is_empty() && !task.stop.is_cancelled() {
+                    if let Err(message) = execute::run(&ctx, &mut s, endpoint.clone(), &task.stop, &mut incoming).await
+                    {
+                        s.emit(&ctx, "execution.failed", json!({"error":{"type":"StorageError","message":message}}));
+                        break;
+                    }
+                    if s.info["outcome"] != "succeeded" {
+                        break;
+                    }
+                }
+                incoming.close();
+                ctx.sessions.approvals.lock().unwrap().retain(|_, p| p.request["sessionID"] != owner);
+                ctx.sessions.active.lock().unwrap().remove(&owner);
+                drop(writer);
+                task.done.cancel();
+            });
+            return if command { Ok(Value::Null) } else { data(input) };
+        }
+        _ => return Err(format!("Unknown session route {method} {}", rest.join("/"))),
+    }
+    s.info["time"]["updated"] = json!(now());
+    s.store(app)?;
+    Ok(Value::Null)
+}

@@ -21,7 +21,7 @@ jobs:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
-      AGENTXCODE_SERVER_BIN: ${{ github.workspace }}/packages/cli/src/agentxcode-server.ts
+      AGENTXCODE_SERVER_BIN: ${{ github.workspace }}/packages/cli-rs/target/debug/agentxcode-server
       OPENCODE_DISABLE_AUTOUPDATE: "1"
       OPENCODE_CHANNEL: local
     defaults:
@@ -37,7 +37,9 @@ jobs:
       - run: rustup toolchain install
       - run: bun run cargo fmt --check
       - name: Build AgentXCode from the native workspace
-        run: bun run cargo build --locked --bin agentxcode
+        run: bun run cargo build --locked --bin agentxcode --bin agentxcode-server
+      - name: Test the native server and typed wire compatibility
+        run: bun run cargo test --locked -p agentxcode-server --features wire-tests
       - name: Exercise the native client and command guards
         run: |
           set -euo pipefail
@@ -53,10 +55,6 @@ jobs:
           path: packages/cli-rs/target/debug/agentxcode
           retention-days: 1
           if-no-files-found: error
-      - name: Install the local service from the frozen lockfile
-        working-directory: .
-        if: success() || failure()
-        run: bun install --frozen-lockfile --ignore-scripts --filter @opencode/cli --filter @opencode/cli-rs --filter @opencode/core --filter @opencode/ai --filter @opencode/tui
       - name: Verify the local service and native model discovery
         if: success() || failure()
         run: |
@@ -67,7 +65,7 @@ jobs:
           cd "$HOME"
           echo 'preload=["./untrusted.ts"]' > bunfig.toml
           echo 'throw new Error("loaded project preload")' > untrusted.ts
-          bun --smol --no-install --no-env-file --config=/dev/null "$AGENTXCODE_SERVER_BIN" --version | grep agentxcode
+          "$AGENTXCODE_SERVER_BIN" --version | grep agentxcode
           export OPENAI_API_KEY="offline-catalog-test"
           timeout 90 "$binary" --standalone models > models.txt
           if grep -E '^opencode(-go|-zen)?/' models.txt; then exit 1; fi

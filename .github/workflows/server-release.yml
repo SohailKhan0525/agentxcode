@@ -1,29 +1,39 @@
-name: Build AgentXCode local services
+name: Build AgentXCode Rust servers
 on:
   workflow_dispatch:
   push:
     branches: [dev]
-    paths: [".github/workflows/server-release.yml"]
+    paths: [".github/workflows/server-release.yml", "packages/cli-rs/crates/backend/**"]
 permissions:
   contents: read
 jobs:
-  server:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+  build:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { platform: linux-x64, target: linux-x64-baseline }
-          - { platform: linux-arm64, target: linux-arm64 }
-          - { platform: win32-x64, target: windows-x64-baseline, exe: .exe }
-          - { platform: darwin-x64, target: darwin-x64-baseline }
-          - { platform: darwin-arm64, target: darwin-arm64 }
+          - { runner: ubuntu-22.04, platform: linux-x64 }
+          - { runner: ubuntu-24.04-arm, platform: linux-arm64 }
+          - { runner: macos-15-intel, platform: darwin-x64 }
+          - { runner: macos-15, platform: darwin-arm64 }
+          - { runner: windows-2025, platform: win32-x64, exe: .exe }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 65
+    defaults:
+      run:
+        shell: bash
+        working-directory: packages/cli-rs
     env:
-      OPENCODE_TARGET: ${{ matrix.target }}
-      OPENCODE_VERSION: 5.0.0
-      OPENCODE_CHANNEL: latest
-      OPENCODE_DISABLE_MODELS_FETCH: "1"
+      AGENTXCODE_DISTRIBUTION: npm
+      OPENCODE_VERSION: 5.1.0
+      OPENCODE_SERVER_VERSION: 5.1.0
+      OPENCODE_NATIVE_COMMIT: ${{ github.sha }}
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CARGO_INCREMENTAL: "0"
+      PLATFORM: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -31,16 +41,29 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: "1.4.4"
-      - run: bun install --frozen-lockfile --ignore-scripts --os='*' --cpu='*' --libc='*' --filter @opencode/cli --filter @opencode/cli-rs --filter @opencode/core --filter @opencode/ai --filter @opencode/tui
-      - run: bun run packages/cli/script/build.ts --agentxcode-server --skip-install
-        env:
-          BUN_COMPILE_RELEASE: bun-v1.4.4
-          GH_TOKEN: ${{ github.token }}
-      - run: node release/compress.mjs "packages/cli/dist/cli-$OPENCODE_TARGET/bin/agentxcode-server${{ matrix.exe }}" "agentxcode-server-${{ matrix.platform }}"
+      - run: rustup toolchain install
+      - run: bun run cargo build --release --locked -p agentxcode-server --bin agentxcode-server
+      - name: Verify and compress native executable
+        run: |
+          exe="target/release/agentxcode-server${{ matrix.exe }}"
+          "$exe" --version | grep -F "agentxcode v$OPENCODE_VERSION"
+          node ../../release/compress.mjs "$exe" "agentxcode-server-$PLATFORM"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: server-${{ matrix.platform }}
-          path: out/*.br
+          path: packages/cli-rs/out/*.br
           retention-days: 7
           compression-level: 0
+          if-no-files-found: error
+      - name: Collect third party license notices
+        run: |
+          triple=$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r')
+          bun run script/notices.ts "$triple" target/notices agentxcode-server
+          cp ../../LICENSE target/notices/
+          tar -C target/notices -czf "out/server-licenses-$PLATFORM.tar.gz" .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: server-licenses-${{ matrix.platform }}
+          path: packages/cli-rs/out/*.tar.gz
+          retention-days: 7
           if-no-files-found: error

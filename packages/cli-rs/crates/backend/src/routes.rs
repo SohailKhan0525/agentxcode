@@ -1,0 +1,151 @@
+//! Routes used by the terminal and one-shot CLI.
+use crate::providers::Providers;
+use crate::service::{App, Query, Result, VERSION, now};
+use serde_json::{Value, json};
+use std::{fs, path::Path, sync::Arc};
+
+pub fn project(dir: &Path) -> Value {
+    let root = dir.ancestors().find(|p| p.join(".git").exists()).unwrap_or(dir);
+    json!({"id":opencode_local::lock::hash(&root.to_string_lossy()),"canonical":root,"directory":root})
+}
+
+fn agents() -> Vec<Value> {
+    [
+        ("build", "Build", "Use approved tools to work on the project."),
+        ("plan", "Plan", "Explore the project with read-only tools and propose a plan."),
+    ]
+    .iter()
+    .map(|(id, name, description)| {
+        json!({"id":id,"name":name,"mode":"primary","hidden":false,"description":description,
+        "permissions":[{"action":"*","resource":"*","effect":"ask"}],"request":{"settings":{},"headers":{},"body":{}}})
+    })
+    .collect()
+}
+
+fn files(dir: &Path, q: &Query, find: bool) -> Result<Value> {
+    let root = dir.canonicalize().map_err(|e| e.to_string())?;
+    let start = root.join(q.get("path").map_or("", String::as_str)).canonicalize().map_err(|e| e.to_string())?;
+    if !start.starts_with(&root) {
+        return Err("Path is outside the project".into());
+    }
+    let mut stack = vec![start];
+    let needle = q.get("query").map(|s| s.to_lowercase()).unwrap_or_default();
+    let limit = q.get("limit").and_then(|v| v.parse::<usize>().ok()).unwrap_or(if find { 80 } else { 500 }).min(2000);
+    let mut matches = vec![];
+    let mut budget = 20000;
+    while let Some(path) = stack.pop() {
+        let Ok(entries) = fs::read_dir(path) else { continue };
+        for entry in entries.flatten() {
+            if matches.len() >= limit || budget == 0 {
+                return Ok(json!(matches));
+            }
+            budget -= 1;
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_symlink() {
+                continue;
+            }
+            let path = entry.path();
+            let mut relative = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+            let ty = if kind.is_dir() {
+                if find && !matches!(entry.file_name().to_str(), Some(".git" | "node_modules" | "target")) {
+                    stack.push(path)
+                }
+                relative.push('/');
+                "directory"
+            } else {
+                "file"
+            };
+            if find
+                && (!relative.to_lowercase().contains(&needle) || q.get("type").is_some_and(|v| v != ty && v != "all"))
+            {
+                continue;
+            }
+            matches.push(json!({"type":ty,"path":relative}))
+        }
+    }
+    matches.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+    Ok(json!(matches))
+}
+
+pub async fn dispatch(app: &Arc<App>, method: &str, path: &str, q: &Query, body: Value) -> Result<Value> {
+    let dir = q
+        .get("location[directory]")
+        .map(String::as_str)
+        .or_else(|| body["location"]["directory"].as_str())
+        .map(Path::new)
+        .unwrap_or(&app.cwd);
+    if !dir.is_absolute() {
+        return Err("Expected an absolute local directory".into());
+    }
+    let location = json!({"directory":dir});
+    let located = |data: Value| Ok(json!({"location":location,"data":data}));
+    let parts = path.trim_start_matches('/').split('/').collect::<Vec<_>>();
+    match (method, parts.as_slice()) {
+        ("GET", ["api", "info"]) => Ok(
+            json!({"version":VERSION,"pid":std::process::id(),"hostname":"localhost","urls":[app.url],"paths":{"tmp":app.paths.tmp},"capabilities":{"persistentPty":false}}),
+        ),
+        ("GET", ["api", "location"]) => Ok(json!({"directory":dir,"project":project(dir)})),
+        ("GET", ["api", "project"]) => {
+            let mut p = project(dir);
+            p["time"] = json!({"created":now(),"updated":now(),"active":now()});
+            p["sandboxes"] = json!([]);
+            Ok(json!([p]))
+        }
+        ("GET", ["api", "config"]) => crate::providers::config_entries(dir, &app.paths.config),
+        ("GET", ["api", "agent"]) => located(json!(agents())),
+        ("GET", ["api", "agent", key]) => {
+            located(agents().into_iter().find(|a| a["id"] == *key).ok_or("Unknown agent")?)
+        }
+        ("GET", ["api", "plugin"]) => located(
+            json!([{"id":"agentxcode.providers","source":{"type":"builtin"},"features":{"server":true},"state":{"status":"active"}}]),
+        ),
+        ("GET", ["api", "skill"]) => located(crate::skills::list(dir)?),
+        ("GET", ["api", "command"]) => {
+            let mut entries = vec![
+                json!({"name":"init","description":"Create a project guide in AGENTS.md"}),
+                json!({"name":"review","description":"Review project changes"}),
+            ];
+            entries.extend(crate::skills::commands(dir)?);
+            located(Value::Array(entries))
+        }
+        ("GET", ["api", "fs", op @ ("list" | "find")]) => located(files(dir, q, *op == "find")?),
+        ("GET", ["api", "vcs"]) => {
+            let root = project(dir);
+            let head = Path::new(root["directory"].as_str().unwrap()).join(".git/HEAD");
+            let mut branch = json!({});
+            if head.is_file()
+                && let Ok(text) = fs::read_to_string(head)
+                && let Some(name) = text.trim().strip_prefix("ref: refs/heads/")
+            {
+                branch["current"] = json!(name)
+            }
+            located(json!({"branch":branch}))
+        }
+        ("GET", ["api", "permission", "request"]) => located(app.sessions.pending(None, Some(&location))),
+        ("GET", ["api", "permission", "saved"] | ["api", "experimental", "job"]) => Ok(json!({"data":[]})),
+        ("GET", ["api", "form" | "reference" | "mcp" | "shell"]) => located(json!([])),
+        ("GET", ["api", "mcp", "resource"]) => located(json!({"resources":[],"templates":[]})),
+        ("GET", ["api", "experimental", "migration", "v1"]) => Ok(json!({"status":"completed"})),
+        ("POST", ["api", "location", "reload"]) => {
+            for event in
+                ["integration.updated", "provider.updated", "model.updated", "agent.updated", "command.updated"]
+            {
+                app.changed(event, &location, json!({}));
+            }
+            Ok(Value::Null)
+        }
+        (_, ["api", "model" | "provider" | "integration" | "credential", ..]) => {
+            let v = Providers::load(dir, &app.paths.data)?.handle(method, path, &body, &location)?;
+            if method != "GET" {
+                for event in ["integration.updated", "provider.updated", "model.updated"] {
+                    app.changed(event, &location, json!({}));
+                }
+            }
+            Ok(v)
+        }
+        (_, ["api", "session", rest @ ..]) | (_, ["api", "experimental", "session", rest @ ..]) => {
+            crate::session::route(app, method, rest, q, body, location).await
+        }
+        _ => Err(format!("Unknown endpoint {method} {path} on the Rust backend")),
+    }
+}

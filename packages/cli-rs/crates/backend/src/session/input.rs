@@ -1,0 +1,127 @@
+use super::{Result, Session, id, now};
+use base64::Engine;
+use serde_json::{Value, json};
+
+pub(super) fn admit(s: &Session, body: Value, command: bool) -> Result<Value> {
+    let mut text = body["text"].as_str().unwrap_or_default().to_string();
+    if command {
+        let instruction = match body["name"].as_str() {
+            Some("init") => {
+                "Inspect this project and write a concise AGENTS.md with its structure, build, test and contribution instructions. Preserve existing instructions."
+            }
+            Some("review") => {
+                "Review the project changes. Report bugs, regressions and missing tests with file and line references. Do not modify files."
+            }
+            Some(name) => {
+                text = crate::skills::expand(s.dir(), name, &text)?;
+                ""
+            }
+            _ => return Err("Missing command name".into()),
+        };
+        if !instruction.is_empty() {
+            text = format!("{instruction}\n{text}");
+        }
+    }
+    text.push_str(&crate::skills::attach(s.dir(), &body)?);
+    let mut files = vec![];
+    let mut total = 0;
+    for f in body["files"].as_array().into_iter().flatten() {
+        let uri = f["uri"].as_str().ok_or("Invalid attachment")?;
+        let (mime, data) = if let Some((mime, data)) = uri.strip_prefix("data:").and_then(|u| u.split_once(";base64,"))
+        {
+            (mime.to_string(), data.to_string())
+        } else {
+            let root = s.dir().canonicalize().map_err(|e| e.to_string())?;
+            let path = uri
+                .parse::<url::Url>()
+                .ok()
+                .and_then(|u| u.to_file_path().ok())
+                .ok_or("Only local attachments are supported")?;
+            let path = path.canonicalize().map_err(|e| e.to_string())?;
+            if !path.starts_with(root)
+                || !path.is_file()
+                || path.metadata().map_err(|e| e.to_string())?.len() > 2_000_000
+            {
+                return Err("Expected a regular attachment in this project under 2 MB".into());
+            }
+            let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+            let mime = match path.extension().and_then(|e| e.to_str()) {
+                Some("png") => "image/png",
+                Some("jpg" | "jpeg") => "image/jpeg",
+                Some("webp") => "image/webp",
+                _ if std::str::from_utf8(&bytes).is_ok() => "text/plain",
+                _ => return Err("Expected a text or image file".into()),
+            };
+            (mime.to_string(), base64::engine::general_purpose::STANDARD.encode(bytes))
+        };
+        total += data.len();
+        if total > 4_000_000 {
+            return Err("Attachments exceed 4 MB".into());
+        }
+        if !(mime.starts_with("image/") || mime.starts_with("text/"))
+            || base64::engine::general_purpose::STANDARD.decode(&data).is_err()
+        {
+            return Err("Invalid image or text attachment".into());
+        }
+        let mut file = json!({"mime":mime,"data":data,"source":{"type":"inline"}});
+        if !uri.starts_with("data:") {
+            file["source"] = json!({"type":"uri","uri":uri})
+        }
+        if f["name"].is_string() {
+            file["name"] = f["name"].clone()
+        }
+        files.push(file)
+    }
+    if text.trim().is_empty() && files.is_empty() {
+        return Err("Enter a prompt".into());
+    }
+    let delivery = if body["delivery"] == "queue" { "queue" } else { "steer" };
+    let mid = body["id"].as_str().map(str::to_owned).unwrap_or_else(|| id("msg"));
+    Ok(
+        json!({"id":mid,"sessionID":s.sid(),"time":{"created":now()},"type":"user","payload":{"text":text,"files":files,"metadata":{"review":command && body["name"]=="review"}},"delivery":delivery}),
+    )
+}
+
+pub(super) fn history(s: &Session) -> Vec<Value> {
+    let mut messages = vec![];
+    for entry in &s.messages {
+        match entry["type"].as_str() {
+            Some("user") => {
+                let mut text = entry["text"].as_str().unwrap_or_default().to_string();
+                let mut parts = vec![];
+                for f in entry["files"].as_array().into_iter().flatten() {
+                    let mime = f["mime"].as_str().unwrap_or_default();
+                    let data = f["data"].as_str().unwrap_or_default();
+                    if mime.starts_with("image/") {
+                        parts
+                            .push(json!({"type":"image_url","image_url":{"url":format!("data:{mime};base64,{data}")}}));
+                    } else if let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(data) {
+                        text.push_str("\n\nAttached text:\n");
+                        text.push_str(&String::from_utf8_lossy(&raw));
+                    }
+                }
+                let content = if parts.is_empty() {
+                    json!(text)
+                } else {
+                    parts.insert(0, json!({"type":"text","text":text}));
+                    Value::Array(parts)
+                };
+                messages.push(json!({"role":"user","content":content}))
+            }
+            Some("assistant") => {
+                let text = entry["content"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|p| p["type"] == "text")
+                    .filter_map(|p| p["text"].as_str())
+                    .collect::<String>();
+                if !text.is_empty() {
+                    messages.push(json!({"role":"assistant","content":text}))
+                }
+            }
+            _ => {}
+        }
+    }
+    messages
+}

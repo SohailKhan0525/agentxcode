@@ -23,6 +23,10 @@ todo = "warn"
 undocumented_unsafe_blocks = "deny"
 
 [workspace.dependencies]
+hyper = { version = "1", features = ["http1","server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+webpki-root-certs = "1"
 opencode-acp = { path = "crates/acp" }
 opencode-api = { path = "crates/api" }
 opencode-api-types = { path = "crates/api-types" }

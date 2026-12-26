@@ -1,0 +1,177 @@
+"""Run a 40-column terminal and a real local HTTP exchange on Android.
+
+CI uses --adb <directory of unpacked executables>. Inside Termux itself, run
+python release/termux/smoke.py with agentxcode installed on PATH.
+"""
+
+import argparse
+import contextlib
+import fcntl
+import json
+import os
+import pty
+import re
+import select
+import shlex
+import shutil
+import struct
+import subprocess
+import tempfile
+import termios
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+
+class Model(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path != "/v1/chat/completions" or body.get("model") != "sample" or not body.get("stream"):
+            self.send_error(400)
+            return
+        self.server.received = True
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        for content in ("Termux ", "stream OK", None):
+            choice = dict(index=0, delta={"content": content} if content else {}, finish_reason=None if content else "stop")
+            event = dict(id="chatcmpl-test", object="chat.completion.chunk", created=1, model="sample", choices=[choice])
+            self.wfile.write(b"data: " + json.dumps(event).encode() + b"\n\n")
+        self.wfile.write(b"data: [DONE]\n\n")
+
+
+def adb(*args):
+    return subprocess.check_output(["adb", *args], stdin=subprocess.DEVNULL, timeout=90, text=True).strip()
+
+
+@contextlib.contextmanager
+def device(assets, project, port):
+    if not assets:
+        binary = shutil.which("agentxcode")
+        if not binary:
+            raise RuntimeError("agentxcode must be on PATH")
+        yield lambda args, tty=False: [binary, *args]
+        return
+
+    remote = adb("shell", "-T", "mktemp -d /data/local/tmp/agentxcode.XXXXXXXX")
+    if not re.fullmatch(r"/data/local/tmp/agentxcode\.[a-zA-Z0-9]+", remote):
+        raise RuntimeError("Unexpected temporary path on Android")
+    address = "tcp:" + str(port)
+    try:
+        for name in ("agentxcode", "agentxcode-server", "opencode.version"):
+            adb("push", str(assets / name), remote + "/" + name)
+        adb("push", str(project / "opencode.json"), remote + "/opencode.json")
+        adb("shell", "-T", "cd " + remote + " && chmod 755 agentxcode agentxcode-server")
+        adb("reverse", "--no-rebind", address, address)
+
+        def command(args, tty=False):
+            prefix = f"cd {remote} && export HOME={remote} TMPDIR={remote} TERM=xterm-256color && "
+            if tty:
+                prefix += "stty rows 28 cols 40 && "
+            return ["adb", "shell", "-tt" if tty else "-T", prefix + "exec " + shlex.join(["./agentxcode", *args])]
+
+        try:
+            yield command
+        finally:
+            adb("reverse", "--remove", address)
+    finally:
+        adb("shell", "-T", "rm -rf " + remote)
+
+
+def check_terminal(command, env, project):
+    master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 28, 40, 0, 0))
+
+    def receive(*words):
+        end = time.monotonic() + 45
+        buf = bytearray()
+        while time.monotonic() < end:
+            if not select.select([master], [], [], 0.5)[0]:
+                if child.poll() is not None:
+                    break
+                continue
+            data = os.read(master, 65536)
+            if not data:
+                break
+            if b"\x1b[6n" in data:
+                os.write(master, b"\x1b[1;1R")
+            if b"\x1b[c" in data:
+                os.write(master, b"\x1b[?1;2c")
+            buf.extend(data)
+            text = re.sub(rb"\x1b\[[0-9;?]*[a-zA-Z]", b"", buf)
+            if all(word in text for word in words):
+                return
+        raise RuntimeError(f"Expected {words!r}, received {bytes(buf[-2000:])!r}")
+
+    try:
+        with subprocess.Popen(command(["--standalone"], tty=True), cwd=project, env=env,
+                              stdin=slave, stdout=slave, stderr=slave) as child:
+            try:
+                receive(b"###   #### #####", b"####  ###  ####", b"Ask anything")
+                time.sleep(1)
+                os.write(master, b"/models")
+                time.sleep(0.5)
+                os.write(master, b"\r")
+                receive(b"Search models", b"sample")
+                os.write(master, b"\x1b")
+                time.sleep(0.5)
+                os.write(master, b"\x03")
+                if child.wait(timeout=20):
+                    raise RuntimeError(f"Terminal exited with status {child.returncode}")
+            finally:
+                if child.poll() is None:
+                    child.kill()
+    finally:
+        os.close(master)
+        os.close(slave)
+    print("40-column AGENTXCODE banner and /models passed", flush=True)
+
+
+def check(assets, project, model):
+    provider = {
+        "name": "Local test", "package": "aisdk:@ai-sdk/openai-compatible",
+        "settings": {"baseURL": f"http://127.0.0.1:{model.server_port}/v1"},
+        "models": {"sample": {}},
+    }
+    (project / "opencode.json").write_text(json.dumps({"providers": {"loopback": provider}}))
+    # Limit the local test process to a clean profile, even in a connected shell.
+    env = {k: os.environ[k] for k in ("PATH", "PREFIX", "LD_PRELOAD", "LD_LIBRARY_PATH", "ANDROID_ROOT", "ANDROID_DATA")
+           if k in os.environ}
+    env.update(HOME=str(project), TMPDIR=str(project), LANG="C.UTF-8", TERM="xterm-256color")
+    if assets:
+        env = None  # adb itself uses the host's Android SDK profile.
+
+    with device(assets, project, model.server_port) as command:
+        def cli(*args):
+            return subprocess.check_output(command(args), env=env, cwd=project, text=True,
+                                           stdin=subprocess.DEVNULL, timeout=90).strip()
+
+        version = cli("--version")
+        print(version, flush=True)
+        if assets and version != "agentxcode v" + (assets / "opencode.version").read_text().strip():
+            raise RuntimeError("Incorrect client version on device")
+        models = cli("--standalone", "models").splitlines()
+        if "loopback/sample" not in models or any(re.match(r"^opencode(-zen|-go)?/", m) for m in models):
+            raise RuntimeError(f"Unexpected provider list: {models[:5]}")
+        check_terminal(command, env, project)
+        model.received = False
+        worker = threading.Thread(target=model.serve_forever, daemon=True)
+        worker.start()
+        try:
+            reply = cli("--standalone", "run", "-m", "loopback/sample", "Hello")
+            if reply != "Termux stream OK" or not model.received:
+                raise RuntimeError(f"Unexpected streamed reply: {reply!r}")
+            print("Local provider discovery and two-chunk streaming passed")
+        finally:
+            model.shutdown()
+            worker.join()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--adb", type=Path, help="test the client/server pair on a connected Android emulator")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="agentxcode-smoke-") as directory:
+        with ThreadingHTTPServer(("127.0.0.1", 0), Model) as server:
+            check(args.adb, Path(directory), server)

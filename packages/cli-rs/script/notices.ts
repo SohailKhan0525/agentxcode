@@ -4,15 +4,18 @@
 //   RUST-LIBRARY-NOTICES.html the Rust standard library's, as the toolchain ships them
 // The texts of the OpenTUI library opentui-sys links are its release zip's (script/opentui-native.ts).
 //
-// Usage: bun run script/notices.ts <rust-target> <directory>
+// Usage: bun run script/notices.ts <rust-target> <directory> [opencode-cli|agentxcode-server]
 //
 // A crate's texts are the licence files in its package. About 35 crates are published without one, so theirs come from
 // the commit the package was made from. A crate whose text is in neither place fails the run until `elsewhere` names it.
 import path from "node:path"
 
 const root = path.resolve(import.meta.dir, "..")
-const [target, directory] = process.argv.slice(2)
-if (!target || !directory) throw new Error("usage: bun run script/notices.ts <rust-target> <directory>")
+const [target, directory, crate = "opencode-cli"] = process.argv.slice(2)
+if (!target || !directory || !["opencode-cli", "agentxcode-server"].includes(crate)) {
+  throw new Error("usage: bun run script/notices.ts <rust-target> <directory> [opencode-cli|agentxcode-server]")
+}
+const client = crate === "opencode-cli"
 
 // By exact version, so an upgrade looks again.
 const elsewhere: Record<string, string[]> = {
@@ -47,13 +50,13 @@ type Package = {
   manifest_path: string
 }
 const packages = new Map(
-  (JSON.parse(cargo("metadata", "--locked", "--format-version=1")).packages as Package[]).map((item) => [
+  (JSON.parse(cargo("metadata", "--locked", "--format-version=1", "--filter-platform", target)).packages as Package[]).map((item) => [
     `${item.name} v${item.version}`,
     item,
   ]),
 )
 const linked = new Set(
-  cargo("tree", "--locked", "-p", "opencode-cli", "-e", "normal", "--target", target, "--prefix", "none", "-f", "{p}")
+  cargo("tree", "--locked", "-p", crate, "-e", "normal", "--target", target, "--prefix", "none", "-f", "{p}")
     .trim()
     .split("\n")
     .map((line) => line.split(" (")[0]),
@@ -66,7 +69,9 @@ const missing: string[] = []
 await Promise.all(
   crates.map(async (item) => add(`${item.name} ${item.version}`, (await packaged(item)) ?? (await upstream(item)))),
 )
-const queries: { filetype: string; sources: string[] }[] = await Bun.file(`${root}/assets/queries/manifest.json`).json()
+const queries: { filetype: string; sources: string[] }[] = client
+  ? await Bun.file(`${root}/assets/queries/manifest.json`).json()
+  : []
 // OpenTUI's own copies (`@opentui/core@…`) are under its licence, in its zip.
 const repositories = new Set(
   queries
@@ -89,7 +94,9 @@ const sections = [...covers].map(([text, users]) => `${[...users].sort().join("\
 await Bun.write(
   path.join(directory, "THIRD-PARTY-NOTICES.txt"),
   [
-    `Third-party notices for opencode-native (${target})\n\nEach section names what it covers, then gives the licence text. OpenTUI's native library has its own in licenses/,\nand the Rust standard library in RUST-LIBRARY-NOTICES.html.\n`,
+    `Third-party notices for ${client ? "agentxcode" : "agentxcode-server"} (${target})\n\nEach section names what it covers, then gives the licence text.\n` +
+      (client ? "OpenTUI's native library has its own notices in licenses/.\n" : "") +
+      "See RUST-LIBRARY-NOTICES.html for the Rust standard library.\n",
     ...sections,
   ].join(`\n${"=".repeat(80)}\n`),
 )
