@@ -24,14 +24,14 @@ fn assert_dialog(app: &TestApp, name: &str, title: &str) {
         let (x, y) = (0..expected.height)
             .find_map(|y| {
                 let row: String = (0..expected.width).map(|x| expected.cell(x, y).unwrap().symbol.clone()).collect();
-                let (prefix, _) = row.split_once("  opencode")?;
+                let (prefix, _) = row.split_once("    opencode")?;
                 prefix.contains("Theme").then(|| (prefix.chars().count() as u32, y))
             })
             .expect("upstream theme label");
-        // The two newly occupied cells inherit the value's color as well
-        // as its text. In an unselected row the preceding gap is brighter.
-        let label = expected.cell(x + 2, y).unwrap().clone();
-        for (offset, ch) in "agentxcode".chars().enumerate() {
+        // A choice includes two leading spaces in the value's color.
+        // Move that padding left with the longer right-aligned name.
+        let label = expected.cell(x + 4, y).unwrap().clone();
+        for (offset, ch) in "  agentxcode".chars().enumerate() {
             let cell = expected.cell_mut(x + offset as u32, y).unwrap();
             cell.symbol = ch.to_string();
             cell.fg = label.fg;
