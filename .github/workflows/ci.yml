@@ -73,7 +73,7 @@ jobs:
   package:
     needs: native
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 40
     permissions:
       contents: read
       id-token: write
@@ -114,6 +114,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Publish the tested package
+        id: release
         if: >-
           github.repository == 'SohailKhan0525/agentxcode' && github.ref == 'refs/heads/main' &&
           ((github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: agentxcode ')) ||
@@ -125,20 +126,39 @@ jobs:
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           expected="sha512-$(openssl dgst -sha512 -binary "$TARBALL" | openssl base64 -A)"
-          if existing=$(npm view "@qofeno-labs/agentxcode@$VERSION" dist.integrity 2>/dev/null); then
+          if existing=$(npm view "@qofeno-labs/agentxcode@$VERSION" dist.integrity 2>"$RUNNER_TEMP/view.log"); then
             test "$existing" = "$expected"
-          else
+          elif grep -q E404 "$RUNNER_TEMP/view.log"; then
             npm publish "./$TARBALL" --access public --tag latest --provenance --ignore-scripts
+          else
+            echo "Could not confirm that the version is available for publication."
+            exit 1
           fi
-          for pause in 0 5 15 30 60; do
-            sleep "$pause"
-            dir="$RUNNER_TEMP/public-$pause"
-            if [ "$(npm view @qofeno-labs/agentxcode@latest dist.integrity --cache "$dir/cache")" = "$expected" ] &&
-              npm install --prefix "$dir" --cache "$dir/cache" --ignore-scripts --no-fund --no-audit @qofeno-labs/agentxcode@latest &&
-              [ "$("$dir/node_modules/.bin/agentxcode" --version)" = "$VERSION" ]; then
+          echo "integrity=$expected" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the public install after npm processing
+        if: steps.release.outputs.integrity != ''
+        env:
+          EXPECTED: ${{ steps.release.outputs.integrity }}
+        run: |
+          set -euo pipefail
+          # New packages can resolve to a temporary placeholder for several minutes.
+          # Check the exact tarball before installing, without the publish credential.
+          dir="$RUNNER_TEMP/public"
+          package="@qofeno-labs/agentxcode@latest"
+          deadline=$((SECONDS + 1800))
+          until [ "$SECONDS" -ge "$deadline" ]; do
+            actual=$(npm view "$package" dist.integrity --prefer-online --cache "$dir/cache" --fetch-retries=0 --fetch-timeout=15000 2>/dev/null || true)
+            if [ "$actual" = "$EXPECTED" ]; then
+              npm install --prefix "$dir" --cache "$dir/cache" --prefer-online --ignore-scripts --no-fund --no-audit "@qofeno-labs/agentxcode@$VERSION"
+              installed=$(node -p "require('$dir/package-lock.json').packages['node_modules/@qofeno-labs/agentxcode'].integrity")
+              test "$installed" = "$EXPECTED"
+              test "$("$dir/node_modules/.bin/agentxcode" --version)" = "$VERSION"
               "$dir/node_modules/.bin/agentxcode" doctor --json
               exit 0
             fi
+            echo "Waiting for npm to serve agentxcode $VERSION"
+            sleep 30
           done
-          echo "The public package could not be verified"
+          echo "Registry verification timed out. Check the public version before retrying."
           exit 1
