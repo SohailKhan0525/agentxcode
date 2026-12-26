@@ -142,6 +142,22 @@ export function decodePolicy(text: string): Policy | undefined {
 }
 
 const make = Effect.gen(function* () {
+  // Updating only the companion would break the Rust client's version check.
+  // Package installation owns the pair and must never contact upstream's updater.
+  if (OPENCODE_ARTIFACT === "agentxcode-server") {
+    const message = "Update both AgentXCode binaries together with npm install -g @agent-qofeno/agentx-cli@latest."
+    const unsupported = () => Effect.fail(new Error(message))
+    return Service.of({
+      run: () => Effect.undefined,
+      check: () => Effect.succeed({ type: "unavailable" as const, message }),
+      apply: unsupported,
+      method: () => Effect.undefined,
+      managed: () => Effect.undefined,
+      latest: unsupported,
+      upgrade: unsupported,
+      removal: () => undefined,
+    })
+  }
   const fs = yield* FileSystem.FileSystem
   const global = yield* Global.Service
   const appProcess = yield* AppProcess.Service

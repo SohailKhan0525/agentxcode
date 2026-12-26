@@ -18,7 +18,10 @@ import { NativeArch } from "../../../script/native-arch"
 import { bundledModelsSnapshot, modelsSnapshotPlugin } from "../../core/script/models-snapshot"
 
 const dir = path.resolve(import.meta.dirname, "..")
-const binary = "opencode"
+// Build a sibling for the Rust client with the same target, helpers and
+// local model snapshot as the full CLI. Only the client is an npm command.
+const companion = process.argv.includes("--agentxcode-server")
+const binary = companion ? "agentxcode-server" : "opencode"
 const outdir = path.resolve(
   dir,
   process.argv.find((arg) => arg.startsWith("--outdir="))?.slice("--outdir=".length) ?? "dist",
@@ -32,7 +35,7 @@ const singleFlag = process.argv.includes("--single")
 const baselineFlag = process.argv.includes("--baseline")
 const requestedTarget = process.env.OPENCODE_TARGET
 const skipInstall = process.argv.includes("--skip-install")
-const skipWebUi = process.argv.includes("--skip-web-ui")
+const skipWebUi = companion || process.argv.includes("--skip-web-ui")
 // For builds without network access that put their own rg on PATH, such as Nix.
 const skipRipgrep = process.argv.includes("--skip-ripgrep")
 const solidPlugin = createSolidTransformPlugin()
@@ -225,14 +228,14 @@ export default { path: file, sha256: ${JSON.stringify(ripgrep.sha256)} }`
     compile: {
       autoloadBunfig: false,
       autoloadDotenv: false,
-      autoloadTsconfig: true,
-      autoloadPackageJson: true,
+      autoloadTsconfig: !companion,
+      autoloadPackageJson: !companion,
       target: target.replace(binary, "bun") as Bun.Build.CompileTarget,
       ...(executablePath ? { executablePath } : {}),
       outfile: path.join(outdir, name, "bin", binary),
       execArgv: [
         "--smol",
-        `--user-agent=opencode/${Script.channel}/${Script.version}/cli`,
+        `--user-agent=${companion ? "agentxcode" : "opencode"}/${Script.channel}/${Script.version}/cli`,
         "--use-system-ca",
         "--no-warnings",
         "--",
@@ -241,9 +244,9 @@ export default { path: file, sha256: ${JSON.stringify(ripgrep.sha256)} }`
     },
     define: {
       OPENCODE_VERSION: `'${Script.version}'`,
-      OPENCODE_CLI_NAME: "'opencode'",
+      OPENCODE_CLI_NAME: companion ? "'agentxcode'" : "'opencode'",
       OPENCODE_CHANNEL: `'${Script.channel}'`,
-      OPENCODE_ARTIFACT: `'cli'`,
+      OPENCODE_ARTIFACT: companion ? "'agentxcode-server'" : "'cli'",
       ...(highlights ? { OPENCODE_RELEASE_HIGHLIGHTS: JSON.stringify(highlights) } : {}),
       OPENCODE_LIBC: item.os === "linux" ? `'${item.abi ?? "glibc"}'` : "undefined",
       // FFF_LIBC selects the fff native lib variant: "musl" or "gnu".
@@ -264,6 +267,12 @@ export default { path: file, sha256: ${JSON.stringify(ripgrep.sha256)} }`
     await rm(path.join(binDir, file), { force: true })
   }
   await NativeArch.verify(path.join(binDir, executableName), item.arch)
+
+  // The companion ships with the client, never as an @opencode package.
+  if (companion) {
+    await verifyArtifact(path.join(binDir, executableName))
+    continue
+  }
 
   await Bun.write(
     path.join(outdir, name, "package.json"),

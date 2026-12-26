@@ -1,4 +1,4 @@
-//! `upgrade` replaces this agentxcode's folder with a `cli-rs-v` release from GitHub (deviation D01-upgrade).
+//! npm owns its installed client and server. Only standalone archives use the GitHub updater.
 
 mod install;
 mod version;
@@ -41,7 +41,16 @@ const TAGS: &str = "https://api.github.com/repos/SohailKhan0525/agentxcode/git/m
 const STALL: Duration = Duration::from_secs(30);
 const INTERRUPTED: &str = "Interrupted; nothing was changed";
 
+fn npm_distribution() -> bool {
+    option_env!("AGENTXCODE_DISTRIBUTION") == Some("npm")
+}
+
 pub fn run(_context: &Context, args: &UpgradeArgs) -> error::Result<()> {
+    if npm_distribution() {
+        return print(
+            "Run the following command to update the AgentXCode client and server together.\n  npm install -g @agent-qofeno/agentx-cli@latest\n",
+        );
+    }
     if args.method.is_some() {
         bail!(
             "agentxcode updates from its own releases and takes no --method; `agentxcode-server upgrade --method` updates \
@@ -288,6 +297,9 @@ async fn text(response: reqwest::Response) -> error::Result<String> {
 /// At every start on Windows, deletes what earlier upgrades left beside this program ([`install::sweep_if_idle`]).
 #[cfg(windows)]
 pub fn sweep() {
+    if npm_distribution() {
+        return;
+    }
     if let (Some(dir), Ok(paths)) = (opencode_util::bundle::executable().and_then(Path::parent), Paths::from_env()) {
         install::sweep_if_idle(&RealFs, dir, &paths.locks());
     }
