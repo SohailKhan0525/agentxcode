@@ -134,7 +134,7 @@ async function drive(side: Side, server: string) {
   children.push(client)
   const endpoint = await waitForEndpoint(
     path.join(box.root, `${side}.stderr`),
-    /opencode drive ui websocket: (ws:\/\/\S+)/,
+    /(?:opencode|agentxcode) drive ui websocket: (ws:\/\/\S+)/,
   )
   const drive = await connectDrive(endpoint, side)
   const call = drive.call

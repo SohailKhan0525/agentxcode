@@ -647,7 +647,7 @@ fn is_web_url(target: &str) -> error::Result<bool> {
 // Filter a remote or older server as well as the bundled service. Never
 // inspect or remove the user's saved credentials for these integrations.
 fn available(integration: &IntegrationInfo) -> bool {
-    !matches!(integration.id.as_str(), "opencode" | "opencode-go" | "opencode-zen")
+    !opencode_local::model_pref::is_hosted_provider(integration.id.as_str())
 }
 
 fn login_choices(integrations: &[IntegrationInfo]) -> Vec<IntegrationChoice> {

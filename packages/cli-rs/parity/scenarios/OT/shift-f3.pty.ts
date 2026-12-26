@@ -18,7 +18,7 @@ export default definePty({
   ...home,
   env: { OPENCODE_CLI_CONFIG_CONTENT: config },
   steps: [
-    { until: { screen: "█▀▀█" }, settle: 500, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     {
       keys: "\x1b[1;2R",
       settle: 800,

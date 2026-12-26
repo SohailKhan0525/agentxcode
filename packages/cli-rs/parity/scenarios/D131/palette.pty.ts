@@ -10,7 +10,7 @@ export default definePty({
   env: { OPENCODE_CLI_CONFIG_CONTENT: JSON.stringify({ experimental: { "new-designs": true }, debug: { devtools: false } }) },
   server: { fallback: "tui" },
   steps: [
-    { until: { screen: "█▀▀█" }, settle: 500, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     { keys: "\x10", until: { screen: "Search commands" }, settle: 300, checkpoint: "palette" },
     { keys: "\x1b[A", settle: 300, checkpoint: "tail" },
     {

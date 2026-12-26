@@ -1,6 +1,7 @@
 // Filter routes, not model names. Other providers can offer the same underlying model.
 export function hostedProvider(id: string | undefined) {
-  return id === "opencode" || id === "opencode-go" || id === "opencode-zen"
+  const provider = id?.toLowerCase()
+  return provider === "opencode" || provider === "opencode-go" || provider === "opencode-zen"
 }
 
 export function hostedEndpoint(value: unknown) {

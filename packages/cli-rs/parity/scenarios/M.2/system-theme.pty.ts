@@ -39,7 +39,7 @@ export default definePty({
   }),
   setup: async (root) => {
     await Bun.write(
-      `${root}/home/.config/opencode/cli.json`,
+      `${root}/home/.config/agentxcode/cli.json`,
       JSON.stringify({ theme: { name: "system", mode: "system" }, mini: { splash: "hide" } }),
     )
   },

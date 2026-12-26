@@ -11,7 +11,7 @@ export default definePty({
   server: { fallback: "tui" },
   steps: [
     // The title can come before the first paint, so wait for the logo as well.
-    { until: { osc: "OpenCode", screen: "█▀▀█" }, settle: 500, timeout: 30_000 },
+    { until: { osc: /OpenCode|AgentXCode/, screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     // Ctrl+C on the empty prompt exits; a second press could land once the terminal is restored, as a SIGINT.
     { keys: "\x03", until: { exit: true } },
   ],

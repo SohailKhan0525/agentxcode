@@ -38,7 +38,7 @@ fn text(value: &Value) -> String {
 fn names(response: &Value) -> Vec<String> {
     data(response)
         .iter()
-        .filter(|model| !matches!(model["providerID"].as_str(), Some("opencode" | "opencode-go" | "opencode-zen")))
+        .filter(|model| !model["providerID"].as_str().is_some_and(opencode_local::model_pref::is_hosted_provider))
         .map(|model| format!("{}/{}", text(&model["providerID"]), text(&model["id"])))
         .collect()
 }

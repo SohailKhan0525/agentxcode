@@ -8,18 +8,18 @@ import { parityRoot } from "../../cli/client"
 
 // Installs the plugin, and writes `cli.json` when `config` is given.
 export async function install(root: string, config?: object) {
-  const directory = path.join(root, "home/.config/opencode/plugins/title")
+  const directory = path.join(root, "home/.config/agentxcode/plugins/title")
   await mkdir(directory, { recursive: true })
   for (const file of ["tui.ts", "plugin.toml", "init.js"]) {
     await copyFile(path.join(parityRoot, "plugins/title", file), path.join(directory, file))
   }
   const configured = { ...config, plugins: ["./plugins/title"] }
-  await writeFile(path.join(root, "home/.config/opencode/cli.json"), JSON.stringify(configured))
+  await writeFile(path.join(root, "home/.config/agentxcode/cli.json"), JSON.stringify(configured))
 }
 
 // The home screen, once the Rust plugin's commands are listed.
 export const home: PtyStep[] = [
-  { until: { screen: "█▀▀█" }, settle: 500, timeout: 30_000 },
+  { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
   { keys: "/p0brun", until: { screen: "Run a program" }, settle: 200, timeout: 30_000 },
   { keys: "\x1b", until: { gone: "Run a program" }, settle: 200 },
   { keys: "\x15", until: { gone: "/p0brun" }, settle: 200 },

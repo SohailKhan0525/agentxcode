@@ -36,7 +36,7 @@ export default defineCli({
   },
   setup: async (root, url, password) => {
     await register(root, url, password)
-    await mkdir(path.join(root, "home/.config/opencode"), { recursive: true })
+    await mkdir(path.join(root, "home/.config/agentxcode"), { recursive: true })
     await writeFile(path.join(root, configFile), raw, { mode: 0o600 })
     await writeFile(path.join(root, "server-url"), url ?? "")
   },

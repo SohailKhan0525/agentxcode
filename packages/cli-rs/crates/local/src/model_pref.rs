@@ -12,7 +12,7 @@ use crate::watch::{self, Watch};
 /// The upstream inference gateways. Decide by provider ID, never by model name:
 /// direct subscriptions can serve many of the very same models.
 pub fn is_hosted_provider(id: &str) -> bool {
-    ["opencode", "opencode-go"].iter().any(|name| id.eq_ignore_ascii_case(name))
+    ["opencode", "opencode-go", "opencode-zen"].iter().any(|name| id.eq_ignore_ascii_case(name))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -248,6 +248,7 @@ mod tests {
         assert_eq!(view.variant.len(), 1);
         assert_eq!(view.variant["custom/model"], "low");
         assert_eq!(std::fs::read_to_string(repository.path()).unwrap(), source);
+        assert!(is_hosted_provider("OpenCode-Zen"));
         assert!(!is_hosted_provider("opencode-compatible"));
     }
 

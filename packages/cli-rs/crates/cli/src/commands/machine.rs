@@ -233,7 +233,7 @@ async fn client(context: &Context) -> error::Result<Connected> {
         bail!("--standalone starts a server for this command only; a machine needs one that keeps running.");
     }
     if context.server.server.is_none() && Local::from_env()?.config().read()?.disabled == Some(true) {
-        bail!("Managing machines requires the background service; run `opencode service unset disabled` first.");
+        bail!("Managing machines requires the background service; run `agentxcode service unset disabled` first.");
     }
     connect(context).await
 }

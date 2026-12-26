@@ -10,7 +10,7 @@ export const home = {
   rows: 30,
   server: { fallback: "tui" as const },
   steps: [
-    { until: { screen: "█▀▀█" }, settle: 800, timeout: 30_000, checkpoint: "home" },
+    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 800, timeout: 30_000, checkpoint: "home" },
     // Ctrl+C on the empty prompt exits; a second press could land once the terminal is restored, as a SIGINT.
     { keys: "\x03", until: { exit: true } },
   ],

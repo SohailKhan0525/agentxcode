@@ -4,6 +4,7 @@ import { hostedEndpoint, hostedProvider, hostedRoute } from "../src/model-source
 test("excludes only the hosted providers and their gateway alias", () => {
   const ids = ["opencode", "opencode-go", "opencode-zen", "openrouter", "kilo", "openai", "opencode-local"]
   expect(ids.filter(hostedProvider)).toEqual(["opencode", "opencode-go", "opencode-zen"])
+  expect(hostedProvider("OpenCode-Zen")).toBe(true)
   expect(hostedRoute({ canonical: "opencode-go" })).toBe(true)
   expect(hostedRoute({ package: "@opencode/ai/providers/opencode/openai" })).toBe(true)
   expect(hostedRoute({ package: "@opencode/ai/providers/openai" })).toBe(false)

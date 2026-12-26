@@ -12,7 +12,7 @@ export default definePty({
   server: server(),
   setup: async (root) => {
     await Bun.write(
-      `${root}/home/.config/opencode/cli.json`,
+      `${root}/home/.config/agentxcode/cli.json`,
       JSON.stringify({ prompt: { image_preview: true }, mini: { splash: "hide" } }),
     )
     await Bun.write(`${root}/work/img.png`, Buffer.from(png, "base64"))

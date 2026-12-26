@@ -243,10 +243,10 @@
       }
     }
   },
-  "opencode-go": {
-    "id": "opencode-go",
-    "name": "OpenCode Go",
-    "env": ["OPENCODE_API_KEY"],
+  "messages-gateway": {
+    "id": "messages-gateway",
+    "name": "Messages Gateway",
+    "env": ["MESSAGES_GATEWAY_KEY"],
     "models": {
       "minimax-m3": {
         "id": "minimax-m3",

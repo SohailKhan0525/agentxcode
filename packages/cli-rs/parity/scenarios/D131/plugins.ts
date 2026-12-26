@@ -28,7 +28,7 @@ export function plugins(config: object): PtyCase {
       ],
     },
     steps: [
-      { until: { screen: "█▀▀█" }, settle: 500, timeout: 30_000 },
+      { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
       { keys: "/plugins", until: { screen: "/plugins" }, settle: 300 },
       { keys: "\r", until: { screen: "alpha" }, settle: 500, checkpoint: "plugins" },
       // Up from the top shows the end of the list.

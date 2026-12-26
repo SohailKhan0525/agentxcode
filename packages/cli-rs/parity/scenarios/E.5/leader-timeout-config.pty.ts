@@ -15,7 +15,7 @@ export default definePty({
   env: { OPENCODE_CLI_CONFIG_CONTENT: config },
   server: { fallback: "tui" },
   steps: [
-    { until: { screen: "█▀▀█" }, settle: 500, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     { keys: "\x18", settle: 200 },
     { keys: "l", until: { screen: "Search sessions" }, settle: 300, checkpoint: "completed" },
     // Escape waits for the list to close: a lone ESC not yet read would join the leader key.

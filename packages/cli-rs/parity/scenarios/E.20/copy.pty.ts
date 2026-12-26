@@ -17,7 +17,7 @@ export default definePty({
   env: { OPENCODE_CLI_CONFIG_CONTENT: config },
   server: { fallback: "tui" },
   steps: [
-    { until: { screen: "█▀▀█" }, settle: 500, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     { keys: "copy this text", until: { screen: "copy this text" }, settle: 200 },
     { keys: "\x1b[<0;17;17M", settle: 50 },
     { keys: "\x1b[<32;21;17M\x1b[<32;25;17M", settle: 50 },

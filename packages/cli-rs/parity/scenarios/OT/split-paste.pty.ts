@@ -10,7 +10,7 @@ export default definePty({
   rows: 30,
   ...home,
   steps: [
-    { until: { screen: "█▀▀█" }, settle: 500, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     { keys: "hi ", until: { screen: "hi" }, settle: 200, checkpoint: "typed" },
     { keys: "\x1b[20", settle: 300 },
     { keys: "0~one\rtwo\x1b[201~", settle: 800, checkpoint: "pasted" },

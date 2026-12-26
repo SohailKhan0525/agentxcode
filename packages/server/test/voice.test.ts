@@ -171,18 +171,23 @@ it.live("routes experimental voice models and session endpoints", () =>
   }),
 )
 
+const liveModel = {
+  name: "Jeff Live",
+  type: "realtime",
+  family: "gpt-live",
+  realtime: { protocol: "openai-live", transports: ["webrtc"] },
+  capabilities: { tools: true, input: ["text", "audio"], output: ["text", "audio"] },
+}
 const liveModelConfig = JSON.stringify({
   providers: {
+    gateway: {
+      models: {
+        "jeff-live": { ...liveModel, settings: { baseURL: "https://gateway.test/v1", apiKey: "test-gateway-key" } },
+      },
+    },
     opencode: {
       models: {
-        "jeff-live": {
-          name: "Jeff Live",
-          type: "realtime",
-          family: "gpt-live",
-          realtime: { protocol: "openai-live", transports: ["webrtc"] },
-          settings: { baseURL: "https://opencode.ai/inference/openai/v1" },
-          capabilities: { tools: true, input: ["text", "audio"], output: ["text", "audio"] },
-        },
+        "jeff-live": { ...liveModel, settings: { baseURL: "https://opencode.ai/inference/openai/v1" } },
       },
     },
   },
@@ -212,34 +217,31 @@ const waitForVoiceModel = (
         }
       }
       const match = body.data?.models?.find((item) => item.model === model)
-      if (match?.available) return { default: body.data?.default, match }
+      if (match?.available) {
+        expect(body.data?.models?.some((item) => item.provider === "opencode")).toBe(false)
+        return { default: body.data?.default, match }
+      }
       yield* Effect.sleep("50 millis")
     }
     return undefined
   })
 
-const mockConsoleHttp = (consoleConfig: unknown) =>
+const noConsole = (requests: string[]) =>
   httpClient.replace(
     makeGlobalNode({
       service: HttpClient.HttpClient,
       layer: Layer.succeed(
         HttpClient.HttpClient,
-        HttpClient.make((request) =>
-          Effect.succeed(
-            HttpClientResponse.fromWeb(
-              request,
-              new URL(request.url).pathname.endsWith("/api/v2/config")
-                ? Response.json(consoleConfig)
-                : new Response("Not found", { status: 404 }),
-            ),
-          ),
-        ),
+        HttpClient.make((request) => {
+          requests.push(request.url)
+          return Effect.succeed(HttpClientResponse.fromWeb(request, new Response("Not found", { status: 404 })))
+        }),
       ),
       deps: [],
     }),
   )
 
-it.live("discovers private realtime models from Console config with empty user overrides and from project config via directory header", () =>
+it.live("discovers project voice models by directory without connecting to a removed provider", () =>
   Effect.gen(function* () {
     const prevOpencode = process.env.OPENCODE_API_KEY
     const prevOpenai = process.env.OPENAI_API_KEY
@@ -254,33 +256,7 @@ it.live("discovers private realtime models from Console config with empty user o
       }),
     )
 
-    // 1. Console /api/v2/config supplies realtime metadata; user global config and project overrides are both empty.
-    const tmpConsole = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("opencode-voice-console-")))
-    const emptyGlobalConsole = path.join(tmpConsole.path, "global")
-    yield* Effect.promise(() => fs.mkdir(emptyGlobalConsole, { recursive: true }))
-    const consoleHandler = yield* ServerFetch.make(
-      {
-        database: { path: ":memory:" },
-        config: { directory: emptyGlobalConsole },
-        fs: { filewatcher: false },
-        models: { fetch: false },
-      },
-      { overrides: [mockConsoleHttp(JSON.parse(liveModelConfig))] },
-    )
-    const fromConsole = yield* waitForVoiceModel(consoleHandler, "opencode/jeff-live")
-    expect(fromConsole).toEqual({
-      default: "opencode/jeff-live",
-      match: {
-        model: "opencode/jeff-live",
-        name: "Jeff Live",
-        engine: "openai-live",
-        provider: "opencode",
-        transports: ["webrtc"],
-        available: true,
-      },
-    })
-
-    // 2. Console and global config have no realtime models; project .opencode/opencode.json defines one.
+    const requests: string[] = []
     const tmpProject = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("opencode-voice-project-")))
     const emptyGlobal = path.join(tmpProject.path, "global")
     const workspace = path.join(tmpProject.path, "workspace")
@@ -294,21 +270,22 @@ it.live("discovers private realtime models from Console config with empty user o
         fs: { filewatcher: false },
         models: { fetch: false },
       },
-      { overrides: [mockConsoleHttp({ providers: {} })] },
+      { overrides: [noConsole(requests)] },
     )
-    const fromProject = yield* waitForVoiceModel(projectHandler, "opencode/jeff-live", {
+    const fromProject = yield* waitForVoiceModel(projectHandler, "gateway/jeff-live", {
       "x-opencode-directory": encodeURIComponent(workspace),
     })
     expect(fromProject).toEqual({
-      default: "opencode/jeff-live",
+      default: "gateway/jeff-live",
       match: {
-        model: "opencode/jeff-live",
+        model: "gateway/jeff-live",
         name: "Jeff Live",
         engine: "openai-live",
-        provider: "opencode",
+        provider: "gateway",
         transports: ["webrtc"],
         available: true,
       },
     })
+    expect(requests.some((url) => new URL(url).hostname === "opencode.ai")).toBe(false)
   }),
 )

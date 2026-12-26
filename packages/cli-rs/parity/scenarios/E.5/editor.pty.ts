@@ -17,7 +17,7 @@ export default definePty({
   },
   server: { fallback: "tui" },
   steps: [
-    { until: { screen: "█▀▀█" }, settle: 500, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     { keys: "hello", until: { screen: "hello" }, settle: 200 },
     { keys: "\x18e", until: { screen: "second line" }, settle: 300, timeout: 10_000, checkpoint: "edited" },
     // Ctrl+C clears the prompt, then exits.

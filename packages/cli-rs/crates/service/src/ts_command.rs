@@ -36,7 +36,12 @@ impl TsCommand {
             // explicit absolute path. A relative project file must never shadow it.
             let path = Path::new(&program);
             if path.is_absolute() && path.extension().is_some_and(|ext| ext == "ts") {
-                return Self { program: "bun".into(), args: vec!["--no-install".into(), program] };
+                // Do not load a project's bunfig preload or .env in the service.
+                let config = if windows { "--config=NUL" } else { "--config=/dev/null" };
+                return Self {
+                    program: "bun".into(),
+                    args: vec!["--no-install".into(), "--no-env-file".into(), config.into(), program],
+                };
             }
             return Self::new(program);
         }
@@ -167,8 +172,10 @@ mod tests {
             None,
         );
         assert_eq!(server.program, "bun");
-        assert_eq!(server.args[1], script.as_os_str());
-        assert_eq!(server.service()[3..], ["serve", "--service"]);
+        assert_eq!(server.args[1], "--no-env-file");
+        assert_eq!(server.args[2], if cfg!(windows) { "--config=NUL" } else { "--config=/dev/null" });
+        assert_eq!(server.args[3], script.as_os_str());
+        assert_eq!(server.service()[5..], ["serve", "--service"]);
     }
 
     #[test]

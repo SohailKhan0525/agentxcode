@@ -1,24 +1,16 @@
-# OpenCode native CLI
+# AgentXCode native CLI
 
-The OpenCode CLI and TUI in Rust, built on OpenTUI's Rust crates. It is a client of the TypeScript `opencode`
-server and talks to it over HTTP. Its binary is `opencode-native`, and it does not ship yet.
+The Rust client uses OpenTUI for rendering, animation, keyboard input and dialogs. It talks to the local TypeScript service over HTTP. See the [source setup](../../README.md) for dependencies and how to connect a model.
 
 ## Build and run
 
-```sh
-bun run --cwd packages/cli-rs cargo build --release --bin opencode-native
-```
-
-Always run cargo through `bun run cargo`: it installs OpenTUI's native library first, and cargo reads
-`.cargo/config.toml` only inside `packages/cli-rs`.
-
-Run `target/release/opencode-native` in a project directory to open the TUI, or add `-c` to continue the last
-session there.
+Run `bun run dev` from the repository root. The launcher builds the debug client and starts the matching service from this checkout. For a release build, run `bun run build:agentxcode`. Both commands use the workspace Cargo wrapper to prepare the native OpenTUI library and load `.cargo/config.toml`.
 
 ## Server
 
-The client runs the server from `OPENCODE_TS_BIN`, else the `opencode` beside its own executable, else `opencode` on
-`PATH`. It shares sessions, the background service, and `cli.json` with the TypeScript client.
+An explicit `AGENTXCODE_SERVER_BIN` selects the service. Use an absolute path to `packages/cli/src/agentxcode-server.ts` to start it with Bun, or set the path to a compatible service executable. The native binary also accepts the legacy `OPENCODE_TS_BIN` override. Without an override the binary looks for `agentxcode-server` next to itself and then on PATH.
+
+To open a project, run the built client from that directory with the service path set. Use `-c` to continue the last session. The native client and its local service share AgentXCode's storage. Read the [fork notes](../../FORK.md) before using an existing profile.
 
 ## Editor
 

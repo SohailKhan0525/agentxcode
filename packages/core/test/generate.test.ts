@@ -287,7 +287,7 @@ describe("image and decision generation", () => {
       package: "@opencode/ai/providers/openai/images",
     }),
     Info.make({
-      ...Info.default(Provider.ID.opencode, ID.make("gpt-image-2.5-sunburst")),
+      ...Info.default(Provider.ID.make("media-gateway"), ID.make("gpt-image-2.5-sunburst")),
       type: "image",
       package: "@opencode/ai/providers/openai/images",
     }),
@@ -349,27 +349,28 @@ describe("image and decision generation", () => {
       package: "@opencode/ai/providers/openrouter/decisions",
     }),
     Info.make({
-      ...Info.default(Provider.ID.opencode, ID.make("eleven-v4-turbo")),
+      ...Info.default(Provider.ID.make("media-gateway"), ID.make("eleven-v4-turbo")),
       type: "speech",
-      package: "@opencode/ai/providers/opencode/speech",
+      package: "@opencode/ai/providers/openai-compatible/speech",
+      settings: { baseURL: "https://media.test/v1" },
     }),
     Info.make({
       ...Info.default(Provider.ID.make("lmstudio"), ID.make("openjev")),
       type: "decision",
       package: "@opencode/ai/providers/openai-compatible/decisions",
     }),
-    // Console names the transcription protocol and the host's URL rather than a provider package.
+    // A compatible gateway can name the transcription protocol and URL directly.
     Info.make({
-      ...Info.default(Provider.ID.opencode, ID.make("grok-voice-transcribe-2.0")),
+      ...Info.default(Provider.ID.make("media-gateway"), ID.make("grok-voice-transcribe-2.0")),
       type: "transcription",
       package: "@opencode/ai/protocols/openai-transcription",
-      settings: { baseURL: "https://opencode.ai/inference/openai/v1" },
+      settings: { baseURL: "https://media.test/v1" },
     }),
     Info.make({
-      ...Info.default(Provider.ID.opencode, ID.make("jeff-asr")),
+      ...Info.default(Provider.ID.make("media-gateway"), ID.make("jeff-asr")),
       type: "transcription",
       package: "@opencode/ai/protocols/openai-transcription",
-      settings: { baseURL: "https://opencode.ai/inference/openai/v1" },
+      settings: { baseURL: "https://media.test/v1" },
     }),
     Info.make({
       ...Info.default(Provider.ID.make("greenpt"), ID.make("green-s")),
@@ -411,16 +412,16 @@ describe("image and decision generation", () => {
       ),
     available: (types) => Effect.succeed(catalog.filter((model) => (types ?? ["chat"]).includes(model.type ?? "chat"))),
   })
-  // An OpenCode Console login keeps its server and organization as credential metadata.
+  // OAuth account metadata must stay out of model requests.
   const mediaIntegrations = Layer.mock(Integration.Service, {
     revision: () => 0,
     connection: {
       active: (id) =>
         Effect.succeed(
-          id === Integration.ID.make("opencode")
+          id === Integration.ID.make("media-gateway")
             ? IntegrationConnection.CredentialInfo.make({
                 type: "credential",
-                id: Credential.ID.make("console"),
+                id: Credential.ID.make("media-account"),
                 label: "Acme",
                 method: "oauth",
               })
@@ -431,10 +432,10 @@ describe("image and decision generation", () => {
           Credential.OAuth.make({
             type: "oauth",
             methodID: Integration.MethodID.make("device"),
-            access: "console-token",
+            access: "media-token",
             refresh: "refresh",
             expires: Number.MAX_SAFE_INTEGER,
-            metadata: { server: "https://console.example", orgID: "org_123", orgName: "Acme" },
+            metadata: { server: "https://accounts.example", orgID: "org_123", orgName: "Acme" },
           }),
         ),
       key: () => Effect.die("unused"),
@@ -469,7 +470,7 @@ describe("image and decision generation", () => {
         })
         // Answers with times even unasked, as some providers do.
         if (
-          request.url === "https://opencode.ai/inference/openai/v1/audio/transcriptions" &&
+          request.url === "https://media.test/v1/audio/transcriptions" &&
           form?.get("model") === "jeff-asr"
         )
           return HttpClientResponse.fromWeb(
@@ -487,7 +488,7 @@ describe("image and decision generation", () => {
               segments: [{ id: 0, seek: 0, text: " Spin the wheel.", start: 0.1, end: 0.9 }],
             }),
           )
-        if (request.url === "https://opencode.ai/inference/openai/v1/audio/transcriptions")
+        if (request.url === "https://media.test/v1/audio/transcriptions")
           return HttpClientResponse.fromWeb(
             request,
             Response.json({
@@ -572,7 +573,7 @@ describe("image and decision generation", () => {
             ),
           )
         if (request.url === "https://images.example/fox") return HttpClientResponse.fromWeb(request, new Response(PNG))
-        if (request.url === "https://opencode.ai/inference/openai/v1/audio/speech")
+        if (request.url === "https://media.test/v1/audio/speech")
           return HttpClientResponse.fromWeb(
             request,
             JSON.parse(text).voice === "missing"
@@ -672,21 +673,21 @@ describe("image and decision generation", () => {
     Effect.gen(function* () {
       requests.length = 0
       const generate = yield* Generate.Service
-      yield* generate.image({ model: ref("opencode", "gpt-image-2.5-sunburst"), prompt: "A black circle" })
+      yield* generate.image({ model: ref("media-gateway", "gpt-image-2.5-sunburst"), prompt: "A black circle" })
       expect(requests[0]).toMatchObject({
         url: "https://api.openai.com/v1/images/generations",
-        headers: { authorization: "Bearer console-token" },
+        headers: { authorization: "Bearer media-token" },
       })
       expect(requests[0]?.body).toStrictEqual({ model: "gpt-image-2.5-sunburst", prompt: "A black circle" })
     }),
   )
 
-  mediaIt.effect("streams speech from OpenCode's speech API as it's made", () =>
+  mediaIt.effect("streams speech from a compatible gateway as it's made", () =>
     Effect.gen(function* () {
       requests.length = 0
       const generate = yield* Generate.Service
       const audio = yield* generate.speech({
-        model: ref("opencode", "eleven-v4-turbo"),
+        model: ref("media-gateway", "eleven-v4-turbo"),
         text: "Hola [laughs]",
         voice: "A3b5TePKEPlJ2JbL6n1c",
         speed: 1.1,
@@ -708,7 +709,7 @@ describe("image and decision generation", () => {
     Effect.gen(function* () {
       const generate = yield* Generate.Service
       const error = yield* generate
-        .speech({ model: ref("opencode", "eleven-v4-turbo"), text: "Hola", voice: "missing" })
+        .speech({ model: ref("media-gateway", "eleven-v4-turbo"), text: "Hola", voice: "missing" })
         .pipe(Effect.flip)
       expect(error).toMatchObject({ _tag: "Generate.ProviderRequestError", status: 404 })
     }),
@@ -897,19 +898,19 @@ describe("image and decision generation", () => {
     }),
   )
 
-  mediaIt.effect("transcribes audio through the catalog's transcription protocol with the Console login", () =>
+  mediaIt.effect("transcribes audio through a compatible gateway with its own login", () =>
     Effect.gen(function* () {
       requests.length = 0
       const generate = yield* Generate.Service
       const result = yield* generate.transcription({
-        model: ref("opencode", "grok-voice-transcribe-2.0"),
+        model: ref("media-gateway", "grok-voice-transcribe-2.0"),
         audio: { data: Buffer.from(WAV).toString("base64"), mime: "audio/wav" },
         language: "en",
         prompt: "OpenCode",
       })
       expect(requests[0]).toMatchObject({
-        url: "https://opencode.ai/inference/openai/v1/audio/transcriptions",
-        headers: { authorization: "Bearer console-token" },
+        url: "https://media.test/v1/audio/transcriptions",
+        headers: { authorization: "Bearer media-token" },
         body: { model: "grok-voice-transcribe-2.0", file: expect.anything(), language: "en", prompt: "OpenCode" },
       })
       expect(JSON.parse(JSON.stringify(result))).toStrictEqual(result)
@@ -927,10 +928,10 @@ describe("image and decision generation", () => {
       requests.length = 0
       const generate = yield* Generate.Service
       const audio = { data: Buffer.from(WAV).toString("base64"), mime: "audio/wav" }
-      const plain = yield* generate.transcription({ model: ref("opencode", "jeff-asr"), audio })
-      const words = yield* generate.transcription({ model: ref("opencode", "jeff-asr"), audio, timestamps: "word" })
+      const plain = yield* generate.transcription({ model: ref("media-gateway", "jeff-asr"), audio })
+      const words = yield* generate.transcription({ model: ref("media-gateway", "jeff-asr"), audio, timestamps: "word" })
       const segments = yield* generate.transcription({
-        model: ref("opencode", "jeff-asr"),
+        model: ref("media-gateway", "jeff-asr"),
         audio,
         timestamps: "segment",
       })
@@ -995,7 +996,7 @@ describe("image and decision generation", () => {
         .pipe(Effect.flip)
       expect(chatTranscription).toMatchObject({ _tag: "Generate.UnsupportedModelError", capability: "transcription" })
       const transcriber = yield* generate
-        .image({ model: ref("opencode", "grok-voice-transcribe-2.0"), prompt: "x" })
+        .image({ model: ref("media-gateway", "grok-voice-transcribe-2.0"), prompt: "x" })
         .pipe(Effect.flip)
       expect(transcriber._tag).toBe("Generate.UnsupportedModelError")
       const unknownTranscription = yield* generate
@@ -1125,14 +1126,14 @@ describe("image and decision generation", () => {
       for (const model of [
         ref("lalm", "chat-audio", "does-not-exist"),
         ref("alibaba-cn", "qwen3-asr-flash"),
-        ref("opencode", "grok-voice-transcribe-2.0"),
+        ref("media-gateway", "grok-voice-transcribe-2.0"),
       ]) {
         const error = yield* generate.transcription({ model, audio, images }).pipe(Effect.flip)
         expect(error).toMatchObject({ _tag: "Generate.InvalidRequestError", field: "images" })
       }
       const empty = yield* generate
         .transcription({
-          model: ref("opencode", "grok-voice-transcribe-2.0"),
+          model: ref("media-gateway", "grok-voice-transcribe-2.0"),
           audio,
           images: [{ data: "", mime: "image/png" }],
         })
@@ -1255,14 +1256,14 @@ describe("image and decision generation", () => {
       const generate = yield* Generate.Service
       const empty = yield* generate
         .transcription({
-          model: ref("opencode", "grok-voice-transcribe-2.0"),
+          model: ref("media-gateway", "grok-voice-transcribe-2.0"),
           audio: { data: "", mime: "audio/wav" },
         })
         .pipe(Effect.flip)
       expect(empty).toMatchObject({ _tag: "Generate.InvalidRequestError", field: "audio" })
       const mime = yield* generate
         .transcription({
-          model: ref("opencode", "grok-voice-transcribe-2.0"),
+          model: ref("media-gateway", "grok-voice-transcribe-2.0"),
           audio: { data: "AAAA", mime: "text/plain" },
         })
         .pipe(Effect.flip)
@@ -1454,10 +1455,10 @@ describe("queued image retry safety", () => {
 describe("queued transcription retry safety", () => {
   const inlineCatalog = [
     Info.make({
-      ...Info.default(Provider.ID.opencode, ID.make("grok-voice-transcribe-2.0")),
+      ...Info.default(Provider.ID.make("media-gateway"), ID.make("grok-voice-transcribe-2.0")),
       type: "transcription",
       package: "@opencode/ai/protocols/openai-transcription",
-      settings: { baseURL: "https://opencode.ai/inference/openai/v1" },
+      settings: { baseURL: "https://media.test/v1" },
     }),
   ]
   const providers = Layer.mock(Provider.Service, {
@@ -1584,7 +1585,7 @@ describe("queued transcription retry safety", () => {
       const fiber = yield* Effect.gen(function* () {
         const generate = yield* Generate.Service
         return yield* generate.transcription({
-          model: Ref.make({ providerID: Provider.ID.opencode, id: ID.make("grok-voice-transcribe-2.0") }),
+          model: Ref.make({ providerID: Provider.ID.make("media-gateway"), id: ID.make("grok-voice-transcribe-2.0") }),
           audio,
         })
       }).pipe(Effect.provide(layer), Effect.forkChild({ startImmediately: true }))

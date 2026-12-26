@@ -18,13 +18,13 @@ export default definePty({
   // channel and Rust has no devtools bar.
   env: { OPENCODE_CLI_CONFIG_CONTENT: JSON.stringify({ debug: { devtools: false } }) },
   setup: async (root) => {
-    const directory = path.join(root, "home/.config/opencode/plugins/hello")
+    const directory = path.join(root, "home/.config/agentxcode/plugins/hello")
     await mkdir(directory, { recursive: true })
     for (const file of await readdir(example)) await copyFile(path.join(example, file), path.join(directory, file))
     await copyFile(path.join(parityRoot, "plugins/script-hello/tui.tsx"), path.join(directory, "tui.tsx"))
   },
   steps: [
-    { until: { screen: "█▀▀█" }, settle: 500, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     { until: { screen: /hello\s*$/m }, settle: 300, timeout: 30_000, checkpoint: "home" },
     { keys: "/hello", until: { screen: "Say hello" }, settle: 300 },
     { keys: "\r", until: { screen: "Hello from a plugin" }, settle: 300, checkpoint: "toast" },

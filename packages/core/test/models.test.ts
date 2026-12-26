@@ -1552,10 +1552,30 @@ describe("ModelsDev Service", () => {
         Effect.provide(buildLayer(state, cache, { url: "", fetch: true, snapshot: false })),
       )
       expect((yield* Ref.get(state)).calls[0]?.url).toBe(
-        "https://models.opencode.ai/experimental/v2.0/api.json?type=chat,decision,image,video,realtime,embedding,transcription,speech&include=openai-codex,openai-chatgpt",
+        "https://models.dev/experimental/v2.0/api.json?type=chat,decision,image,video,realtime,embedding,transcription,speech&include=openai-codex,openai-chatgpt",
       )
     }),
   )
+
+  for (const options of [
+    { url: "https://models.opencode.ai" },
+    { url: "https://catalog.example.org", offline: true },
+    { offline: true },
+  ]) {
+    it.live(`an excluded or offline catalog never connects, even on forced refresh (${options.url ?? "default"})`, () =>
+      Effect.gen(function* () {
+        const state = yield* Ref.make(initialState)
+        yield* Effect.gen(function* () {
+          const catalog = yield* ModelsDev.Service
+          expect(yield* catalog.get()).toEqual([])
+          yield* catalog.refresh(true)
+          expect((yield* Ref.get(state)).calls).toEqual([])
+        }).pipe(
+          Effect.provide(buildLayer(state, makeCache(), { ...options, fetch: true, snapshot: false })),
+        )
+      }),
+    )
+  }
 
   it.live("get() is single-flight under concurrent calls", () =>
     Effect.gen(function* () {

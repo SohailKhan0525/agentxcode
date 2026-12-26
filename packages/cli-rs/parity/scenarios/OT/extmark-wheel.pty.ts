@@ -17,7 +17,7 @@ export default definePty({
     await Bun.write(`${root}/work/img.png`, Buffer.from(png, "base64"))
   },
   steps: [
-    { until: { screen: "█▀▀█" }, settle: 500, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     { keys: "line 00x" + lines(1) + "\ntop ", until: { screen: "top" }, settle: 300 },
     { keys: paste("img.png"), until: { screen: "[Image 1]" }, settle: 600 },
     { keys: " end", settle: 300 },

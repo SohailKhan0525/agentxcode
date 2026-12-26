@@ -15,7 +15,7 @@ export default definePty({
     routes: catalog.map((route) => (route.path === "/api/model" ? { ...route, delay: 4000 } : route)),
   },
   steps: [
-    { until: { screen: "█▀▀█" }, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, timeout: 30_000 },
     // Well inside the model list's delay, with no settle: the keys show while it loads.
     { keys: "typed early", until: { screen: "typed early" }, timeout: 1500, absent: "Demo Model" },
     { until: { screen: "Demo Model" }, settle: 300, checkpoint: "loaded", timeout: 10_000 },

@@ -21,8 +21,8 @@ const client = Bun.spawn([path.join(target, "debug", binary), ...Bun.argv.slice(
   stderr: "inherit",
   env: {
     ...process.env,
-    AGENTXCODE_SERVER_BIN: process.env.AGENTXCODE_SERVER_BIN || path.join(root, "packages/cli/src/index.ts"),
-    OPENCODE_CHANNEL: process.env.OPENCODE_CHANNEL || "local",
+    AGENTXCODE_SERVER_BIN: process.env.AGENTXCODE_SERVER_BIN || path.join(root, "packages/cli/src/agentxcode-server.ts"),
+    OPENCODE_CHANNEL: process.env.AGENTXCODE_SERVER_BIN ? process.env.OPENCODE_CHANNEL || "local" : "local",
     OPENCODE_DISABLE_AUTOUPDATE: "1",
   },
 })

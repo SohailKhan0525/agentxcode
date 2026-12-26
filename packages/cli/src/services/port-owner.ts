@@ -53,8 +53,8 @@ export function remedy(owner: string | undefined) {
   const holder = owner?.match(/^PID (\d+)(?: \((.+)\))?$/)
   const image = holder?.[2]
   if (process.platform !== "win32" || (image !== undefined && !/^(opencode.*|bun)\.exe$/i.test(image)))
-    return "Configure another port with `opencode service set port <port>` and start the service again."
-  const configure = "configure another port with `opencode service set port <port>`. Then start the service again."
+    return "Configure another port with `agentxcode service set port <port>` and start the service again."
+  const configure = "configure another port with `agentxcode service set port <port>`. Then start the service again."
   if (!holder)
     return `If an OpenCode process stopped responding, end opencode.exe, opencode-cli.exe or bun.exe in Task Manager's Details tab, or ${configure}`
   const end = `end it in Task Manager's Details tab or with \`taskkill /PID ${holder[1]} /F\``

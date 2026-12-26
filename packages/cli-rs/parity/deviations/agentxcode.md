@@ -1,6 +1,6 @@
 # AgentXCode native terminal differences
 
-The fork keeps upstream commands, shortcuts, plugin identifiers, theme keys and configuration paths. The upstream cell fixtures remain a reference for unchanged behavior. These intentional presentation and service changes have separate assertions.
+The fork keeps upstream commands, shortcuts, plugin identifiers, theme keys and project configuration filenames. Global storage uses the agentxcode directory. The upstream cell fixtures remain a reference for unchanged behavior. These intentional presentation and service changes have separate assertions.
 
 ## Opening and leaving the terminal
 

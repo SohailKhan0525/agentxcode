@@ -38,7 +38,8 @@ pub fn run(context: &Context, cli: &Cli) -> error::Result<()> {
         Some(Command::Mini(args)) => args.model.as_deref(),
         _ => None,
     };
-    if matches!(model.and_then(|id| id.split_once('/')), Some(("opencode" | "opencode-go" | "opencode-zen", _))) {
+    if model.and_then(|id| id.split_once('/')).is_some_and(|(id, _)| opencode_local::model_pref::is_hosted_provider(id))
+    {
         opencode_util::bail!("This hosted model route is unavailable. Choose another provider with agentxcode models.")
     }
     let Some(command) = &cli.command else { return default::run(context, &cli.root) };

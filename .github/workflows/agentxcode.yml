@@ -21,8 +21,9 @@ jobs:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
-      AGENTXCODE_SERVER_BIN: ${{ github.workspace }}/packages/cli/src/index.ts
+      AGENTXCODE_SERVER_BIN: ${{ github.workspace }}/packages/cli/src/agentxcode-server.ts
       OPENCODE_DISABLE_AUTOUPDATE: "1"
+      OPENCODE_CHANNEL: local
     defaults:
       run:
         working-directory: packages/cli-rs
@@ -45,10 +46,6 @@ jobs:
           grep -i agentxcode "$RUNNER_TEMP/help"
           if target/debug/agentxcode run -m opencode-go/test hello > "$RUNNER_TEMP/result" 2>&1; then exit 1; fi
           grep 'hosted model route' "$RUNNER_TEMP/result"
-      - name: Run native terminal, CLI, storage and service tests
-        run: |
-          unset AGENTXCODE_SERVER_BIN
-          bun run cargo test --locked --no-fail-fast -p opencode-cli -p opencode-local -p opencode-service -p opencode-tui -p opencode-mini -p opencode-tui-ui
       - name: Install the local service from the frozen lockfile
         working-directory: .
         if: success() || failure()
@@ -61,10 +58,17 @@ jobs:
           mkdir -p "$HOME"
           binary="$PWD/target/debug/agentxcode"
           cd "$HOME"
-          bun --no-install "$AGENTXCODE_SERVER_BIN" --version
+          bun --no-install --no-env-file --config=/dev/null "$AGENTXCODE_SERVER_BIN" --version
+          export OPENAI_API_KEY="offline-catalog-test"
           timeout 90 "$binary" --standalone models > models.txt
           if grep -E '^opencode(-go|-zen)?/' models.txt; then exit 1; fi
           wc -l models.txt
+          grep -q '^openai/' models.txt
+      - name: Run native terminal, CLI, storage and service tests
+        if: success() || failure()
+        run: |
+          unset AGENTXCODE_SERVER_BIN OPENCODE_CHANNEL
+          bun run cargo test --locked --no-fail-fast -p opencode-cli -p opencode-local -p opencode-service -p opencode-tui -p opencode-mini -p opencode-tui-ui
 
   providers:
     runs-on: ubuntu-24.04
@@ -80,8 +84,9 @@ jobs:
         run: bun install --frozen-lockfile --ignore-scripts --filter @opencode/core --filter @opencode/ai --filter @opencode/tui
       - name: Check hosted model exclusion
         working-directory: packages/core
-        run: bun test test/model-source.test.ts
+        run: bun test --timeout 30000 test/model-source.test.ts test/models.test.ts test/usage-limits.test.ts
       - name: Exercise the provider SDK
+        if: success() || failure()
         working-directory: packages/ai
         run: bun test --timeout 30000
       - name: Check the Rust SDK
