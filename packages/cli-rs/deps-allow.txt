@@ -1,4 +1,4 @@
-# Third-party crates in the shipped graph of opencode-cli for x86_64-unknown-linux-gnu (normal and build edges,
+# Third-party crates in the shipped graph of opencode-cli and agentxcode-server for x86_64-unknown-linux-gnu (normal and build edges,
 # not dev, default features), one name per line (all versions of a crate share it), sorted. Third-party is every
 # crate but the workspace members and OpenTUI's opentui and opentui-sys. Marks: `build` (has a
 # build script), `cc` (the build script compiles C with `cc`), `proc-macro`, and a source other than crates.io:
@@ -55,6 +55,7 @@ http
 http-body
 http-body-util
 httparse build
+httpdate
 hybrid-array
 hyper
 hyper-rustls

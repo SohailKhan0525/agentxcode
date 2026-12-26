@@ -16,7 +16,7 @@ use crate::generated::config::KEYBIND_NAMES;
 use crate::jsonc::{self, Segment};
 use crate::lock;
 use crate::migrate;
-use crate::paths::Paths;
+use crate::paths::{Paths, ensure_independent};
 
 pub const SCHEMA_URL: &str = "https://opencode.ai/v2/cli.json";
 
@@ -601,8 +601,8 @@ impl CliConfig {
                 return Err(Error::Update("Invalid CLI config update".into()));
             };
             let body = if updated.ends_with('\n') { updated } else { updated + "\n" };
-            write_private(&self.file, &self.file.with_extension("json.tmp"), &body)
-                .map_err(|error| Error::Update(error.to_string()))?;
+            let temp = self.file.with_added_extension(format!("{}.tmp", crate::id::v4()));
+            write_private(&self.file, &temp, &body).map_err(|error| Error::Update(error.to_string()))?;
             Ok(merge(&[Some(config.to_value()), self.content.clone()]))
         })?
     }
@@ -611,6 +611,7 @@ impl CliConfig {
     /// fails (live reload is lost, nothing else).
     pub fn watch(&self, on_change: impl FnMut() + Send + 'static) -> Option<crate::watch::Watch> {
         // TS creates the directory at startup (`Global.layer`); a missing one cannot be watched.
+        ensure_independent(&self.config).ok()?;
         if let Err(error) = fs::create_dir_all(&self.config) {
             log::warn!("failed to create {}: {error}", self.config.display());
         }
@@ -659,17 +660,22 @@ impl CliConfig {
 
     fn locked<T>(&self, f: impl FnOnce() -> T) -> Result<T, Error> {
         let key = self.file.to_string_lossy();
-        Ok(lock::with_lock(&self.state.join("locks"), &key, &self.lock, f)?)
+        let locks = self.state.join("locks");
+        ensure_independent(&locks).map_err(Error::Read)?;
+        ensure_independent(&self.file).map_err(Error::Read)?;
+        Ok(lock::with_lock(&locks, &key, &self.lock, f)?)
     }
 }
 
 /// Writes `text` to `temp` with mode 0600 and syncs it, then renames it over `file`, again while Windows reports it busy.
 pub(crate) fn write_private(file: &Path, temp: &Path, text: &str) -> io::Result<()> {
+    crate::storage::ensure_private_file(file)?;
+    ensure_independent(temp)?;
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir)?;
     }
     let mut options = fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     opencode_util::busy::replace(file, temp, &options, text.as_bytes())
@@ -767,6 +773,19 @@ impl Resolved {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn existing_temp_file_is_never_truncated() {
+        let root = opencode_util::temp::tempdir().unwrap();
+        let other = root.path().join("opencode");
+        fs::create_dir(&other).unwrap();
+        let source = other.join("cli.json");
+        let temp = root.path().join("cli.json.tmp");
+        fs::write(&source, "preserve").unwrap();
+        fs::hard_link(&source, &temp).unwrap();
+        assert!(write_private(&root.path().join("cli.json"), &temp, "change").is_err());
+        assert_eq!(fs::read_to_string(source).unwrap(), "preserve");
+    }
 
     #[test]
     fn reloading_keeps_the_initial_tabs_environment() {

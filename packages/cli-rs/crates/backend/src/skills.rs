@@ -117,7 +117,7 @@ fn scan(dir: &Path, skills: bool) -> Result<Entries, String> {
                     if id.is_empty()
                         || id.len() > 160
                         || !id.bytes().all(|c| c.is_ascii_alphanumeric() || b"_./-".contains(&c))
-                        || (!skills && matches!(id.as_str(), "init" | "review"))
+                        || (!skills && matches!(id.as_str(), "init" | "review" | "swarm" | "subagent" | "context"))
                         || entries.contains_key(&id)
                     {
                         continue;

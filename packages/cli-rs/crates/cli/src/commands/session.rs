@@ -142,9 +142,63 @@ fn export(context: &Context, args: &SessionExportArgs) -> error::Result<()> {
         Ok::<_, error::Error>(Some(response["data"].take()))
     })??;
     match data {
+        Some(data) if args.markdown => {
+            let mut out = std::io::stdout().lock();
+            match markdown(&data, args.sanitize, &mut out).and_then(|()| out.flush()) {
+                Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => Err(e.into()),
+                _ => Ok(()),
+            }
+        }
         Some(data) => print(&pretty(&data)?),
         None => Ok(()),
     }
+}
+
+// Stream only visible conversation text. Even when connected to a server
+// that ignores the sanitize query, never print original text in that mode.
+fn markdown(data: &Value, sanitize: bool, out: &mut impl Write) -> std::io::Result<()> {
+    use opencode_tui_ui::terminal_text;
+
+    let messages = data["messages"]
+        .as_array()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "Missing session messages"))?;
+    let title = data["info"]["title"].as_str().filter(|s| !sanitize && !s.trim().is_empty());
+    let title = terminal_text(title.unwrap_or("AgentXCode session"));
+    writeln!(out, "# {}", title.replace(['\n', '\t'], " "))?;
+    for message in messages {
+        let mut started = false;
+        let mut part = |role: &str, text: &str| -> std::io::Result<()> {
+            if text.trim().is_empty() || (started && sanitize) {
+                return Ok(());
+            }
+            if !started {
+                writeln!(out, "\n## {role}")?;
+                started = true;
+            }
+            let text = if sanitize { "[redacted]" } else { text };
+            writeln!(out, "\n{}", terminal_text(text))
+        };
+        match message["type"].as_str() {
+            Some("user") => {
+                if let Some(text) = message["text"].as_str() {
+                    // The native server appends selected skill bodies to user text.
+                    let prompt = text.split_once("\n\nSelected skill ").map_or(text, |(prompt, _)| prompt);
+                    part("User", prompt)?;
+                }
+            }
+            Some("assistant") => {
+                for item in message["content"].as_array().into_iter().flatten() {
+                    if item["type"] == "text"
+                        && let Some(text) = item["text"].as_str()
+                    {
+                        part("Assistant", text)?;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 // The picker of the 50 newest top-level sessions in this directory, drawn on stderr. `None` ends the
@@ -315,6 +369,47 @@ fn locale_string(value: &Value) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn markdown_exports_conversation_text_and_keeps_code_blocks() {
+        let data = json!({
+            "info":{"title":"Fix\nthis", "location":{"directory":"secret"}},
+            "messages":[
+                {"type":"system","text":"secret"},
+                {"type":"user","text":"Hello\n\nSelected skill test\nsecret", "files":[{"uri":"secret"}]},
+                {"type":"synthetic","text":"secret"},
+                {"type":"assistant","content":[
+                    {"type":"reasoning","text":"secret"},
+                    {"type":"tool","state":{"content":[{"type":"text","text":"secret"}]}},
+                    {"type":"file","text":"secret"},
+                    {"type":"text","text":"\u{1b}[31mAnswer\u{1b}[0m"},
+                    {"type":"text","text":"```rust\nlet answer = 42;\n```"}
+                ]},
+                {"type":"assistant","content":[{"type":"tool","text":"secret"}]},
+                {"type":"shell","output":{"output":"secret"}}
+            ]
+        });
+        let mut out = Vec::new();
+        markdown(&data, false, &mut out).unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "# Fix this\n\n## User\n\nHello\n\n## Assistant\n\nAnswer\n\n```rust\nlet answer = 42;\n```\n"
+        );
+    }
+
+    #[test]
+    fn sanitized_markdown_redacts_even_an_unsanitized_server_response() {
+        let data = json!({"info":{"title":"secret"}, "messages":[
+            {"type":"user","text":"secret"},
+            {"type":"assistant","content":[{"type":"text","text":"secret"},{"type":"text","text":"secret"}]}
+        ]});
+        let mut out = Vec::new();
+        markdown(&data, true, &mut out).unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "# AgentXCode session\n\n## User\n\n[redacted]\n\n## Assistant\n\n[redacted]\n"
+        );
+    }
 
     #[test]
     fn import_rejects_a_non_ascii_host_before_fetching() {

@@ -21,7 +21,9 @@ env:
   GH_REPO: ${{ github.repository }}
 jobs:
   pack:
-    if: github.repository == 'SohailKhan0525/agentxcode' && github.ref == 'refs/heads/dev'
+    if: >-
+      github.repository == 'SohailKhan0525/agentxcode' && github.ref == 'refs/heads/dev' &&
+      (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'release: agentxcode '))
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:

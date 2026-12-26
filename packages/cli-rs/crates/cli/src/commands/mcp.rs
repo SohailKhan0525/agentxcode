@@ -107,8 +107,14 @@ fn add(args: &McpAddArgs) -> error::Result<()> {
     if path.is_symlink() || path.parent().is_some_and(Path::is_symlink) {
         bail!("Refusing to edit a symlinked configuration: {}", path.display());
     }
-    if directory.file_name().is_some_and(|name| name.eq_ignore_ascii_case(".opencode")) {
+    if directory.iter().any(|name| name.eq_ignore_ascii_case(".opencode")) {
         bail!("Refusing to write to .opencode");
+    }
+    if std::env::var_os("OPENCODE_CONFIG").is_some_and(|other| {
+        let other = PathBuf::from(other);
+        other == path || matches!((path.canonicalize(), other.canonicalize()), (Ok(a), Ok(b)) if a == b)
+    }) {
+        bail!("Choose an AgentXCode configuration separate from OPENCODE_CONFIG");
     }
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,

@@ -40,7 +40,7 @@ fn allow_list_matches_the_graph() {
     ))
     .expect("cargo metadata prints JSON");
     let graph = |selection: &[&str]| graph(&manifest, &metadata, selection);
-    let shipped = graph(&["-p", ROOT, "-e", "normal,build"]);
+    let shipped = graph(&["-p", ROOT, "-p", "agentxcode-server", "-e", "normal,build"]);
     let workspace_graph = graph(&["--workspace", "-e", "normal,build,dev"]);
     let all = graph(&["--workspace", "-e", "normal,build,dev", "--all-features"]);
 
@@ -50,7 +50,7 @@ fn allow_list_matches_the_graph() {
         rest.split_once(&format!("\n{}\n", SECTIONS[1])).expect("deps-allow.txt has [optional] after [tests]");
 
     let differences = [
-        differences(&format!("the shipped graph of {ROOT}"), &shipped, &parse(shipped_text)),
+        differences(&format!("the shipped graph of {ROOT} and agentxcode-server"), &shipped, &parse(shipped_text)),
         differences(
             &format!("the rest of the workspace, the {} section", SECTIONS[0]),
             &beyond(&workspace_graph, &shipped),
@@ -88,6 +88,7 @@ const LAYERS: [&[Crate]; 6] = [
         // Their tests draw through the plugin host above them: an upward dev edge, which ships nothing.
         ("latex", &["plugin-abi"], &["parity", "plugin", "tui-ui"]),
         ("mermaid", &["plugin-abi"], &["parity", "plugin", "tui-ui"]),
+        ("agentxcode-server", &["api-types", "local", "util"], &[]),
         ("service", &["api", "local", "util"], &[]),
         ("tui-ui", &["api-types", "util"], &["parity"]),
     ],

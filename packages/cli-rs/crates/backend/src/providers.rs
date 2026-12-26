@@ -6,8 +6,9 @@ mod models;
 #[cfg(test)]
 mod tests;
 
+use crate::plan;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 pub(crate) use config::endpoint;
@@ -21,6 +22,7 @@ use serde_json::{Value, json};
 pub struct Endpoint {
     pub base_url: String,
     pub api_key: Option<String>,
+    pub plan_data: Option<PathBuf>,
     pub protocol: String,
     pub model: String,
     pub headers: BTreeMap<String, String>,
@@ -58,6 +60,7 @@ pub struct Providers {
     sources: BTreeMap<String, Source>,
     credentials: Store,
     preferred: Option<Value>,
+    data_dir: PathBuf,
 }
 
 /// Only publish preferences that the TUI consumes. In particular, a provider
@@ -97,7 +100,11 @@ impl Providers {
             .chain(user.as_object().into_iter().flat_map(|map| map.keys()))
             .chain(project.as_object().into_iter().flat_map(|map| map.keys()));
         for id in ids {
-            if sources.contains_key(id) || !valid_id(id) || !allowed(id, &config.user) || !allowed(id, &config.project)
+            if id == plan::ID
+                || sources.contains_key(id)
+                || !valid_id(id)
+                || !allowed(id, &config.user)
+                || !allowed(id, &config.project)
             {
                 continue;
             }
@@ -134,7 +141,35 @@ impl Providers {
                 Source { id: id.clone(), name: name.into(), env, trusted, options: options.clone(), catalog },
             );
         }
-        Self { sources, credentials: Store::new(data_dir), preferred: config.preferred() }
+        if sources.contains_key("openai")
+            && let Some(options) = plan::options(data_dir)
+        {
+            sources.insert(
+                plan::ID.to_owned(),
+                Source {
+                    id: plan::ID.to_owned(),
+                    name: "Using ChatGPT plan".into(),
+                    env: vec![],
+                    trusted: true,
+                    options,
+                    catalog: None,
+                },
+            );
+        }
+        Self {
+            sources,
+            credentials: Store::new(data_dir),
+            preferred: config.preferred(),
+            data_dir: data_dir.to_owned(),
+        }
+    }
+
+    fn integration(&self, source: &Source, accounts: &[Account]) -> Value {
+        let mut item = source.integration(accounts);
+        if source.id == "openai" {
+            plan::add_methods(&self.data_dir, &mut item);
+        }
+        item
     }
 
     pub fn handle(&mut self, method: &str, path: &str, body: &Value, location: &Value) -> Result<Value, String> {
@@ -154,9 +189,17 @@ impl Providers {
             }
             ("GET", ["api", "integration"]) => {
                 let accounts = self.credentials.read()?;
-                Value::Array(self.sources.values().filter(|s| s.trusted).map(|s| s.integration(&accounts)).collect())
+                Value::Array(
+                    self.sources
+                        .values()
+                        .filter(|s| s.trusted && s.id != plan::ID)
+                        .map(|s| self.integration(s, &accounts))
+                        .collect(),
+                )
             }
-            ("GET", ["api", "integration", id]) => self.require_trusted(id)?.integration(&self.credentials.read()?),
+            ("GET", ["api", "integration", id]) => {
+                self.integration(self.require_trusted(id)?, &self.credentials.read()?)
+            }
             ("GET", ["api", "provider"]) => {
                 let accounts = self.credentials.read()?;
                 Value::Array(self.sources.values().filter(|s| s.enabled(&accounts)).map(Source::provider).collect())
@@ -176,7 +219,7 @@ impl Providers {
     }
 
     fn require_trusted(&self, id: &str) -> Result<&Source, String> {
-        self.sources.get(id).filter(|source| source.trusted).ok_or_else(|| {
+        self.sources.get(id).filter(|source| source.trusted && source.id != plan::ID).ok_or_else(|| {
             "No such integration. Configure custom destinations in your user config before connecting a key.".into()
         })
     }
@@ -266,6 +309,7 @@ impl Providers {
         Ok(Endpoint {
             base_url: row.base_url,
             api_key,
+            plan_data: (provider == plan::ID).then(|| self.data_dir.clone()),
             protocol: row.protocol,
             model: row.info["modelID"].as_str().unwrap_or(id).into(),
             headers,
@@ -302,7 +346,7 @@ impl Source {
         let package = self.options["package"].as_str().unwrap_or("@opencode/ai/providers/openai-compatible");
         let mut info = json!({"id":self.id,"name":self.name,"activation":"enabled","package":package});
         if self.trusted {
-            info["integrationID"] = json!(self.id);
+            info["integrationID"] = json!(if self.id == plan::ID { "openai" } else { &self.id });
         }
         info
     }

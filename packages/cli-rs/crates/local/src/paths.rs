@@ -27,10 +27,37 @@ impl Paths {
     /// Paths from the process environment.
     pub fn from_env() -> io::Result<Self> {
         let paths = Self::from_vars(|name| std::env::var_os(name))?;
-        for path in
-            [&paths.config, &paths.cache, &paths.data, &paths.state, &paths.tmp, &paths.data.join("rust-sessions")]
-        {
+        for path in [
+            &paths.config,
+            &paths.cache,
+            &paths.data,
+            &paths.state,
+            &paths.tmp,
+            &paths.data.join("rust-sessions"),
+            &paths.locks(),
+            &paths.data.join("locks"),
+        ] {
             ensure_independent(path)?;
+            // Never chmod or create entries in a different directory via a
+            // profile symlink. XDG roots themselves can still be redirected.
+            if path.is_symlink() {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!("Refusing a linked AgentXCode directory at {}", path.display()),
+                ));
+            }
+        }
+        if let Some(other) = std::env::var_os("OPENCODE_CONFIG_DIR").filter(|v| !v.is_empty()) {
+            let other = PathBuf::from(other);
+            if paths.config.starts_with(&other)
+                || matches!((paths.config.canonicalize(),other.canonicalize()),
+                (Ok(ours),Ok(theirs)) if ours.starts_with(&theirs))
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "Choose an AGENTXCODE_CONFIG_DIR outside the OpenCode profile",
+                ));
+            }
         }
         Ok(paths)
     }

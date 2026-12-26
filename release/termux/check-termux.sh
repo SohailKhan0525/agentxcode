@@ -41,3 +41,67 @@ OPENAI_API_KEY=offline-catalog-check bin/agentxcode.js --standalone models </dev
 grep -q '^openai/' offline-catalog
 echo "Termux app user, native launcher, Rust backend and offline model catalog passed"
 BASH
+
+# Optional and independent of the native checks above. Only APT needs network
+# access. Keep its normal Termux sources, archive signatures and TLS checks.
+echo "Preparing the Termux npm diagnostic"
+if ! timeout --kill-after=10s 210s adb shell -T 'run-as com.termux /data/data/com.termux/files/usr/bin/bash --noprofile --norc -s' <<'BASH'
+set -euo pipefail
+export PREFIX=/data/data/com.termux/files/usr
+export HOME=/data/data/com.termux/files/home/agentxcode-check
+export PATH="$PREFIX/bin:/system/bin" TMPDIR="$PREFIX/tmp" TERM=xterm-256color
+export DEBIAN_FRONTEND=noninteractive
+if [[ -f "$PREFIX/lib/libtermux-exec.so" ]]; then export LD_PRELOAD="$PREFIX/lib/libtermux-exec.so"; fi
+cd "$HOME"
+opts=(-o Acquire::Retries=1 -o Acquire::https::Timeout=20 -o Acquire::http::Timeout=20)
+apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update </dev/null
+apt-get "${opts[@]}" -o Dpkg::Options::=--force-confold install -y --no-install-recommends nodejs-lts npm </dev/null
+node --version
+npm --version
+BASH
+then
+  echo "::warning::Termux npm diagnostic skipped. Signed Termux Node.js and npm packages were unavailable or setup timed out."
+  exit 0
+fi
+
+# Pack an isolated draft with hashes for the same Android pair that just
+# ran. No publishing credentials or runner-specific configuration go to adb.
+stage=$(mktemp -d "$RUNNER_TEMP/termux-npm.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+assets=$(realpath "$assets")
+cp -R release/npm/{package.json,README.md,LICENSE,bin,script} "$stage/"
+(
+  cd "$stage"
+  node script/manifest.mjs "$assets" android-x64
+  npm pack --offline --silent --ignore-scripts=false
+  mv agent-qofeno-agentx-cli-*.tgz candidate.tgz
+)
+app 'mkdir -p files/home/agentxcode-check/npm-test/assets'
+app 'cat > files/home/agentxcode-check/npm-test/candidate.tgz' < "$stage/candidate.tgz"
+for file in agentxcode-android-x64.br agentxcode-server-android-x64.br; do
+  app "cat > files/home/agentxcode-check/npm-test/assets/$file" < "$assets/$file"
+done
+
+echo "Installing the Android draft offline with Termux npm"
+timeout --kill-after=10s 90s adb shell -T 'run-as com.termux /data/data/com.termux/files/usr/bin/bash --noprofile --norc -s' <<'BASH'
+set -euo pipefail
+export PREFIX=/data/data/com.termux/files/usr
+export HOME=/data/data/com.termux/files/home/agentxcode-check/npm-test
+export PATH="$PREFIX/bin:/system/bin" TMPDIR="$PREFIX/tmp" TERM=xterm-256color
+if [[ -f "$PREFIX/lib/libtermux-exec.so" ]]; then export LD_PRELOAD="$PREFIX/lib/libtermux-exec.so"; fi
+cd "$HOME"
+test "$(node -p 'process.platform + "-" + process.arch')" = android-x64
+# Restrict lifecycle approval to the local tarball in this empty project.
+printf '%s\n' '{"private":true,"allowScripts":{"file:candidate.tgz":true}}' > package.json
+AGENTXCODE_ASSET_DIR="$HOME/assets" npm install --offline --no-audit --no-fund --ignore-scripts=false \
+  --foreground-scripts --script-shell="$PREFIX/bin/bash" ./candidate.tgz </dev/null
+native=node_modules/@agent-qofeno/agentx-cli/native
+for file in agentxcode agentxcode-server opencode.version; do
+  cmp "../native/$file" "$native/$file"
+done
+cli=node_modules/.bin/agentxcode
+test "$(realpath "$cli")" = "$(realpath "$native/agentxcode")"
+test "$("$cli" --version)" = "agentxcode v$(cat ../native/opencode.version)"
+test "$("$cli" --standalone session list --format json </dev/null)" = '[]'
+echo "Termux npm offline install, binary comparison, native launcher and session listing passed"
+BASH

@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::fs;
-use std::io::Read;
+use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -33,6 +33,7 @@ pub struct App {
     pub cwd: PathBuf,
     pub url: String,
     pub sessions: Sessions,
+    pub signin: crate::signin::Attempts,
     pub events: broadcast::Sender<Bytes>,
     auth: String,
 }
@@ -50,7 +51,21 @@ pub fn write_private(path: &Path, data: &impl serde::Serialize) -> std::io::Resu
     opts.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
-    opencode_util::busy::replace(path, &path.with_extension(id("tmp")), &opts, &serde_json::to_vec(data)?)
+    // Large sessions can contain images and tool results. Stream the encoding
+    // instead of allocating another copy of the complete transcript in memory.
+    let temp = path.with_extension(id("tmp"));
+    let handle = opts.open(&temp)?;
+    let write = || -> std::io::Result<()> {
+        let mut writer = BufWriter::new(handle);
+        serde_json::to_writer(&mut writer, data)?;
+        writer.flush()?;
+        writer.get_ref().sync_all()
+    };
+    let result = write().and_then(|()| opencode_util::busy::rename_synced(&temp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
 }
 
 pub fn reply(status: u16, body: Value) -> Reply {
@@ -182,6 +197,7 @@ pub async fn serve() -> std::result::Result<(), Box<dyn std::error::Error>> {
     fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
     let app = Arc::new(App {
         sessions: Sessions::new(dir),
+        signin: Default::default(),
         paths,
         cwd: std::env::current_dir()?,
         url: url.clone(),

@@ -1,7 +1,7 @@
 const { readFileSync } = require("node:fs")
 const { join } = require("node:path")
 
-const targets = ["linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64", "win32-x64"]
+const targets = ["linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64", "win32-x64", "android-arm64", "android-x64"]
 
 function assets(target = process.platform + "-" + process.arch) {
   if (!targets.includes(target)) {

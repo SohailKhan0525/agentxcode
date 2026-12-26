@@ -47,6 +47,9 @@ impl Store {
     }
 
     pub fn read(&self) -> Result<Vec<Account>, String> {
+        if self.file.is_symlink() {
+            return Err("Refusing to use a linked credentials file".into());
+        }
         match fs::read(&self.file) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "Invalid AgentXCode credentials file".into()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
@@ -89,7 +92,11 @@ impl Store {
         let id = if import { body["id"].as_str() } else { None }
             .map(str::to_owned)
             .unwrap_or_else(|| format!("cred_{}", id::v4()));
-        if id.is_empty() || id.len() > 255 || !id.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)) {
+        if id == crate::plan::CREDENTIAL
+            || id.is_empty()
+            || id.len() > 255
+            || !id.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
+        {
             return Err("Invalid credential ID".into());
         }
         self.change(|accounts| {

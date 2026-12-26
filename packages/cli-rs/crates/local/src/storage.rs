@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use crate::jsonc;
 use crate::lock;
+use crate::paths::ensure_independent;
 use crate::watch::{self, Watch};
 
 #[derive(Debug, thiserror::Error)]
@@ -39,6 +40,7 @@ impl Storage {
     pub fn new(state: &Path, channel: &str) -> Result<Self, Error> {
         let root = state.join(segment(channel)?);
         let directory = root.join("tui");
+        ensure_independent(&directory)?;
         fs::create_dir_all(&directory)?;
         Ok(Self { directory, locks: root.join("locks"), lock: lock::Options::default(), server: None })
     }
@@ -67,6 +69,7 @@ impl Storage {
     /// The stored value of `key`, or `initial` when the file is missing, broken, or not an object.
     pub fn load(&self, key: &str, initial: &Value) -> Result<Value, Error> {
         let file = self.file(key)?;
+        ensure_private_file(&file)?;
         Ok(read(&file).unwrap_or_else(|| initial.clone()))
     }
 
@@ -86,7 +89,9 @@ impl Storage {
         change: impl FnOnce(&mut Value),
     ) -> Result<Value, Error> {
         let file = self.file(key)?;
+        ensure_independent(&self.locks)?;
         lock::with_lock(&self.locks, &file.to_string_lossy(), &self.lock, || {
+            ensure_private_file(&file)?;
             let mut draft = read(&file).unwrap_or_else(|| initial.clone());
             change(&mut draft);
             if !is_object(&draft) {
@@ -104,9 +109,13 @@ impl Storage {
     /// Removes `key` under the lock, so it reads as never stored.
     pub fn remove(&self, key: &str) -> Result<(), Error> {
         let file = self.file(key)?;
-        lock::with_lock(&self.locks, &file.to_string_lossy(), &self.lock, || match fs::remove_file(&file) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(Error::Io(error)),
-            _ => Ok(()),
+        ensure_independent(&self.locks)?;
+        lock::with_lock(&self.locks, &file.to_string_lossy(), &self.lock, || {
+            ensure_private_file(&file)?;
+            match fs::remove_file(&file) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => Err(Error::Io(error)),
+                _ => Ok(()),
+            }
         })?
     }
 
@@ -115,6 +124,26 @@ impl Storage {
     pub fn watch(&self, on_change: impl FnMut() + Send + 'static) -> Option<Watch> {
         watch::watch(&self.directory, |_| true, watch::DEBOUNCE, on_change)
     }
+}
+
+/// A save may create a missing file but must not follow a file alias. On
+/// systems without a portable link count, always replace files by rename.
+pub(crate) fn ensure_private_file(file: &Path) -> io::Result<()> {
+    ensure_independent(file)?;
+    let meta = match fs::symlink_metadata(file) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(err),
+    };
+    let plain = meta.is_file();
+    #[cfg(unix)]
+    let plain = plain && std::os::unix::fs::MetadataExt::nlink(&meta) == 1;
+    #[cfg(windows)]
+    let plain = plain && std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 == 0;
+    if !plain {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Expected an independent AgentXCode file"));
+    }
+    Ok(())
 }
 
 fn read(file: &Path) -> Option<Value> {
@@ -142,12 +171,15 @@ pub fn write_json_atomic(file: &Path, value: &Value) -> io::Result<()> {
 
 /// [`write_json_atomic`] for any text.
 pub fn write_text_atomic(file: &Path, text: &str) -> io::Result<()> {
+    ensure_private_file(file)?;
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir)?;
     }
-    let temp = PathBuf::from(format!("{}.{}.{}.tmp", file.display(), std::process::id(), crate::id::v4()));
+    let temp = file.with_added_extension(format!("{}.{}.tmp", std::process::id(), crate::id::v4()));
     let mut options = fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     busy::replace(file, &temp, &options, text.as_bytes())
 }
 
@@ -155,6 +187,27 @@ pub fn write_text_atomic(file: &Path, text: &str) -> io::Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_channel_cannot_redirect_storage_into_opencode() {
+        use std::os::unix::fs::symlink;
+        let base = opencode_util::temp::tempdir().unwrap();
+        let state = base.path().join("agentxcode");
+        let other = base.path().join("opencode");
+        fs::create_dir_all(&other).unwrap();
+        fs::create_dir_all(&state).unwrap();
+        symlink(&other, state.join("dev")).unwrap();
+        assert!(Storage::new(&state, "dev").is_err());
+        assert!(!other.join("tui").exists());
+        let storage = Storage::new(&state, "stable").unwrap();
+        fs::remove_dir(storage.directory()).unwrap();
+        symlink(&other, storage.directory()).unwrap();
+        fs::write(other.join("view.json"), "{}").unwrap();
+        assert!(storage.update("view", &json!({}), |v| v["open"] = json!(true)).is_err());
+        assert!(storage.remove("view").is_err());
+        assert_eq!(fs::read_to_string(other.join("view.json")).unwrap(), "{}");
+    }
 
     #[test]
     fn load_update_and_reject_bad_keys() {

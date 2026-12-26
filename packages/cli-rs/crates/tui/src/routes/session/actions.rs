@@ -113,6 +113,9 @@ impl Inner {
                 .enabled(find_enabled)
                 .slash(slash("find", false)),
             command("session.fork", "Fork session", Inner::fork).palette().slash(slash("fork", false)),
+            command("session.context", "Show context and token counts", Inner::context)
+                .palette()
+                .slash(slash("context", false)),
             command("session.compact", "Compact session", Inner::compact).palette().slash(slash("compact", false)),
             command("session.undo", "Undo previous message", Inner::undo).palette().slash(slash("undo", false)),
             command("session.redo", "Redo", Inner::redo).palette().enabled(reverted).slash(slash("redo", false)),
@@ -222,6 +225,34 @@ impl Inner {
                 }
             }),
         );
+    }
+
+    /// A local, keyboard-accessible view of the Prompt footer, including when
+    /// a narrow terminal cannot fit either the indicator or the sidebar.
+    fn context(&self, tui: &Tui, _: Option<&str>) {
+        use crate::plugins::sidebar_context::{grouped, usage};
+        use opencode_tui_ui::alert::{AlertProps, show};
+        let message = tui.local.models(|models| {
+            tui.data.read(|state| {
+                let Some(info) = state.session(&self.session) else { return "Session is loading.".to_owned() };
+                let boundary = info.revert.as_ref().map(|r| r.message_id.as_str());
+                let summary = if history::reaches_tail(state, &self.session) {
+                    let (last, _) = usage(state.messages(&self.session), Some(models), boundary);
+                    match last {
+                        Some(last) => context_summary(last.tokens, last.window),
+                        None => "No token counts reported yet.".to_owned(),
+                    }
+                } else {
+                    "Scroll to the latest message to see context use.".to_owned()
+                };
+                format!(
+                    "{summary}\n\nSession totals\n{} input · {} output tokens",
+                    grouped(info.tokens.input),
+                    grouped(info.tokens.output)
+                )
+            })
+        });
+        show(&tui.dialogs, AlertProps { title: "Context usage".into(), message, ..Default::default() });
     }
 
     fn compact(&self, tui: &Tui, _: Option<&str>) {
@@ -816,4 +847,26 @@ fn toast(tui: &Tui, message: Result<&str, &str>) {
         Err(message) => (Variant::Error, message),
     };
     tui.toasts.show(ToastOptions::new(variant, message));
+}
+
+fn context_summary(tokens: f64, window: Option<i64>) -> String {
+    use crate::plugins::sidebar_context::grouped;
+    let used = grouped(tokens);
+    let Some(capacity) = window.filter(|n| *n > 0) else {
+        return format!("Last turn · {used} tokens\nWindow size unavailable.");
+    };
+    let left = (capacity as f64 - tokens).max(0.0);
+    let percent = 100.0 * left / capacity as f64;
+    format!(
+        "Last turn · {used} tokens\nWindow · {} tokens\nAbout {} left ({percent:.0}%)\nMulti-request turns can count input more than once.",
+        grouped(capacity as f64),
+        grouped(left)
+    )
+}
+
+#[test]
+fn context_never_reports_negative_remaining_tokens() {
+    assert!(context_summary(75.0, Some(100)).contains("25 left (25%)"));
+    assert!(context_summary(160.0, Some(100)).contains("0 left (0%)"));
+    assert!(context_summary(75.0, None).contains("unavailable"));
 }

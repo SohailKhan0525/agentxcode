@@ -68,6 +68,9 @@ impl Registration {
 /// Reads a registration file. A missing or corrupt file is `None`: clients treat both as "no
 /// service", and a registering server evicts itself.
 pub fn read(file: &Path) -> Option<Registration> {
+    if file.is_symlink() {
+        return None;
+    }
     Registration::parse(&crate::read_text(file).ok()?)
 }
 
@@ -94,6 +97,9 @@ impl Files {
     /// unless the file exists. The TypeScript CLI does this before every service operation.
     pub fn migrate(&self, channel: &str, installed_version: &str) {
         for legacy in &self.legacy {
+            if legacy.is_symlink() {
+                continue;
+            }
             let Ok(text) = crate::read_text(legacy) else { continue };
             let Some(info) = Registration::parse(&text) else { continue };
             if !channel::version_belongs_to_channel(info.version.as_deref(), channel, installed_version) {

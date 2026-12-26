@@ -1,14 +1,15 @@
 const { createHash } = require("node:crypto")
 const { createReadStream, createWriteStream } = require("node:fs")
-const { chmod, lstat, mkdir, mkdtemp, readdir, rename, rm, writeFile } = require("node:fs/promises")
+const { chmod, lstat, mkdir, mkdtemp, readdir, readlink, rename, rm, symlink, writeFile } = require("node:fs/promises")
 const https = require("node:https")
-const { join } = require("node:path")
+const { basename, dirname, join } = require("node:path")
 const { pipeline } = require("node:stream/promises")
 const { createBrotliDecompress } = require("node:zlib")
 const { assets, checksums } = require("./assets.js")
 const { version } = require("../package.json")
 
 const root = join(__dirname, "..")
+const android = process.platform === "android"
 const release = "https://github.com/SohailKhan0525/agentxcode/releases/download/v" + version + "/"
 const origins = new Set(["https://github.com", "https://release-assets.githubusercontent.com", "https://objects.githubusercontent.com"])
 
@@ -60,7 +61,7 @@ async function install() {
   const offline = process.env.AGENTXCODE_ASSET_DIR
   let preserve = false
   try {
-    await mkdir(staged)
+    await mkdir(staged, { mode: android ? 0o700 : 0o755 })
     for (const { filename, executable } of files) {
       const archive = join(temp, filename)
       const destination = join(staged, executable)
@@ -74,11 +75,24 @@ async function install() {
         limit(1024 * 1024 * 1024),
         createWriteStream(destination, { flags: "wx", mode: 0o600 }),
       )
-      await chmod(destination, 0o755)
+      await chmod(destination, android ? 0o700 : 0o755)
       await rm(archive)
     }
     // Rust reads this compatibility filename without having to start a second server.
-    await writeFile(join(staged, "opencode.version"), version + "\n", { flag: "wx" })
+    await writeFile(join(staged, "opencode.version"), version + "\n", { flag: "wx", mode: android ? 0o600 : 0o644 })
+    // Termux has no /usr/bin/env. Link npm's command straight to the Rust
+    // client. Only change installed copies, never a source checkout or npm link.
+    const direct = android && basename(dirname(dirname(root))) === "node_modules"
+    const entry = join(__dirname, "agentxcode.js")
+    const link = join(temp, "link")
+    if (direct) {
+      const target = "../native/agentxcode"
+      const oldEntry = await lstat(entry)
+      if (!oldEntry.isFile() && !(oldEntry.isSymbolicLink() && await readlink(entry) === target)) {
+        throw new Error("Refusing to replace an unexpected AgentXCode launcher")
+      }
+      await symlink(target, link)
+    }
     const old = await lstat(native).catch((error) => {
       if (error.code !== "ENOENT") throw error
     })
@@ -89,11 +103,15 @@ async function install() {
       }
       await rename(native, previous)
     }
+    let swapped = false
     try {
       await rename(staged, native)
+      swapped = true
+      if (direct) await rename(link, entry)
     } catch (error) {
+      preserve = Boolean(old)
+      if (swapped) await rename(native, staged)
       if (old) {
-        preserve = true
         await rename(previous, native)
         preserve = false
       }

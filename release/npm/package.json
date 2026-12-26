@@ -1,7 +1,7 @@
 {
   "name": "@agent-qofeno/agentx-cli",
-  "version": "5.0.0",
-  "description": "AgentXCode terminal coding assistant with a Rust interface and local companion",
+  "version": "5.1.0",
+  "description": "AgentXCode terminal coding assistant with a Rust TUI and local Rust server for desktop and Android Termux",
   "license": "MIT",
   "engines": { "node": ">=22" },
   "type": "commonjs",
@@ -26,6 +26,6 @@
   },
   "homepage": "https://github.com/SohailKhan0525/agentxcode",
   "bugs": { "url": "https://github.com/SohailKhan0525/agentxcode/issues" },
-  "publishConfig": { "access": "public", "tag": "latest" },
-  "keywords": ["agentxcode", "coding-agent", "rust", "cli", "tui"]
+  "publishConfig": { "access": "public", "tag": "rust" },
+  "keywords": ["agentxcode", "coding-agent", "rust", "cli", "tui", "android", "termux"]
 }

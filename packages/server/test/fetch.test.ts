@@ -1,6 +1,5 @@
 import { expect } from "bun:test"
 import fs from "node:fs/promises"
-import { createServer } from "node:http"
 import path from "node:path"
 import { Agent } from "@opencode/schema/agent"
 import { Integration } from "@opencode/schema/integration"
@@ -9,7 +8,6 @@ import { Effect, Schedule, Schema } from "effect"
 import { Session } from "@opencode/schema/session"
 import { tmpdir } from "../../core/test/fixture/tmpdir"
 import { it } from "../../core/test/lib/effect"
-import { CallbackBindRetryDelay } from "@opencode/core/plugin/provider/openai"
 import { ServerFetch } from "../src/fetch"
 
 const options = {
@@ -119,53 +117,11 @@ it.live("manages a session whose directory was deleted", () =>
 
 type Handler = (request: Request) => Promise<Response>
 
-function occupy(port: number, cancel = false) {
-  return Effect.gen(function* () {
-    const requests: string[] = []
-    // A localhost listener occupies only one family; Bun can bind the other.
-    const servers = ["127.0.0.1", "::1"].map((host) => ({
-      host,
-      server: createServer((request, response) => {
-        requests.push(request.url ?? "")
-        response.end(cancel ? "cancelled" : "still running", () => {
-          if (cancel)
-            servers.forEach((item) => {
-              // Bun clears its native handle in close(), so force-close connections first.
-              item.server.closeAllConnections()
-              item.server.close()
-            })
-        })
-      }),
-    }))
-    yield* Effect.addFinalizer(() =>
-      Effect.forEach(servers, (item) =>
-        Effect.callback<void>((resume) => {
-          item.server.closeAllConnections()
-          item.server.close(() => resume(Effect.void))
-        }),
-      ),
-    )
-    yield* Effect.forEach(servers, (item) =>
-      Effect.callback<void, Error>((resume) => {
-        const onError = (error: Error) => resume(Effect.fail(error))
-        item.server.once("error", onError)
-        item.server.listen(port, item.host, () => {
-          item.server.off("error", onError)
-          resume(Effect.void)
-        })
-      }),
-    )
-    return requests
-  })
-}
-
 // A server without its own config directory reads the developer's global config, whose remote MCP servers would
 // reach the network.
 const isolated = Effect.gen(function* () {
   const config = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("opencode-openai-oauth-")))
-  return yield* ServerFetch.make({ ...options, config: { ...options.config, directory: config.path } }).pipe(
-    Effect.provideService(CallbackBindRetryDelay, 0),
-  )
+  return yield* ServerFetch.make({ ...options, config: { ...options.config, directory: config.path } })
 })
 
 const connectOpenAI = (handler: Handler) =>
@@ -180,7 +136,7 @@ const connectOpenAI = (handler: Handler) =>
       return body.data.some(
         (integration) =>
           integration.id === "openai" &&
-          integration.methods.some((method) => method.type === "oauth" && method.id === "chatgpt-browser"),
+          integration.methods.some((method) => method.type === "oauth" && method.id === "chatgpt-token-sharing"),
       )
     }).pipe(
       Effect.filterOrFail((ready) => ready),
@@ -192,7 +148,7 @@ const connectOpenAI = (handler: Handler) =>
         new Request("http://opencode.local/api/integration/openai/connect/oauth", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ methodID: "chatgpt-browser" }),
+          body: JSON.stringify({ methodID: "chatgpt-token-sharing" }),
         }),
       ),
     )
@@ -435,46 +391,16 @@ it.live("returns 404 when a previously readable file is deleted", () =>
   ).pipe(Effect.scoped),
 )
 
-it.live("cancels a stale OpenAI OAuth callback server before falling back", () =>
+it.live("registers a user-owned ChatGPT client with the AGENTX CODE display name", () =>
   Effect.gen(function* () {
-    const requests = yield* occupy(1455, true)
     const handler = yield* isolated
     const response = yield* connectOpenAI(handler)
-
     expect(response.status).toBe(200)
-    expect(requests).toContain("/cancel")
     const body = (yield* Effect.promise(() => response.json())) as { data: { url: string } }
-    expect(new URL(body.data.url).searchParams.get("redirect_uri")).toBe("http://localhost:1455/auth/callback")
-  }),
-)
-
-it.live("falls back to port 1457 when OpenAI OAuth port 1455 remains busy", () =>
-  Effect.gen(function* () {
-    const requests = yield* occupy(1455)
-    const handler = yield* isolated
-    const response = yield* connectOpenAI(handler)
-
-    expect(response.status).toBe(200)
-    expect(requests).toContain("/cancel")
-    const body = (yield* Effect.promise(() => response.json())) as { data: { url: string } }
-    expect(new URL(body.data.url).searchParams.get("redirect_uri")).toBe("http://localhost:1457/auth/callback")
-  }),
-)
-
-it.live("explains how to recover when both OpenAI OAuth callback ports are busy", () =>
-  Effect.gen(function* () {
-    yield* occupy(1455)
-    yield* occupy(1457)
-    const handler = yield* isolated
-    const response = yield* connectOpenAI(handler)
-
-    expect(response.status).toBe(400)
-    expect(yield* Effect.promise(() => response.json())).toEqual({
-      _tag: "InvalidRequestError",
-      message:
-        "OpenAI browser login needs local port 1455 or 1457, but both are already in use. Stop the processes using those ports or choose Codex device code (legacy), then try again.",
-      kind: "integration_authorization",
-    })
+    const params = new URL(body.data.url).searchParams
+    expect(params.get("client_id")).toBe("dynamic_agent_client")
+    expect(params.get("agent_name_hint")).toBe("AGENTX CODE")
+    expect(params.get("redirect_uri")).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/auth\/callback$/)
   }),
 )
 

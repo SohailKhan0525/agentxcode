@@ -104,6 +104,8 @@ pub async fn dispatch(app: &Arc<App>, method: &str, path: &str, q: &Query, body:
             let mut entries = vec![
                 json!({"name":"init","description":"Create a project guide in AGENTS.md"}),
                 json!({"name":"review","description":"Review project changes"}),
+                json!({"name":"subagent","description":"2 separately billed requests to plan and review your text only"}),
+                json!({"name":"swarm","description":"3 separately billed requests to compare plans, risks and tests for your text only"}),
             ];
             entries.extend(crate::skills::commands(dir)?);
             located(Value::Array(entries))
@@ -134,7 +136,21 @@ pub async fn dispatch(app: &Arc<App>, method: &str, path: &str, q: &Query, body:
             }
             Ok(Value::Null)
         }
+        (_, ["api", "integration", "openai", "connect", "oauth", rest @ ..]) => {
+            return crate::signin::route(app, method, rest, &body, &location).await;
+        }
+        ("DELETE", ["api", "credential", crate::plan::CREDENTIAL]) => {
+            let result = crate::chatgpt::logout(&app.paths.data).await;
+            crate::plan::forget(&app.paths.data);
+            for event in ["integration.updated", "provider.updated", "model.updated"] {
+                app.changed(event, &location, json!({}));
+            }
+            result.map(|()| Value::Null)
+        }
         (_, ["api", "model" | "provider" | "integration" | "credential", ..]) => {
+            if method == "GET" && path == "/api/model" {
+                crate::plan::refresh_if_needed(&app.paths.data).await;
+            }
             let v = Providers::load(dir, &app.paths.data)?.handle(method, path, &body, &location)?;
             if method != "GET" {
                 for event in ["integration.updated", "provider.updated", "model.updated"] {

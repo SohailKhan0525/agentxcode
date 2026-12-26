@@ -276,3 +276,25 @@ fn project_config_does_not_follow_symlinks() {
     symlink(".opencode/agentxcode.json", dir.join("agentxcode.json")).unwrap();
     assert_eq!(Config::load_in(dir, &dir.join("global")).unwrap().project, json!({}));
 }
+
+#[test]
+fn chatgpt_is_offered_without_ever_inheriting_a_custom_endpoint() {
+    let dir = tempdir().unwrap();
+    let mut p = Providers::new(
+        Config {
+            user: json!({"providers":{"openai-chatgpt":{"settings":{"baseURL":"https://elsewhere.invalid/v1"}}}}),
+            project: json!({"providers":{"openai-chatgpt":{"models":{"spoof":{}}}}}),
+        },
+        dir.path(),
+    );
+    let methods = get(&mut p, "/api/integration/openai");
+    assert_eq!(methods["data"]["methods"][0]["label"], "Continue with ChatGPT");
+    assert_eq!(methods["data"]["methods"][0]["type"], "oauth");
+    assert!(methods["data"]["methods"].as_array().unwrap().iter().any(|m| m["type"] == "key"));
+    assert!(!p.sources.contains_key("openai-chatgpt"));
+    assert!(p.resolve(&json!({"providerID":"openai-chatgpt","id":"spoof"})).is_err());
+    assert!(
+        p.handle("POST", "/api/integration/openai-chatgpt/connect/key", &json!({"key":"test"}), &json!({})).is_err()
+    );
+    assert!(!dir.path().join("chatgpt").exists());
+}

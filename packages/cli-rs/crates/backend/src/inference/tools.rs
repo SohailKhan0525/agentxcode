@@ -24,6 +24,9 @@ fn shell_enabled() -> bool {
 }
 
 pub(super) fn definitions(agent: &str) -> Vec<Value> {
+    if agent == "worker" {
+        return Vec::new();
+    }
     let mut tools = Vec::new();
     let mut add = |name: &str, description: &str, properties: Value, required: &[&str]| {
         tools.push(json!({"name":name,"description":description,
@@ -148,6 +151,7 @@ fn accessible(name: &str) -> bool {
                 | "agentxcode.jsonc"
                 | "rust-sessions"
                 | "native-credentials.json"
+                | "chatgpt-models.json"
                 | "service.json"
                 | "credentials.json"
                 | "auth.json"

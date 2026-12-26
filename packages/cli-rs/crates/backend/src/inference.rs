@@ -44,6 +44,13 @@ pub async fn run(
     agent: String,
     events: Events,
 ) -> Result<()> {
+    let mut endpoint = endpoint;
+    if let Some(data) = &endpoint.plan_data {
+        if endpoint.base_url != crate::plan::API || endpoint.protocol != "responses" || !endpoint.headers.is_empty() {
+            return Err("ChatGPT plan connections require the OpenAI Responses endpoint.".into());
+        }
+        endpoint.api_key = Some(crate::chatgpt::access_token(data).await?);
+    }
     let request = request(&crate::client()?, &endpoint)?;
     let tools = tools::definitions(&agent);
     let mut body = wire::start(&endpoint, history, &tools)?;
@@ -69,6 +76,9 @@ pub async fn run(
                 401 | 403 => "Check your credentials with /connect.",
                 404 => "Check your model ID and provider base URL.",
                 413 => "Reduce the prompt or start a new session.",
+                429 if endpoint.plan_data.is_some() => {
+                    "Manage ChatGPT plan usage at https://chatgpt.com/settings/usage."
+                }
                 429 => "Check the provider's quota and retry later.",
                 _ => "Check the provider settings and try again.",
             };
@@ -127,6 +137,13 @@ pub async fn run(
             results.push((output, error));
         }
         wire::append(&endpoint.protocol, &mut body, reply, results);
+        if endpoint.plan_data.is_some() {
+            for item in body["input"].as_array_mut().into_iter().flatten() {
+                if item["type"] == "function_call" {
+                    item["namespace"] = Value::String("agentxcode".into());
+                }
+            }
+        }
     }
     Err("Reached the tool step limit.".into())
 }

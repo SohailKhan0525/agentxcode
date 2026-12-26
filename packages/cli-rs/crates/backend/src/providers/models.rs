@@ -132,7 +132,7 @@ impl Source {
                  "temperature":caps["temperature"].as_bool()
              },
              "variants":variants,
-             "limit":{"context":positive(&model["limit"]["context"],128000),
+             "limit":{"context":positive(&model["limit"]["context"],0),
                       "output":positive(&model["limit"]["output"],8192)},
              "cost":cost(&model["cost"]),
         });

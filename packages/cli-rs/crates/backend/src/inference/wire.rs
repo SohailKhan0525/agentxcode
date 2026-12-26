@@ -79,6 +79,10 @@ pub(super) fn start(endpoint: &Endpoint, history: Vec<Value>, tools: &[Value]) -
                     def
                 })
                 .collect();
+            if endpoint.plan_data.is_some() && !tools.is_empty() {
+                let functions = body["tools"].take();
+                body["tools"] = json!([{"type":"namespace","name":"agentxcode","description":"Project tools that require user approval.","tools":functions}]);
+            }
             if let Some(effort) = variant {
                 body["reasoning"] = json!({"effort":effort,"summary":"auto"});
             }

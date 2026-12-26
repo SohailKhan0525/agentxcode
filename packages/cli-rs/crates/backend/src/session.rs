@@ -68,12 +68,19 @@ impl Sessions {
     pub fn new(dir: PathBuf) -> Self {
         Self { dir, admission: Default::default(), active: Mutex::default(), approvals: Mutex::default() }
     }
-    fn read(&self, sid: &str) -> Result<Session> {
-        if !valid(sid) {
+    fn open(&self, sid: &str) -> Result<std::io::BufReader<fs::File>> {
+        if !valid(sid) || self.dir.is_symlink() {
             return Err("Unknown session".into());
         }
-        let f = fs::File::open(self.dir.join(format!("{sid}.json"))).map_err(|_| "Unknown Rust session")?;
-        let s: Session = serde_json::from_reader(std::io::BufReader::new(f)).map_err(|_| "Unable to read session")?;
+        let file = self.dir.join(format!("{sid}.json"));
+        if !file.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+            return Err("Unknown Rust session".into());
+        }
+        let f = fs::File::open(file).map_err(|_| "Unknown Rust session")?;
+        Ok(std::io::BufReader::new(f))
+    }
+    fn read(&self, sid: &str) -> Result<Session> {
+        let s: Session = serde_json::from_reader(self.open(sid)?).map_err(|_| "Unable to read session")?;
         if s.info["id"] != sid || !s.info["location"]["directory"].is_string() {
             return Err("Invalid session file".into());
         }
@@ -107,8 +114,21 @@ impl Sessions {
         for entry in fs::read_dir(&self.dir).map_err(|e| e.to_string())?.flatten() {
             let name = entry.file_name();
             let Some(sid) = name.to_str().and_then(|s| s.strip_suffix(".json")) else { continue };
-            let Ok(session) = self.read(sid) else { continue };
-            let item = session.info;
+            // The session picker only needs metadata. Serde skips the body
+            // directly from the reader, without allocating messages or attachments.
+            #[derive(Deserialize)]
+            struct Summary {
+                info: Value,
+                #[serde(rename = "messages")]
+                _messages: serde::de::IgnoredAny,
+                #[serde(rename = "seq")]
+                _seq: u64,
+            }
+            let Ok(reader) = self.open(sid) else { continue };
+            let Ok(Summary { info: item, .. }) = serde_json::from_reader(reader) else { continue };
+            if item["id"] != sid || !item["location"]["directory"].is_string() {
+                continue;
+            }
             if q.get("project").or_else(|| q.get("projectID")).is_some_and(|id| item["projectID"] != id.as_str())
                 || q.get("parentID").is_some_and(|id| {
                     if id == "null" || id.is_empty() {
@@ -472,4 +492,36 @@ pub async fn route(
     s.info["time"]["updated"] = json!(now());
     s.store(app)?;
     Ok(Value::Null)
+}
+
+#[cfg(test)]
+mod storage_tests {
+    use super::*;
+    #[test]
+    fn metadata_scan_skips_links_and_invalid_files() {
+        let dir = opencode_util::temp::tempdir().unwrap();
+        let files = Sessions::new(dir.path().to_owned());
+        let mut session = Session {
+            info: json!({"id":"ses_test","location":{"directory":"/example"},"title":"Example"}),
+            messages: vec![json!({"text":"x".repeat(200_000)})],
+            ..Session::default()
+        };
+        let path = dir.path().join("ses_test.json");
+        write_private(&path, &session).unwrap();
+        fs::write(dir.path().join("ses_incomplete.json"), b"{").unwrap();
+        let listing = files.list(&Query::new()).unwrap();
+        assert_eq!(listing["data"], json!([session.info]));
+        assert_eq!(files.read("ses_test").unwrap().messages, session.messages);
+        session.info["title"] = json!("Updated");
+        write_private(&path, &session).unwrap();
+        assert_eq!(files.list(&Query::new()).unwrap()["data"][0]["title"], "Updated");
+        #[cfg(unix)]
+        {
+            let target = dir.path().join("original.json");
+            fs::rename(&path, &target).unwrap();
+            std::os::unix::fs::symlink(target, &path).unwrap();
+            assert!(files.read("ses_test").is_err());
+            assert_eq!(files.list(&Query::new()).unwrap()["data"], json!([]));
+        }
+    }
 }

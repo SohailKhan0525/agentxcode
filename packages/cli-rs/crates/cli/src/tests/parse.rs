@@ -269,6 +269,22 @@ fn only_the_first_word_names_a_subcommand() {
 }
 
 #[test]
+fn session_markdown_is_optional_and_combines_with_sanitize() {
+    let export = |line: &[&str]| {
+        command!(line, Command::Session(args) => match args.command {
+            Some(SessionCommand::Export(export)) => export,
+            other => panic!("{other:?}"),
+        })
+    };
+    let plain = export(&["session", "export", "ses_1"]);
+    assert!(!plain.markdown && !plain.sanitize);
+    let markdown = export(&["session", "export", "--markdown", "ses_1", "--sanitize"]);
+    assert!(markdown.markdown && markdown.sanitize);
+    assert_eq!(markdown.session.as_deref(), Some("ses_1"));
+    assert!(export(&["session", "export", "--markdown"]).session.is_none());
+}
+
+#[test]
 fn aliases_and_values_match() {
     assert!(matches!(parse(&["update", "1.2.3", "-m", "brew"]).unwrap().cli.command, Some(Command::Upgrade(_))));
     let url = command!(&["pair", "--url", "https://example.com/base//"], Command::Pair(args) => args.url);

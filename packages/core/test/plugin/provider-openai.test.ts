@@ -100,22 +100,12 @@ const request = Effect.fn(function* (
 })
 
 describe("OpenAIPlugin", () => {
-  it.effect("registers browser and headless ChatGPT OAuth methods", () =>
+  it.effect("does not register legacy browser or headless ChatGPT OAuth methods", () =>
     Effect.gen(function* () {
       yield* addPlugin()
       const integrations = yield* Integration.Service
-      expect((yield* integrations.get(Integration.ID.make("openai")))?.methods).toEqual([
-        {
-          id: Integration.MethodID.make("chatgpt-browser"),
-          type: "oauth",
-          label: "Codex browser (legacy)",
-        },
-        {
-          id: Integration.MethodID.make("chatgpt-headless"),
-          type: "oauth",
-          label: "Codex device code (legacy)",
-        },
-      ])
+      const integration = yield* integrations.get(Integration.ID.make("openai"))
+      expect(integration?.methods.filter((method) => method.type === "oauth") ?? []).toEqual([])
     }),
   )
 
@@ -202,16 +192,16 @@ describe("OpenAIPlugin", () => {
         expect(provider.settings).toMatchObject({ baseURL: "https://chatgpt.com/backend-api/codex" })
         expect(provider.settings?.encoding).toBe("zstd")
         expect(provider.headers).toMatchObject({
-          originator: "opencode",
+          originator: "AGENTX CODE",
           "chatgpt-account-id": "acct_123",
           "x-codex-beta-features": "remote_compaction_v2",
         })
         expect(direct.baseURL).toBe("https://chatgpt.com/backend-api/codex")
-        expect(direct.headers).toMatchObject({ originator: "opencode", "session-id": "ses_test" })
+        expect(direct.headers).toMatchObject({ originator: "AGENTX CODE", "session-id": "ses_test" })
         expect(direct.hasHttpHooks).toBe(false)
         expect(custom.headers).not.toHaveProperty("originator")
         expect(proxy.baseURL).toBe("https://proxy.example/v1?region=us")
-        expect(proxy.headers).toMatchObject({ originator: "opencode", "session-id": "ses_test" })
+        expect(proxy.headers).toMatchObject({ originator: "AGENTX CODE", "session-id": "ses_test" })
         const sessions = yield* Session.Service
         const location = yield* Location.Service
         const parent = yield* sessions.create({ location: { directory: location.directory } })
@@ -220,7 +210,7 @@ describe("OpenAIPlugin", () => {
         expect(childRequest.headers).toMatchObject({ "session-id": parent.id })
         const eligible = required(yield* models.get(Provider.ID.openai, Model.ID.make("gpt-5.6-sol")))
         expect(eligible.package).toBe("@opencode/ai/providers/openai")
-        expect(eligible.headers).toMatchObject({ originator: "opencode", "chatgpt-account-id": "acct_123" })
+        expect(eligible.headers).toMatchObject({ originator: "AGENTX CODE", "chatgpt-account-id": "acct_123" })
         expect(eligible.cost).toEqual([])
         expect(eligible.limit).toEqual({ context: 1_050_000, input: 922_000, output: 128_000 })
         expect(eligible.enabled).toBe(true)

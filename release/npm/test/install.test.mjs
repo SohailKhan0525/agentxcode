@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises"
+import { cp, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, stat, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { test } from "node:test"
@@ -18,12 +18,12 @@ process.stdout.write(JSON.stringify({server, args: process.argv.slice(2), cwd: p
 process.exitCode = 17
 `
 
-async function workspace(t) {
+async function workspace(t, platform = target, installed = false) {
   const temp = await mkdtemp(join(tmpdir(), "AgentXCode npm test-"))
   t.after(() => rm(temp, { recursive: true, force: true }))
-  const pkg = join(temp, "package")
+  const pkg = installed ? join(temp, "node_modules", "@agent-qofeno", "agentx-cli") : join(temp, "package")
   const assets = join(temp, "release")
-  await mkdir(pkg)
+  await mkdir(pkg, { recursive: true })
   await mkdir(assets)
   for (const name of ["package.json", "bin", "script", ".gitignore"]) {
     await cp(resolve(import.meta.dirname, "..", name), join(pkg, name), { recursive: true })
@@ -31,7 +31,7 @@ async function workspace(t) {
   for (const name of ["LICENSE", "README.md"]) {
     await writeFile(join(pkg, name), "package fixture")
   }
-  for (const [index, { filename }] of files.entries()) {
+  for (const [index, { filename }] of releases.assets(platform).entries()) {
     await writeFile(join(assets, filename), brotliCompressSync(index === 0 ? fixture : "verified companion"))
   }
   const env = { ...process.env, AGENTXCODE_ASSET_DIR: assets, npm_config_cache: join(temp, "cache") }
@@ -40,15 +40,24 @@ async function workspace(t) {
     assert.ifError(result.error)
     return result
   }
-  const manifest = () => run(process.execPath, ["script/manifest.mjs", assets, target])
-  const install = () => run(process.execPath, ["bin/install.js"])
+  const manifest = () => run(process.execPath, ["script/manifest.mjs", assets, platform])
+  const install = () => platform === target ? run(process.execPath, ["bin/install.js"]) : run(process.execPath, [
+    "--eval", `
+      const [os, arch] = process.argv[1].split("-")
+      Object.defineProperty(process, "platform", { value: os })
+      Object.defineProperty(process, "arch", { value: arch })
+      require("./bin/install.js")
+    `, platform,
+  ])
   const result = manifest()
   assert.equal(result.status, 0, result.stderr)
   return { temp, assets, pkg, manifest, install, run }
 }
 
 test("every supported target resolves to the exact client and sibling server", () => {
-  assert.deepEqual([...releases.targets].sort(), ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win32-x64"])
+  assert.deepEqual([...releases.targets].sort(), [
+    "android-arm64", "android-x64", "darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win32-x64",
+  ])
   for (const platform of releases.targets) {
     const suffix = platform === "win32-x64" ? ".exe" : ""
     assert.deepEqual(releases.assets(platform), ["agentxcode", "agentxcode-server"].map((name) => ({
@@ -56,9 +65,50 @@ test("every supported target resolves to the exact client and sibling server", (
       filename: name + "-" + platform + ".br",
     })))
   }
-  for (const other of ["android-arm64", "linux-arm", "win32-arm64", "../invalid"]) {
+  for (const other of ["android-arm", "android-ia32", "linux-arm", "win32-arm64", "../invalid"]) {
     assert.throws(() => releases.assets(other), /No AgentXCode binary/)
   }
+})
+
+for (const platform of ["android-arm64", "android-x64"]) {
+  test(platform + " installer checks both hashes and launches directly with private permissions", {
+    skip: process.platform === "win32" && "Requires POSIX symlinks and modes",
+  }, async (t) => {
+    const { pkg, assets, install, run } = await workspace(t, platform, true)
+    const entry = join(pkg, "bin", "agentxcode.js")
+    const native = join(pkg, "native")
+    for (let i = 0; i < 2; i++) {
+      const result = install()
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(await readlink(entry), "../native/agentxcode")
+      for (const file of ["", "agentxcode", "agentxcode-server"]) {
+        assert.equal((await stat(join(native, file))).mode & 0o777, 0o700)
+      }
+      assert.equal((await stat(join(native, "opencode.version"))).mode & 0o777, 0o600)
+      const child = run(entry, ["--standalone", "a b"])
+      assert.equal(child.status, 17, child.stderr)
+      assert.deepEqual(JSON.parse(child.stdout).args, ["--standalone", "a b"])
+    }
+    await writeFile(join(assets, releases.assets(platform)[1].filename), "bad")
+    assert.match(install().stderr, /SHA-256 mismatch/)
+    assert.equal(run(entry, []).status, 17)
+  })
+}
+
+test("Android keeps a source entry intact and refuses unexpected links in installed copies", {
+  skip: process.platform === "win32" && "Requires POSIX symlinks",
+}, async (t) => {
+  const source = await workspace(t, "android-x64")
+  const sourceEntry = join(source.pkg, "bin", "agentxcode.js")
+  const before = await readFile(sourceEntry, "utf8")
+  assert.equal(source.install().status, 0)
+  assert.equal(await readFile(sourceEntry, "utf8"), before)
+  const installed = await workspace(t, "android-x64", true)
+  const entry = join(installed.pkg, "bin", "agentxcode.js")
+  await rm(entry)
+  await symlink(sourceEntry, entry)
+  assert.match(installed.install().stderr, /unexpected AgentXCode launcher/)
+  assert.equal(await readlink(entry), sourceEntry)
 })
 
 test("manifest pins the compressed assets and a rebuild keeps the sibling version file", async (t) => {

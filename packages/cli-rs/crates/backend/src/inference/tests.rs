@@ -9,6 +9,7 @@ fn endpoint(protocol: &str) -> Endpoint {
     Endpoint {
         base_url: "https://example.test/v1".into(),
         api_key: Some("private-example".into()),
+        plan_data: None,
         model: "demo".into(),
         protocol: protocol.into(),
         headers: Default::default(),
@@ -243,4 +244,17 @@ async fn project_files_reject_escapes_and_require_exact_edits() {
         }
     }
     assert_eq!(std::fs::read_to_string(file).unwrap(), "world\nworld\n");
+}
+
+#[test]
+fn plan_uses_streamed_responses_with_namespaced_tools() {
+    let mut selected = endpoint("responses");
+    selected.plan_data = Some("/unused".into());
+    let body = wire::start(&selected, history(), &tools::definitions("build")).unwrap();
+    assert_eq!(body["store"], false);
+    assert_eq!(body["stream"], true);
+    assert_eq!(body["tools"][0]["type"], "namespace");
+    assert_eq!(body["tools"][0]["name"], "agentxcode");
+    assert!(body["tools"][0]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "read"));
+    assert!(wire::start(&selected, history(), &tools::definitions("worker")).unwrap().get("tools").is_none());
 }

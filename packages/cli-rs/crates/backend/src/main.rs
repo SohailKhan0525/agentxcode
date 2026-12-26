@@ -1,5 +1,8 @@
+mod chatgpt;
 mod inference;
+mod plan;
 mod providers;
+mod signin;
 
 fn client() -> Result<reqwest::Client, String> {
     use std::time::Duration;

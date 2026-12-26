@@ -106,6 +106,78 @@ def terminal(binary, project, env, sessions):
         os.close(slave)
 
 
+def check_aliases(binary, root):
+    """Keep alias tests separate from all working profiles, including test credentials."""
+    home, project = root / "home", root / "project"
+    config, data = home / ".config", home / ".local/share"
+    env = dict(PATH=os.environ["PATH"], HOME=str(home), TMPDIR=str(root), TERM="dumb")
+    old = project / "opencode.json"
+    write(old, {"name": "preserve"})
+    # Include this name so the CLI must inspect the symlinked project directory.
+    write(project / ".opencode/agentxcode.json", {"name": "preserve"})
+    write(config / "opencode/opencode.json", {"global": "preserve"})
+    write(data / "opencode/sessions/previous.json", {"session": "preserve"})
+    protected = [old, project / ".opencode", config / "opencode", data / "opencode"]
+    before = snapshot(protected)
+    command = ["mcp", "add", "alias-test", "--url", MCP_URL]
+
+    def refuse(link, target, args):
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(target)
+        try:
+            result = subprocess.run([binary, *args], cwd=project, env=env, stdin=subprocess.DEVNULL,
+                                    text=True, capture_output=True, timeout=25)
+            if result.returncode <= 0 or not link.is_symlink() or link.resolve() != target:
+                raise RuntimeError(f"Expected a clean refusal of {link} pointing at {target}")
+            unchanged(before, protected)
+        finally:
+            link.unlink(missing_ok=True)
+
+    local = project / "agentxcode.json"
+    refuse(local, old, command)
+    refuse(project / ".agentxcode", project / ".opencode", command)
+    refuse(config / "agentxcode", config / "opencode", [*command, "--global"])
+    refuse(data / "agentxcode/rust-sessions", data / "opencode/sessions", ["--standalone", "session", "list"])
+
+    # Replacing a hard link changes the old inode's link count and ctime. Its
+    # contents, identity, owner, permissions and modification time must survive.
+    os.link(old, local)
+    original, contents = old.stat(), old.read_bytes()
+    subprocess.run([binary, *command], cwd=project, env=env, stdin=subprocess.DEVNULL,
+                   text=True, capture_output=True, timeout=25, check=True)
+    current = old.stat()
+    stable = ("st_dev", "st_ino", "st_mode", "st_uid", "st_gid", "st_mtime_ns")
+    if (any(getattr(original, key) != getattr(current, key) for key in stable)
+            or old.read_bytes() != contents or current.st_nlink != 1 or local.samefile(old)):
+        raise RuntimeError("MCP write changed the original OpenCode file through a hard link")
+    if (local.stat().st_mode & 0o077
+            or json.loads(local.read_text())["mcp"]["servers"]["alias-test"]["url"] != MCP_URL):
+        raise RuntimeError("MCP did not replace the AgentXCode hard link with a private updated config")
+    print("OpenCode symlink refusal and hard-link replacement passed", flush=True)
+
+
+def check_service(cli, state):
+    registration = state / "agentxcode/service.json"
+    if cli("service", "status").strip() != "stopped" or registration.exists():
+        raise RuntimeError("The fresh profile unexpectedly found an existing service")
+    try:
+        url = cli("service", "start").strip()
+        if not url.startswith("http://127.0.0.1:") or cli("service", "status").strip() != url:
+            raise RuntimeError("The managed service did not start on loopback")
+        info = json.loads(registration.read_text())
+        if (info.get("url") != url or not info.get("password") or not info.get("pid")
+                or registration.is_symlink() or registration.stat().st_mode & 0o077):
+            raise RuntimeError("Expected a private managed service registration under AgentXCode state")
+        if "loopback/sample" not in cli("models", managed=True).splitlines():
+            raise RuntimeError("Model discovery failed through the managed service")
+        if json.loads(registration.read_text()) != info:
+            raise RuntimeError("The managed client unexpectedly replaced its service")
+    finally:
+        cli("service", "stop")
+    if cli("service", "status").strip() != "stopped" or registration.exists():
+        raise RuntimeError("The temporary AgentXCode service did not stop")
+
+
 def check(binary, root, server, explicit):
     home, project, fresh = root / "home", root / "project", root / "new-project"
     default = {"CONFIG": home / ".config", "DATA": home / ".local/share",
@@ -131,6 +203,7 @@ def check(binary, root, server, explicit):
             write(old / "kv.json", {"session": "preserve-me"})
             write(old / "auth.json", {"openai": {"type": "api", "key": "legacy-only-dummy"}})
             write(old / "sessions/ses_prior.json", {"title": "OpenCode session"})
+            write(old / "service.json", {"keep": "OpenCode registration"})
             (old / "opencode.db").write_bytes(b"OpenCode database sentinel\x00")
     for directory in [project, fresh]:
         for name in ["opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc"]:
@@ -146,13 +219,14 @@ def check(binary, root, server, explicit):
     trap.chmod(0o700)
     env = dict(PATH=os.environ["PATH"], HOME=str(home), TMPDIR=str(root), LANG="C.UTF-8", TERM="xterm-256color",
                OPENCODE_CONFIG_DIR=str(old_config), OPENCODE_CONFIG=str(old_config / "opencode.json"),
-               OPENCODE_CONFIG_CONTENT=json.dumps(sentinel), OPENCODE_TS_BIN=str(trap))
+               OPENCODE_CONFIG_CONTENT=json.dumps(sentinel), OPENCODE_TS_BIN=str(trap),
+               OPENCODE_DB=str(active["DATA"] / "opencode/opencode.db"))
     if explicit:
         env.update({f"XDG_{key}_HOME": str(path) for key, path in active.items()})
     before = snapshot(protected)
 
-    def cli(*args, cwd=project, stdin=""):
-        flags = [] if args[0] == "mcp" else ["--standalone"]
+    def cli(*args, cwd=project, stdin="", managed=False):
+        flags = [] if managed or args[0] in ("mcp", "service", "debug") else ["--standalone"]
         result = subprocess.run([binary, *flags, *args], cwd=cwd, env=env,
                                 text=True, input=stdin, capture_output=True, timeout=45)
         if (home / "old-server-ran").exists():
@@ -169,13 +243,17 @@ def check(binary, root, server, explicit):
 
     mcp(fresh, "isolated", fresh / "agentxcode.json")
     mcp(project, "isolated-global", active["CONFIG"] / "agentxcode/agentxcode.json", "--global")
+    data = active["DATA"] / "agentxcode"
+    if cli("debug", "paths", "db").strip() != str(data / "rust-sessions"):
+        raise RuntimeError("AgentXCode did not isolate its session path from OPENCODE_DB")
+    check_service(cli, active["STATE"])
+    unchanged(before, protected)
     models = cli("models").splitlines()
     if "loopback/sample" not in models or any(m.startswith("legacy-only/") for m in models):
         raise RuntimeError(f"Unexpected model catalog in isolated profile: {models[:8]}")
     credential = {"id": "cred_isolated", "integrationID": "openai", "label": "Test isolation",
                   "active": True, "value": {"type": "key", "key": KEY}}
     cli("auth", "import", stdin=json.dumps([credential]))
-    data = active["DATA"] / "agentxcode"
     auth = data / "native-credentials.json"
     if json.loads(auth.read_text()) != [credential] or auth.stat().st_mode & 0o077:
         raise RuntimeError("Expected a private AgentXCode credential file containing only the imported key")
@@ -202,6 +280,8 @@ if __name__ == "__main__":
     if not binary:
         raise RuntimeError("agentxcode must be on PATH")
     binary = os.path.abspath(binary)
+    with tempfile.TemporaryDirectory(prefix="agentxcode-aliases-", dir="/tmp") as directory:
+        check_aliases(binary, Path(directory))
     with ThreadingHTTPServer(("127.0.0.1", 0), Model) as server:
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()

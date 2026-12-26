@@ -488,6 +488,7 @@ pub static ROOT: Spec = Spec::new("opencode", "OpenCode command line interface")
             Spec::new("export", "Export session data as JSON").params(&[
                 Param::Arg(optional("session", "Session ID to export")),
                 Param::Flag(boolean("sanitize", "Redact sensitive transcript and file data")),
+                Param::Flag(boolean("markdown", "Write user and assistant text as Markdown").own()),
             ]),
             Spec::new("import", "Import session data from a JSON file or URL").params(&[
                 Param::Arg(arg("file", "JSON file or URL to import")),
@@ -908,6 +909,7 @@ pub struct SessionDeleteArgs {
 pub struct SessionExportArgs {
     pub session: Option<String>,
     pub sanitize: bool,
+    pub markdown: bool,
 }
 
 #[derive(Debug)]
@@ -1155,6 +1157,7 @@ fn command(path: &[&str], v: &mut Values) -> Option<Command> {
                 ["export"] => Some(SessionCommand::Export(SessionExportArgs {
                     session: v.string("session"),
                     sanitize: v.flag("sanitize"),
+                    markdown: v.flag("markdown"),
                 })),
                 _ => Some(SessionCommand::Import(SessionImportArgs {
                     file: v.text("file"),

@@ -32,6 +32,7 @@ const run = async (...args) => {
 }
 
 let calls = 0
+let continuation = false
 const server = createServer(async (request, response) => {
   if (request.method !== "POST" || request.url !== "/v1/chat/completions") return response.writeHead(404).end()
   const chunks = []
@@ -39,6 +40,7 @@ const server = createServer(async (request, response) => {
   const body = JSON.parse(Buffer.concat(chunks).toString())
   if (!body.stream || body.model !== "sample") return response.writeHead(400).end()
   calls++
+  if (body.messages.some(item => item.role === "assistant" && item.content === "AgentXCode loopback OK")) continuation = true
   response.writeHead(200, { "Content-Type": "text/event-stream" })
   for (const [delta, finish_reason] of [[{ role: "assistant", content: "AgentXCode loopback OK" }, null], [{}, "stop"]]) {
     const event = { id: "chatcmpl-local", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason }] }
@@ -48,20 +50,36 @@ const server = createServer(async (request, response) => {
 })
 try {
   await new Promise((resolve, reject) => server.on("error", reject).listen(0, "127.0.0.1", resolve))
-  await writeFile(path.join(project, "opencode.json"), JSON.stringify({
+  await writeFile(path.join(project, "agentxcode.json"), JSON.stringify({
     providers: { loopback: {
       name: "Local test", package: "aisdk:@ai-sdk/openai-compatible",
       settings: { baseURL: "http://127.0.0.1:" + server.address().port + "/v1" },
       models: { sample: {} },
     } },
   }))
-  assert.equal(await run("--version"), "agentxcode v5.0.0")
-  assert.match(await run("upgrade", "--check"), /npm install -g @agent-qofeno\/agentx-cli@latest/)
+  assert.equal(await run("--version"), "agentxcode v5.1.0")
+  assert.match(await run("upgrade", "--check"), /npm install -g @agent-qofeno\/agentx-cli@rust/)
   const listing = await run("--standalone", "models")
   assert.match(listing, /^loopback\/sample\r?$/m)
   assert.doesNotMatch(listing, /^opencode(-zen|-go)?\//im)
   assert.equal(await run("--standalone", "run", "-m", "loopback/sample", "Hello"), "AgentXCode loopback OK")
-  assert.ok(calls > 0)
+  assert.equal(calls, 1)
+  const sessions = async () => JSON.parse(await run("--standalone", "session", "list", "--format", "json"))
+  const [first] = await sessions()
+  assert.match(first.id, /^ses_/)
+  assert.equal(await run("--standalone", "run", "--session", first.id, "Continue"), "AgentXCode loopback OK")
+  assert.ok(continuation, "the project should retain its history across service restarts")
+  assert.equal(calls, 2)
+  const saved = await run("--standalone", "session", "export", first.id)
+  assert.equal(JSON.parse(saved).messages.filter(m => m.type === "assistant").length, 2)
+  const redacted = await run("--standalone", "session", "export", first.id, "--sanitize")
+  assert.doesNotMatch(redacted, /AgentXCode loopback OK|Hello|Continue/)
+  await writeFile(path.join(project,"conversation.json"), saved, {mode:0o600})
+  await run("--standalone", "session", "delete", first.id)
+  assert.equal((await sessions()).length, 0)
+  await run("--standalone", "session", "import", "conversation.json")
+  assert.equal((await sessions())[0].id, first.id)
+  assert.equal(calls, 2)
   console.log("The installed AgentXCode client and companion passed discovery and streaming on", process.platform, process.arch)
 } finally {
   server.close()

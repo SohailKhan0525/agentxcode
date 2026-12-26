@@ -1,11 +1,45 @@
 use super::{Result, Session, id, now};
 use base64::Engine;
+use regex::Regex;
 use serde_json::{Value, json};
+use std::sync::LazyLock;
+
+// Catch common accidental pastes before they enter the queue or the transcript.
+// Isolation comes from constructing each request solely from the submitted text.
+static CREDENTIAL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)-----BEGIN [A-Z ]*PRIVATE KEY-----|\bbearer\s+\S+|",
+        r"\b(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-)[\w-]{12,}|",
+        r#"(?:password|api[_-]?key|access[_-]?token|secret|authorization)["']?\s*[:=]\s*\S+"#,
+    ))
+    .unwrap()
+});
 
 pub(super) fn admit(s: &Session, body: Value, command: bool) -> Result<Value> {
     let mut text = body["text"].as_str().unwrap_or_default().to_string();
     if command {
         let instruction = match body["name"].as_str() {
+            Some(name @ ("subagent" | "swarm")) => {
+                let count = if name == "swarm" { 3 } else { 2 };
+                if text.trim().is_empty() {
+                    return Err(format!(
+                        "Usage /{name} <task>. This sends {count} separately billable model requests."
+                    ));
+                }
+                if ["files", "agents", "skills"]
+                    .iter()
+                    .any(|key| !body[key].is_null() && !body[key].as_array().is_some_and(Vec::is_empty))
+                {
+                    return Err(format!("/{name} accepts plain text only. Remove file, agent and skill attachments."));
+                }
+                if text.len() > 16 * 1024 {
+                    return Err("Keep the worker prompt under 16 KiB.".into());
+                }
+                if CREDENTIAL.is_match(&text) {
+                    return Err("Remove credentials from the worker prompt before sending it.".into());
+                }
+                return Ok(message(s, &body, text, vec![], json!({"worker":name})));
+            }
             Some("init") => {
                 "Inspect this project and write a concise AGENTS.md with its structure, build, test and contribution instructions. Preserve existing instructions."
             }
@@ -75,11 +109,13 @@ pub(super) fn admit(s: &Session, body: Value, command: bool) -> Result<Value> {
     if text.trim().is_empty() && files.is_empty() {
         return Err("Enter a prompt".into());
     }
+    Ok(message(s, &body, text, files, json!({"review":command && body["name"]=="review"})))
+}
+
+fn message(s: &Session, body: &Value, text: String, files: Vec<Value>, metadata: Value) -> Value {
     let delivery = if body["delivery"] == "queue" { "queue" } else { "steer" };
     let mid = body["id"].as_str().map(str::to_owned).unwrap_or_else(|| id("msg"));
-    Ok(
-        json!({"id":mid,"sessionID":s.sid(),"time":{"created":now()},"type":"user","payload":{"text":text,"files":files,"metadata":{"review":command && body["name"]=="review"}},"delivery":delivery}),
-    )
+    json!({"id":mid,"sessionID":s.sid(),"time":{"created":now()},"type":"user","payload":{"text":text,"files":files,"metadata":metadata},"delivery":delivery})
 }
 
 pub(super) fn history(s: &Session) -> Vec<Value> {
@@ -124,4 +160,46 @@ pub(super) fn history(s: &Session) -> Vec<Value> {
         }
     }
     messages
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worker_commands_never_expand_project_context_or_accept_attachments() {
+        let s = Session {
+            // No project path. Any attempt to resolve a file or skill would panic.
+            info: json!({"id":"ses_test"}),
+            messages: vec![json!({"type":"user","text":"private history"})],
+            ..Default::default()
+        };
+        let body = json!({"name":"swarm","text":"review this idea","files":[],"delivery":"queue"});
+        let item = admit(&s, body.clone(), true).unwrap();
+        assert_eq!(item["payload"], json!({"text":"review this idea","files":[],"metadata":{"worker":"swarm"}}));
+        assert_eq!(item["delivery"], "queue");
+        for key in ["files", "skills", "agents"] {
+            let mut attached = body.clone();
+            attached[key] = json!([{"id":"private"}]);
+            assert!(admit(&s, attached, true).unwrap_err().contains("plain text"));
+        }
+    }
+
+    #[test]
+    fn worker_commands_require_an_explicit_task_and_reject_common_credentials() {
+        let s = Session { info: json!({"id":"ses_test"}), ..Default::default() };
+        let admit_text = |text: &str| admit(&s, json!({"name":"subagent","text":text}), true);
+        assert!(admit_text("  ").unwrap_err().contains("2 separately billable"));
+        assert!(admit_text(&"a".repeat(16385)).is_err());
+        for text in ["api_key = PRIVATE", "-----BEGIN RSA PRIVATE KEY-----", "Bearer private", "ghp_123456789012"] {
+            assert!(admit_text(text).unwrap_err().contains("credentials"));
+        }
+    }
+
+    #[test]
+    fn ordinary_prompts_cannot_override_worker_metadata() {
+        let s = Session { info: json!({"id":"ses_test","location":{"directory":"/project"}}), ..Default::default() };
+        let body = json!({"name":"swarm","metadata":{"worker":"swarm"},"text":"/swarm example"});
+        assert!(admit(&s, body, false).unwrap()["payload"]["metadata"]["worker"].is_null());
+    }
 }

@@ -3,7 +3,11 @@ on:
   workflow_dispatch:
   push:
     branches: [dev]
-    paths: [".github/workflows/native-release.yml"]
+    paths:
+      - ".github/workflows/native-release.yml"
+      - "packages/cli-rs/crates/cli/**"
+      - "packages/cli-rs/crates/local/**"
+      - "packages/cli-rs/crates/tui/**"
 permissions:
   contents: read
 jobs:

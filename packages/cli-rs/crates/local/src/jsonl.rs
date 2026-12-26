@@ -12,6 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::jsonc;
 use crate::lock;
+use crate::storage::ensure_private_file;
 
 pub const MAX_HISTORY_ENTRIES: usize = 50;
 /// The history kept on load, in line bytes: the newest entry always stays, older ones while they fit.
@@ -150,11 +151,54 @@ fn holds(text: &str, entries: &[Value]) -> bool {
     }) && rest.is_empty()
 }
 
+fn read_local(file: &Path) -> io::Result<String> {
+    ensure_private_file(file)?;
+    crate::read_lossy(file)
+}
+
 fn append_text(file: &Path, text: &str) -> io::Result<()> {
+    ensure_private_file(file)?;
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir)?;
     }
-    fs::OpenOptions::new().create(true).append(true).open(file)?.write_all(text.as_bytes())
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+        let mut target = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
+            .open(file)?;
+        if target.metadata()?.nlink() != 1 {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Cannot append to a shared file"));
+        }
+        target.write_all(text.as_bytes())
+    }
+    #[cfg(not(unix))]
+    {
+        // Copy by stream and replace the directory entry. Even if it is a
+        // hard link, the other name's contents never change.
+        let temp = file.with_added_extension(format!("{}.tmp", crate::id::v4()));
+        let mut next = fs::File::create_new(&temp)?;
+        let result = (|| {
+            match fs::File::open(file) {
+                Ok(mut previous) => {
+                    io::copy(&mut previous, &mut next)?;
+                }
+                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                Err(err) => return Err(err),
+            }
+            next.write_all(text.as_bytes())?;
+            next.sync_all()
+        })();
+        drop(next);
+        let result = result.and_then(|_| opencode_util::busy::rename_synced(&temp, file));
+        if result.is_err() {
+            let _ = fs::remove_file(temp);
+        }
+        result
+    }
 }
 
 /// `parsePromptHistory`.
@@ -189,7 +233,7 @@ impl History {
     pub fn load(state: &Path) -> Self {
         let file = history_file(state);
         let entries = load_healed(state, &file, parse_history);
-        Self { entries: entries.unwrap_or_else(|| parse_history(&crate::read_lossy(&file).unwrap_or_default())) }
+        Self { entries: entries.unwrap_or_else(|| parse_history(&read_local(&file).unwrap_or_default())) }
     }
 
     pub fn entries(&self) -> &[Value] {
@@ -256,8 +300,13 @@ fn history_file(state: &Path) -> PathBuf {
 }
 
 fn with_lock<T>(state: &Path, file: &Path, f: impl FnOnce() -> io::Result<T>) -> Result<T, lock::Error> {
-    lock::with_lock(&state.join("locks"), &file.to_string_lossy(), &lock::Options::default(), f)?
-        .map_err(lock::Error::Io)
+    let locks = state.join("locks");
+    crate::paths::ensure_independent(&locks)?;
+    lock::with_lock(&locks, &file.to_string_lossy(), &lock::Options::default(), || {
+        ensure_private_file(file)?;
+        f()
+    })?
+    .map_err(lock::Error::Io)
 }
 
 // How often [`rewrite`] reads again after another client changed the file under it.
@@ -278,8 +327,16 @@ fn rewrite(file: &Path, mut change: impl FnMut(&str) -> Option<String>) -> io::R
             old.read_to_end(&mut bytes)?;
         }
         let Some(next) = change(&String::from_utf8_lossy(&bytes)) else { return Ok(()) };
-        let temp = PathBuf::from(format!("{}.{}.{}.tmp", file.display(), std::process::id(), crate::id::v4()));
-        let replaced = write_synced(&temp, &next).and_then(|()| {
+        let temp = file.with_added_extension(format!("{}.{}.tmp", std::process::id(), crate::id::v4()));
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut handle = options.open(&temp)?;
+        let written = handle.write_all(next.as_bytes()).and_then(|_| handle.sync_all());
+        drop(handle);
+        let replaced = written.and_then(|()| {
+            ensure_private_file(file)?;
             if !unchanged(file, old.is_some().then_some(&bytes))? {
                 return Ok(false);
             }
@@ -301,12 +358,6 @@ fn rewrite(file: &Path, mut change: impl FnMut(&str) -> Option<String>) -> io::R
         return Ok(());
     }
     Err(io::Error::other(format!("{} kept changing while it was rewritten", file.display())))
-}
-
-fn write_synced(file: &Path, text: &str) -> io::Result<()> {
-    let mut new = fs::File::create(file)?;
-    new.write_all(text.as_bytes())?;
-    new.sync_all()
 }
 
 // Whether `file` still holds `read`, the bytes read before, or is still missing (`None`).
@@ -336,7 +387,7 @@ pub fn parse_stash(text: &str) -> Vec<Value> {
 pub fn load_stash(state: &Path) -> Vec<Value> {
     update_stash(state, |_| ()).map(|((), entries)| entries).unwrap_or_else(|error| {
         log::warn!("prompt-stash.jsonl: {error}");
-        parse_stash(&crate::read_lossy(&stash_file(state)).unwrap_or_default())
+        parse_stash(&read_local(&stash_file(state)).unwrap_or_default())
     })
 }
 
@@ -351,7 +402,7 @@ pub fn stash_entry(prompt: Value, now: i64) -> Value {
 pub fn push_stash(state: &Path, entry: &Value) -> Result<(Vec<Value>, bool), lock::Error> {
     let file = stash_file(state);
     with_lock(state, &file, || {
-        let text = match crate::read_lossy(&file) {
+        let text = match read_local(&file) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
             text => text?,
         };
@@ -438,7 +489,7 @@ impl Frecency {
     pub fn load(state: &Path, cwd: &Path) -> Self {
         let file = frecency_file(state);
         let data = load_healed(state, &file, parse_frecency)
-            .unwrap_or_else(|| parse_frecency(&crate::read_lossy(&file).unwrap_or_default()))
+            .unwrap_or_else(|| parse_frecency(&read_local(&file).unwrap_or_default()))
             .iter()
             .filter_map(|entry| Some((entry.get("path")?.as_str()?.to_string(), visit(entry)?)))
             .collect();
@@ -522,6 +573,31 @@ mod tests {
 
     fn prompt(text: &str) -> Value {
         json!({"text": text, "pasted": [], "extra": 1})
+    }
+
+    #[test]
+    fn appending_never_changes_another_applications_file() {
+        let base = opencode_util::temp::tempdir().unwrap();
+        let other = base.path().join("opencode");
+        fs::create_dir(&other).unwrap();
+        let original = other.join("prompt-history.jsonl");
+        fs::write(&original, "preserve").unwrap();
+        let state = base.path().join("agentxcode");
+        fs::create_dir(&state).unwrap();
+        fs::hard_link(&original, history_file(&state)).unwrap();
+        let _ = save_history(&state, &prompt("a"));
+        assert_eq!(fs::read_to_string(&original).unwrap(), "preserve");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            symlink(&original, stash_file(&state)).unwrap();
+            assert!(push_stash(&state, &stash_entry(prompt("a"), 1)).is_err());
+            assert_eq!(fs::read_to_string(&original).unwrap(), "preserve");
+            symlink(&other, state.join("nested")).unwrap();
+            assert!(save_frecency(&state.join("nested"), base.path(), "a", 1).is_err());
+            assert!(!other.join("frecency.jsonl").exists());
+            assert!(!other.join("locks").exists());
+        }
     }
 
     #[test]

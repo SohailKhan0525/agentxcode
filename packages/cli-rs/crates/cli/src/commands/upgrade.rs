@@ -48,7 +48,7 @@ fn npm_distribution() -> bool {
 pub fn run(_context: &Context, args: &UpgradeArgs) -> error::Result<()> {
     if npm_distribution() {
         return print(
-            "Run the following command to update the AgentXCode client and server together.\n  npm install -g @agent-qofeno/agentx-cli@latest\n",
+            "Update the Rust preview of the AgentXCode client and server together.\n  npm install -g @agent-qofeno/agentx-cli@rust\n",
         );
     }
     if args.method.is_some() {

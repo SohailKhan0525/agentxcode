@@ -3,6 +3,9 @@ use crate::inference::{self, Event};
 use crate::providers::Endpoint;
 use tokio::sync::mpsc;
 
+#[path = "worker.rs"]
+mod worker;
+
 struct Output {
     mid: String,
     content: Vec<Value>,
@@ -132,7 +135,8 @@ pub(super) async fn run(
     s.store(app)?;
     s.emit(app, "inbox.delivered", json!({"inboxID":item["id"]}));
     let mid = id("msg");
-    let agent = if item["payload"]["metadata"]["review"] == true {
+    let worker = item["payload"]["metadata"]["worker"].as_str();
+    let agent = if worker.is_some() || item["payload"]["metadata"]["review"] == true {
         "plan"
     } else {
         s.info["agent"].as_str().unwrap_or("build")
@@ -143,7 +147,12 @@ pub(super) async fn run(
     s.emit(app, "step.started", json!({"assistantMessageID":mid,"agent":agent,"model":model,"started":started}));
     let (tx, mut rx) = mpsc::channel(16);
     let mut output = Output { mid: mid.clone(), partial: None, content: vec![], input: 0, output: 0 };
-    let mut task = tokio::spawn(inference::run(endpoint, input::history(s), s.dir().to_path_buf(), agent.clone(), tx));
+    let mut task = if let Some(command) = worker {
+        let prompt = item["payload"]["text"].as_str().unwrap_or_default().to_owned();
+        tokio::spawn(worker::run(endpoint, command.to_owned(), prompt, tx))
+    } else {
+        tokio::spawn(inference::run(endpoint, input::history(s), s.dir().to_path_buf(), agent.clone(), tx))
+    };
     let mut time = json!({"created":started});
     let result = loop {
         tokio::select! {
