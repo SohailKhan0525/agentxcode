@@ -30,7 +30,7 @@ moved intact	.github/upstream-workflows/triage-slop.yml	0	0	.github/workflows/tr
 added	.github/workflows/agentxcode.yml	112	0	-
 added	.github/workflows/android-server.yml	119	0	-
 added	.github/workflows/android.yml	59	0	-
-added	.github/workflows/ci.yml	378	0	-
+added	.github/workflows/ci.yml	380	0	-
 added	.github/workflows/native-release.yml	76	0	-
 added	.github/workflows/server-release.yml	69	0	-
 edited	README.md	131	93	-
@@ -146,7 +146,7 @@ added	packages/cli-rs/crates/backend/src/session/worker.rs	250	0	-
 added	packages/cli-rs/crates/backend/src/signin.rs	322	0	-
 added	packages/cli-rs/crates/backend/src/skills.rs	264	0	-
 added	packages/cli-rs/crates/backend/src/terminal.rs	11	0	-
-added	packages/cli-rs/crates/backend/src/terminal/unix.rs	405	0	-
+added	packages/cli-rs/crates/backend/src/terminal/unix.rs	410	0	-
 edited	packages/cli-rs/crates/cli/Cargo.toml	2	2	-
 edited	packages/cli-rs/crates/cli/build.rs	2	2	-
 edited	packages/cli-rs/crates/cli/src/args.rs	5	2	-
@@ -521,7 +521,7 @@ added	release/npm/bin/install.js	129	0	-
 added	release/npm/package.json	31	0	-
 added	release/npm/script/manifest.mjs	20	0	-
 added	release/npm/test/install.test.mjs	209	0	-
-added	release/permissions.py	139	0	-
+added	release/permissions.py	179	0	-
 added	release/signin.py	67	0	-
 added	release/smoke.mjs	137	0	-
 added	release/terminal.mjs	140	0	-

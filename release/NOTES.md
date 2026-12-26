@@ -16,7 +16,7 @@ Use Node.js 22 or newer. In Android Termux, update the Termux packages together,
 - Without a selected or configured default, the backend prefers a connected ChatGPT plan. Check the billing label before submitting. Provider credentials stay separate when API destinations change.
 - `/compact` builds a local digest. `/undo` and `/redo` use bounded snapshots of built-in file writes and edits. External changes block replay. Shell and MCP changes are outside the journal.
 - Opt in to [local stdio MCP tools, command plugins, jobs and Unix terminal panes](https://github.com/SohailKhan0525/agentxcode/tree/v5.2.0#local-tools-and-controls). `/voice` drafts a prompt with a transcription program you supply.
-- On Linux x64, the median standalone time to the banner was 66 ms with 49 MiB combined resident memory across 11 runs. The [benchmark](https://github.com/SohailKhan0525/agentxcode/blob/v5.2.0/FORK.md#linux-startup-measurements) uses an empty profile without model inference.
+- On Linux x64, the median standalone time to the banner was 76 ms with 49 MiB combined resident memory across 11 runs. The [benchmark](https://github.com/SohailKhan0525/agentxcode/blob/v5.2.0/FORK.md#linux-startup-measurements) uses an empty profile without model inference.
 
 ### First session
 

@@ -69,6 +69,44 @@ def receive(child, master, *words):
     raise RuntimeError(f"Expected {words!r}, received {bytes(buf[-2000:])!r}")
 
 
+def check_session_commands(child, master, target, server):
+    def drain(seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end and child.poll() is None:
+            if select.select([master], [], [], 0.05)[0]:
+                os.read(master, 65536)
+
+    def send(command, marker):
+        drain(0.4)
+        os.write(master, command)
+        receive(child, master, command[1:])
+        os.write(master, b"\r")
+        receive(child, master, marker)
+
+    send(b"/undo", b"message reverted")
+    assert target.read_text() == "original"
+    # Undo puts the previous prompt back in the composer.
+    drain(0.4)
+    os.write(master, b"\x15")
+    send(b"/redo", b"Tool result received")
+    assert target.read_text() == "updated content"
+    send(b"/compact", b"Compaction")
+    assert len(server.requests) == 2
+    # Validate an actual interactive shell inside the standalone TUI.
+    # The shell's echo does not contain the expected output.
+    drain(0.5)
+    os.write(master, b"/terminal")
+    receive(child, master, b"terminal")
+    os.write(master, b"\r")
+    drain(1)
+    os.write(master, b"printf 'AX_%s\\n' CHECK\r")
+    receive(child, master, b"AX_CHECK")
+    assert len(server.requests) == 2
+    os.write(master, b"exit\r")
+    drain(0.8)
+    print("Interactive undo, redo, compaction and terminal input passed", flush=True)
+
+
 def check(binary, home, server, approve):
     project = home / "project"
     project.mkdir()
@@ -82,6 +120,7 @@ def check(binary, home, server, approve):
     target = project / "note.txt"
     target.write_text("original")
     env = dict(PATH=os.environ["PATH"], HOME=str(home), TMPDIR=str(home), LANG="C.UTF-8", TERM="xterm-256color")
+    env["AGENTXCODE_TERMINAL"] = "1"
     server.requests = []
     master, slave = pty.openpty()
     cols = 110 if approve else 40
@@ -106,6 +145,7 @@ def check(binary, home, server, approve):
                     reply = server.requests[1]["messages"][-1]
                     if reply["role"] != "tool" or reply["tool_call_id"] != "call_demo" or "note.txt" not in reply["content"]:
                         raise RuntimeError(f"Invalid tool result {reply!r}")
+                    check_session_commands(child, master, target, server)
                 else:
                     os.write(master, b"\x1b")
                     receive(child, master, b"Permission denied")

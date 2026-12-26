@@ -9,15 +9,17 @@ permissions:
   actions: read
 concurrency:
   group: agentxcode-release
-  cancel-in-progress: false
+  # Supersede the unshipped 5.2 candidate from before the terminal fix.
+  # Later releases keep the normal queue.
+  cancel-in-progress: ${{ github.event_name == 'push' && github.event.before == '6e7d467b81be557742ba3b40e8a1363a324267a8' }}
 env:
   DESKTOP_CLIENT_SOURCE: "9f854dc11de85f050ddf00b6c31de7d91c137dca"
   NATIVE_RUN: "51999254600"
-  SERVER_RUN: "52000469695"
-  CHECK_RUN: "52000469681"
-  ANDROID_RUN: "52000469663"
-  ANDROID_SERVER_RUN: "52000469680"
-  SOURCE: "44bd284828956360640abc311e0fa9162f825d53"
+  SERVER_RUN: "52001637511"
+  CHECK_RUN: "52001637512"
+  ANDROID_RUN: "52001637481"
+  ANDROID_SERVER_RUN: "52001637520"
+  SOURCE: "6e7d467b81be557742ba3b40e8a1363a324267a8"
   VERSION: "5.2.0"
   BALL: agent-qofeno-agentx-cli-5.2.0.tgz
   PKG: "@agent-qofeno/agentx-cli"

@@ -142,7 +142,7 @@ The 5.2.0 npm release moves the Rust client and backend to `latest`. The [5.1.0 
 | --- | --- |
 | Local compaction and undo | [History checks](release/history.py) cover a write, undo, service restart, independent edits, safe redo, transcript preservation and an unbilled local digest. The journal stores at most 256 edits or 8 MiB of snapshots. No rollback for external tools. |
 | Local MCP tools and managed commands | [Tool checks](release/tools.py) cover explicit approval and rejection, user versus project settings, environment filtering, output limits and cancellation. Only trusted local stdio tools are supported. The direct child can be cancelled. Descendant processes can outlive it. |
-| Unix terminal panes and command plugins | [Terminal checks](release/terminal.mjs) exercise replay, single-use connection tickets, reconnect and explicit global executable plugins. Programs run with OS permissions. Shell state lasts for the life of the pane in the service. |
+| Unix terminal panes and command plugins | [TUI checks](release/permissions.py) type into a session pane after undo, redo and compaction. [Terminal checks](release/terminal.mjs) exercise replay, single-use connection tickets, reconnect and explicit global executable plugins. Programs run with OS permissions. Shell state lasts for the life of the pane in the service. |
 | Voice drafts | [Interactive checks](release/workers.py) exercise the draft with a stand-in recorder, verify no model submission and test two- and three-worker commands. The user supplies the actual transcription program. |
 
 This release does not port the full upstream JavaScript plugin system, remote MCP, all third-party OAuth and device flows or Windows terminal panes. Some upstream service commands still lack native equivalents. The installer and desktop entry point retain Node.js. No OpenCode-hosted inference or new cloud infrastructure was added.
@@ -163,9 +163,9 @@ The [standalone benchmark](release/benchmark.py) opened each installed npm comma
 | --- | ---: | ---: | ---: | ---: |
 | 5.0.0 with Bun | 478.9 ms | 588.6 ms | 322.6 MiB | 324.1 MiB |
 | 5.1.0 with Rust | 60.4 ms | 76.2 ms | 48.4 MiB | 48.7 MiB |
-| 5.2.0 with Rust | 65.6 ms | 86.4 ms | 49.0 MiB | 49.6 MiB |
+| 5.2.0 with Rust | 76.5 ms | 95.2 ms | 49.1 MiB | 49.6 MiB |
 
-With the new features in 5.2, median startup took about 5 ms longer and combined RSS rose by roughly 0.6 MiB compared with 5.1 on this host. Against 5.0, the median time to the banner fell by 86% and combined RSS fell by 85%. Measurements used the same procedure in separate runs. The [raw 5.2 samples](fork/startup-5.2.0.tsv) came from a local npm install with the Linux x64 release binaries. Those two executables total about 129 MiB installed.
+With the new features in 5.2, median startup took about 16 ms longer and combined RSS rose by roughly 0.7 MiB compared with 5.1 on this host. Against 5.0, the median time to the banner fell by 84% and combined RSS fell by 85%. Measurements used the same procedure in separate runs. The [raw 5.2 samples](fork/startup-5.2.0.tsv) came from a local npm install with the Linux x64 release binaries. Those two executables total about 129 MiB installed. A prior candidate, before the terminal control fix, measured 65.6 ms and 49.0 MiB. Timing varies between runs.
 
 In 5.1 compared with 5.0, median time to the banner fell by **87%** and combined resident memory fell by **85%** in this test. The first 5.1.0 candidate measured 71.2 ms and 47.9 MiB. The table uses the rebuilt server with consistent project IDs across path aliases. The timer includes launcher startup and ends at the first ASCII banner. Memory sums the client and its child processes 400 ms after the version footer appeared. Shared pages can be counted twice. These figures do not measure peak memory, model latency or performance on other devices. The preview also has fewer backend features than 5.0.0.
 
