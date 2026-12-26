@@ -198,6 +198,7 @@ fn slash_names_and_aliases_match_the_typescript_sources() {
     let mut expected: Vec<String> = typescript_slashes(&tui);
     // AgentXCode exposes context usage directly from a native session.
     expected.push("session.context /context []".into());
+    expected.push("session.voice /voice []".into());
     expected.sort();
     let setup = Setup::new();
     let mut actual: Vec<String> = setup

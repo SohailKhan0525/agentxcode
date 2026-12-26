@@ -338,7 +338,7 @@ fn import_directory(
 }
 
 fn cwd() -> error::Result<String> {
-    Ok(std::env::current_dir()?.to_string_lossy().into_owned())
+    Ok(opencode_local::paths::current_dir()?.to_string_lossy().into_owned())
 }
 
 // `errorMessage`: a declared error's message, else the `ClientError` message (`reason: detail`).

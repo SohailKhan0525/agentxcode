@@ -116,6 +116,7 @@ impl Inner {
             command("session.context", "Show context and token counts", Inner::context)
                 .palette()
                 .slash(slash("context", false)),
+            command("session.voice", "Dictate a draft", Inner::voice).palette().slash(slash("voice", false)),
             command("session.compact", "Compact session", Inner::compact).palette().slash(slash("compact", false)),
             command("session.undo", "Undo previous message", Inner::undo).palette().slash(slash("undo", false)),
             command("session.redo", "Redo", Inner::redo).palette().enabled(reverted).slash(slash("redo", false)),
@@ -229,6 +230,48 @@ impl Inner {
 
     /// A local, keyboard-accessible view of the Prompt footer, including when
     /// a narrow terminal cannot fit either the indicator or the sidebar.
+    fn voice(&self, tui: &Tui, _: Option<&str>) {
+        tui.dialogs.clear();
+        let Some(program) = std::env::var_os("AGENTXCODE_VOICE_COMMAND").map(std::path::PathBuf::from) else {
+            tui.toasts.error("Set AGENTXCODE_VOICE_COMMAND to an absolute local speech-to-text executable first.");
+            return;
+        };
+        if !program.is_absolute() {
+            tui.toasts.error("Voice input requires an absolute executable path.");
+            return;
+        }
+        static RECORDING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+        let Ok(permit) = RECORDING.try_acquire() else {
+            tui.toasts.error("Voice input is already active.");
+            return;
+        };
+        let session = self.session.clone();
+        toast(tui, Ok("Listening for up to 60 seconds…"));
+        tui.app.spawn(
+            async move {
+                let _permit = permit;
+                tokio::time::timeout(Duration::from_secs(60), dictate(program)).await.ok().flatten()
+            },
+            bind!(tui, |tui, _, result| {
+                let Some(text) = result else {
+                    tui.toasts.error("Voice input failed, timed out or returned no speech.");
+                    return;
+                };
+                if *tui.route() != (Route::Session { id: session.clone() }) {
+                    tui.toasts.error("Session changed. Voice input discarded.");
+                    return;
+                }
+                append_prompt(
+                    &tui,
+                    &session,
+                    serde_json::json!({"text":text,"files":[],"mentions":[],"skills":[]}),
+                    false,
+                );
+                toast(&tui, Ok("Review the transcript before sending."));
+            }),
+        );
+    }
+
     fn context(&self, tui: &Tui, _: Option<&str>) {
         use crate::plugins::sidebar_context::{grouped, usage};
         use opencode_tui_ui::alert::{AlertProps, show};
@@ -399,6 +442,46 @@ impl Inner {
     fn known(&self, tui: &Tui) -> bool {
         tui.data.read(|state| state.session(&self.session).is_some())
     }
+}
+
+// Run a user-chosen recorder only on an explicit /voice command. Never execute
+// a shell fragment, inherit provider keys, or submit the transcript automatically.
+async fn dictate(program: std::path::PathBuf) -> Option<String> {
+    use std::process::Stdio;
+    use tokio::io::AsyncReadExt;
+    let mut command = tokio::process::Command::new(&program);
+    command.current_dir(program.parent()?).env_clear();
+    for key in [
+        "PATH",
+        "HOME",
+        "USERPROFILE",
+        "TMP",
+        "TEMP",
+        "TMPDIR",
+        "SystemRoot",
+        "PREFIX",
+        "LANG",
+        "XDG_RUNTIME_DIR",
+        "PULSE_SERVER",
+        "PULSE_RUNTIME_PATH",
+        "DBUS_SESSION_BUS_ADDRESS",
+    ] {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
+    }
+    let mut child =
+        command.stdin(Stdio::null()).stderr(Stdio::null()).stdout(Stdio::piped()).kill_on_drop(true).spawn().ok()?;
+    let mut bytes = Vec::new();
+    child.stdout.take()?.take(16385).read_to_end(&mut bytes).await.ok()?;
+    if bytes.len() > 16384 || !child.wait().await.ok()?.success() {
+        return None;
+    }
+    let text = String::from_utf8(bytes).ok()?.trim().to_owned();
+    if text.is_empty() || text.chars().any(|ch| ch.is_control() && ch != '\n') {
+        return None;
+    }
+    Some(text)
 }
 
 /// The prompt `session.undo` takes back: a user message with text.

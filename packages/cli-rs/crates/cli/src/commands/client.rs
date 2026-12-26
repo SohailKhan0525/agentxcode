@@ -98,7 +98,7 @@ async fn connect_in(
 
 /// `{ location: { directory: process.cwd() } }`, the location every read command sends.
 pub fn here() -> error::Result<LocationQueryInput> {
-    Ok(LocationQueryInput { directory: Some(std::env::current_dir()?.to_string_lossy().into_owned()) })
+    Ok(LocationQueryInput { directory: Some(opencode_local::paths::current_dir()?.to_string_lossy().into_owned()) })
 }
 
 /// `waitForPlugins`: catalog reads return whatever is loaded, and a cold location lists no plugins until its first
