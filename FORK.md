@@ -95,6 +95,21 @@ Model discovery with the placeholder key returned 81 OpenAI choices and no exclu
 
 ## Linux startup measurements
 
+### AgentXCode 5.0.0
+
+On the Linux x64 test host, the optimized npm installation showed the ASCII banner in a median **57 ms** with the local server running. The first managed launch in a new profile took 834 ms. A fresh standalone server per invocation took a median 548 ms on subsequent runs.
+
+| Installed release | Median banner | p90 banner | Median resident memory 400 ms after the footer |
+| --- | ---: | ---: | ---: |
+| Reuse an existing service | 57 ms | 75 ms | 41 MiB for the client, excluding the running server |
+| Start a standalone service | 548 ms | 836 ms | 311 MiB for both processes |
+
+These results include the npm launcher. The test installed the Linux pair from the release builds into an empty global prefix using local files and the same checksum-verifying installer as the public package. Each mode used an empty project, a fresh profile, one warm-up and 11 timed runs on a 95 × 27 pseudo-terminal. The timer ended when the client wrote the ASCII banner. Seeing a banner does not guarantee the provider is ready. Resident memory sums Linux process sizes and can count shared pages more than once. The two compressed assets totaled about 117 MiB and the executables used about 359 MiB on disk. Results from one host are not a performance guarantee.
+
+The npm entry point took 43.92 ms for `--version` and 44.71 ms for `--help` (11-run medians). These commands include Node startup and do not measure model response time.
+
+### Earlier development build
+
 Leaving the managed service running between sessions gave the quickest return to the prompt on the test host. Use `agentxcode service stop` after your last session to free its memory. With `--standalone`, closing the terminal also stops its companion.
 
 These results use the [Linux x86-64 debug client at 5c423d8](https://github.com/SohailKhan0525/agentxcode/actions/runs/51977041787) with the local Bun 1.4.4 service and the new discovery guards. One warm-up was followed by 11 sequential launches in each mode. Each launch had a 95 × 27 pseudo-terminal in an empty project without credentials. Timings start before the fork and end when the ASCII banner and the server-ready indicator first appear in terminal output. They exclude the build, dependency installation, terminal painting and model inference.
@@ -123,7 +138,7 @@ The same [Rust benchmark program](https://github.com/SohailKhan0525/agentxcode/b
 | Continue 1.5.47 | 1,696.02 ms | 1,639.72 ms | 273.73 MiB |
 | Pi 1.12.0 | 304.37 ms | 375.90 ms | 92.25 MiB |
 
-The previous minimal client used considerably less memory and completed both flags faster in this run. An optimized build still needs separate measurements.
+The previous minimal client used considerably less memory and completed both flags faster in this run. The separate v5 measurements above include the production npm launcher and optimized executables.
 
 ## Reproduce the comparison
 

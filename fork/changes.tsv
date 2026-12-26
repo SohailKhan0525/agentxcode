@@ -442,5 +442,5 @@ added	release/npm/bin/install.js	111	0	-
 added	release/npm/package.json	31	0	-
 added	release/npm/script/manifest.mjs	20	0	-
 added	release/npm/test/install.test.mjs	159	0	-
-added	release/smoke.mjs	66	0	-
+added	release/smoke.mjs	70	0	-
 added	script/agentxcode.ts	29	0	-

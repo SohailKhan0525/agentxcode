@@ -21,9 +21,13 @@ if (process.platform === "win32") {
   env.LOCALAPPDATA = path.join(project, "Local")
 }
 const run = async (...args) => {
-  const { stdout } = await exec(process.execPath, [entry, ...args], {
+  console.log("Checking", args.slice(0, 2).join(" "))
+  const command = exec(process.execPath, [entry, ...args], {
     env, cwd: project, timeout: 120_000, maxBuffer: 4 * 1024 * 1024,
   })
+  // There is no piped context in this fixture. Windows reads until EOF.
+  command.child.stdin.end()
+  const { stdout } = await command
   return stdout.trim()
 }
 
