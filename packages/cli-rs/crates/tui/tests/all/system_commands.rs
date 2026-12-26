@@ -210,7 +210,7 @@ fn system_commands_run_from_their_keys_and_the_palette() {
     app.press("ctrl+p");
     app.type_text("open docs");
     app.press("return");
-    assert_eq!(*capture.0.opened.borrow(), ["https://opencode.ai/docs"]);
+    assert_eq!(*capture.0.opened.borrow(), ["https://github.com/SohailKhan0525/agentxcode/tree/dev#readme"]);
     assert!(!tui.dialogs.is_open());
 
     let palette: Vec<String> = tui

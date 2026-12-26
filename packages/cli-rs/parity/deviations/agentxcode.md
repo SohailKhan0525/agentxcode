@@ -15,3 +15,11 @@ The hosted provider IDs are opencode and opencode-go. Neither appears in the con
 ## Usage and recovery
 
 The native client no longer automatically loads hosted workspace limits on selection. It keeps the explicit /usage command and displays budgets that name a supported model. The former gateway-wide allowance, subscription meters, Console billing links, renewal actions, daily upgrade dialog and animated promotion were removed. A live free-limit failure still restores an empty prompt and offers /connect and /models. Legacy subscription failures show the ordinary provider error. No error metadata can produce a hosted billing action.
+
+## Replaying the original terminal recordings
+
+The original scenarios and screens stay in place. Changed screens have their own references under
+`parity/fixtures/agentxcode`. These compare individual cells without the original deviation budget.
+Masks still cover variable data, including the randomized example that moved with the taller banner.
+The working directory click follows the link down one row. The native subagent popup preserves its
+selection when filters change, so replay moves up to the parser child before opening the recorded session.

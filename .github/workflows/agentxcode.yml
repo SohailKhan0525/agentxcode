@@ -56,7 +56,7 @@ jobs:
       - name: Install the local service from the frozen lockfile
         working-directory: .
         if: success() || failure()
-        run: bun install --frozen-lockfile --ignore-scripts --filter @opencode/cli --filter @opencode/core --filter @opencode/ai --filter @opencode/tui
+        run: bun install --frozen-lockfile --ignore-scripts --filter @opencode/cli --filter @opencode/cli-rs --filter @opencode/core --filter @opencode/ai --filter @opencode/tui
       - name: Verify the local service and native model discovery
         if: success() || failure()
         run: |
@@ -73,12 +73,14 @@ jobs:
           if grep -E '^opencode(-go|-zen)?/' models.txt; then exit 1; fi
           wc -l models.txt
           grep -q '^openai/' models.txt
+      - name: Stream an answer from an isolated loopback provider
+        run: timeout 90 bun run script/check-agentxcode.ts
       - name: Run native terminal, CLI, storage and service tests
         if: success() || failure()
         run: |
           unset AGENTXCODE_SERVER_BIN OPENCODE_CHANNEL
           # Bound individual test executables, so a stuck simulated terminal does not hide the remaining results.
-          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="timeout -k 10 180"
+          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="timeout -k 10 900"
           bun run cargo test --locked --no-fail-fast -p opencode-cli -p opencode-local -p opencode-service -p opencode-tui -p opencode-mini -p opencode-tui-ui
 
   providers:

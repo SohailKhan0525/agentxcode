@@ -55,8 +55,13 @@ fn compare(parts: &[Value]) {
         .filter_map(|case| {
             let part: SessionMessageAssistantTool = serde_json::from_value(case["part"].clone()).unwrap();
             let actual = encode(&tool_inline_info(&part, case["directory"].as_str()));
-            (actual != case["expected"])
-                .then(|| format!("{}:\n  ts   {}\n  rust {actual}", case["label"], case["expected"]))
+            let mut expected = case["expected"].clone();
+            if case["part"]["name"] == "websearch" && case["part"]["state"]["metadata"]["provider"] == "opencode" {
+                // Preserve the recorded icon, query and all other fields, omitting only the retired provider label.
+                let title = str_of(&expected["title"]).replacen("Web Search via OpenCode", "Web Search", 1);
+                expected["title"] = json!(title);
+            }
+            (actual != expected).then(|| format!("{}:\n  expected {expected}\n  rust {actual}", case["label"]))
         })
         .collect();
     assert!(failures.is_empty(), "{} of {} differ:\n{}", failures.len(), parts.len(), failures.join("\n"));
@@ -106,7 +111,8 @@ fn tool_display_helpers_match_typescript() {
     }
     for case in cases("webSearchProviderLabel") {
         let actual = web_search_provider_label(&case["provider"]);
-        assert_eq!(actual, str_of(&case["expected"]), "webSearchProviderLabel {}", case["provider"]);
+        let expected = if case["provider"] == "opencode" { "Web Search" } else { str_of(&case["expected"]) };
+        assert_eq!(actual, expected, "webSearchProviderLabel {}", case["provider"]);
     }
 }
 

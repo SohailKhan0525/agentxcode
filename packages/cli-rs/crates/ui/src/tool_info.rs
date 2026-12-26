@@ -246,6 +246,10 @@ pub fn call_summary<'a>(tool: &str, input: impl IntoIterator<Item = (&'a String,
 
 pub fn web_search_provider_name(provider: &Value) -> String {
     let Some(provider) = provider.as_str().filter(|provider| !provider.is_empty()) else { return String::new() };
+    // Old sessions can name a retired gateway. Keep the query without claiming another service ran it.
+    if provider == "opencode" {
+        return String::new();
+    }
     let mut chars = provider.chars();
     chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }

@@ -105,13 +105,30 @@ fn the_prompt_line_and_agents_fill_in_from_updated_events() {
 }
 
 #[test]
-fn an_open_model_picker_fills_in() {
+fn a_cold_model_picker_offers_connect_until_free_models_arrive() {
     let server = Cold::new();
     let h = mount(&server);
     h.dispatch("model.list");
-    h.wait_for("Free models");
+    h.wait_for("Connect an integration");
+    h.app.press("escape");
     server.warm();
     h.wait_for("Model M");
+    h.dispatch("model.list");
+    h.wait_for_all(&["Free models", "Model M"]);
+}
+
+#[test]
+fn an_open_free_model_picker_fills_in() {
+    let server = Cold::new();
+    let h = mount(&server);
+    opencode_tui::dialogs::free_models::show(&h.tui.local);
+    h.wait_for("Free models");
+    assert!(!h.app.text().contains("Model M"));
+    server.warm();
+    h.wait_for_all(&["Free models", "Model M"]);
+    h.app.press("return");
+    h.wait_gone("Free models");
+    assert_eq!(h.tui.local.current(), Some(opencode_local::model_pref::Model::new("p", "m")));
 }
 
 #[test]

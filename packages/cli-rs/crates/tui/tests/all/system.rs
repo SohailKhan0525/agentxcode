@@ -575,19 +575,26 @@ fn migration_overlay_reports_failure_once_transient_retries_run_out() {
 
 #[test]
 fn pair_instructions_name_the_agentxcode_command() {
+    let check_pairing = |app: &TestApp| {
+        let screen = wait_for(app, "expire in");
+        // At 100 columns the QR code is beside the instructions. At 80 it is below.
+        let width = if app.app().size().0 == 100 { 39 } else { 80 };
+        let words =
+            screen.lines().map(|line| line.chars().take(width).collect::<String>()).collect::<Vec<_>>().join(" ");
+        let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(words.contains("agentxcode service set hostname <address>"), "{screen}");
+    };
     let app = TestApp::new(100, 40);
     let mounted = mount_with(&app, support::component_info(json!({})), pair_server(false));
     mounted.tui.keymap.dispatch("server.pair", None);
-    wait_for(&app, "expire in");
-    wait_for(&app, "agentxcode service set");
+    check_pairing(&app);
     assert_eq!(mounted.requests("/api/pair"), ["POST /api/pair"]);
     assert_eq!(mounted.requests("/api/info"), ["GET /api/info"]);
 
     let app = TestApp::new(80, 30);
     let tui = mount_with(&app, support::component_info(json!({})), pair_server(false)).tui;
     pair::show(&tui);
-    wait_for(&app, "expire in");
-    wait_for(&app, "agentxcode service set");
+    check_pairing(&app);
 
     let app = TestApp::new(100, 40);
     let tui = mount_with(&app, support::component_info(json!({})), pair_server(true)).tui;

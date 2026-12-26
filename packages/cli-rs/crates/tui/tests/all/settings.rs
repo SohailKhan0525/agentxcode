@@ -17,7 +17,21 @@ use serde_json::json;
 /// panel background (the background under the fixture's first title letter).
 #[track_caller]
 fn assert_dialog(app: &TestApp, name: &str, title: &str) {
-    let expected = Fixture::load(fixtures_dir().join(format!("{name}.json"))).unwrap();
+    let mut expected = Fixture::load(fixtures_dir().join(format!("{name}.json"))).unwrap();
+    // The default theme keeps its upstream storage key. Update just the right-aligned
+    // display label in memory and compare every panel cell, including styles.
+    if matches!(name, "E.18a/settings" | "E.18a/settings-down") {
+        let (x, y) = (0..expected.height)
+            .find_map(|y| {
+                let row: String = (0..expected.width).map(|x| expected.cell(x, y).unwrap().symbol.clone()).collect();
+                let (prefix, _) = row.split_once("  opencode")?;
+                prefix.contains("Theme").then(|| (prefix.chars().count() as u32, y))
+            })
+            .expect("upstream theme label");
+        for (offset, ch) in "agentxcode".chars().enumerate() {
+            expected.cell_mut(x + offset as u32, y).unwrap().symbol = ch.to_string();
+        }
+    }
     let at = (0..expected.height)
         .find_map(|y| {
             let row: String = (0..expected.width).map(|x| expected.cell(x, y).unwrap().symbol.clone()).collect();

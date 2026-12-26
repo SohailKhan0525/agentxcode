@@ -11,7 +11,7 @@ Use Git, Bun 1.4.4, rustup, and a C/C++ build toolchain. The native workspace pi
 ```sh
 git clone --branch dev --single-branch https://github.com/SohailKhan0525/agentxcode.git
 cd agentxcode
-bun install --frozen-lockfile --ignore-scripts --filter @opencode/cli --filter @opencode/core --filter @opencode/ai --filter @opencode/tui
+bun install --frozen-lockfile --ignore-scripts --filter @opencode/cli --filter @opencode/cli-rs --filter @opencode/core --filter @opencode/ai --filter @opencode/tui
 bun run dev --version
 bun run dev
 ```
@@ -24,6 +24,25 @@ The first build downloads the Rust dependencies and the OpenTUI native library. 
 4. Run `bun run dev models` to list available model IDs from the shell. An unconfigured profile can return an empty list.
 
 If you choose a local server, start it first and check its configured address. To use a remote provider, connect to it directly. A running localhost model server is only needed for a provider configured to use one.
+
+## Use a local endpoint
+
+For an OpenAI-compatible server that accepts requests without authentication, you can add the following provider to the project's `opencode.json`. Replace `sample` with the server's model ID and set the correct local port. The filename is kept for upstream compatibility.
+
+```json
+{
+  "providers": {
+    "loopback": {
+      "name": "Local server",
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "settings": { "baseURL": "http://127.0.0.1:8080/v1" },
+      "models": { "sample": {} }
+    }
+  }
+}
+```
+
+Use `bun run dev models` to check discovery, then `bun run dev run -m loopback/sample "Hello"` to send a request. The [integration check](packages/cli-rs/script/check-agentxcode.ts) exercises this setup with a temporary server and a scripted streaming response.
 
 ## Build an optimized client
 

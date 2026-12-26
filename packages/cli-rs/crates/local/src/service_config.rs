@@ -227,7 +227,7 @@ fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
 }
 
-/// A key of `opencode service get/set/unset`.
+/// A key of `agentxcode service get/set/unset`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Disabled,
@@ -278,11 +278,11 @@ pub enum Edit {
 }
 
 impl Edit {
-    /// `opencode service set <key> <value> [<nested value>]`.
+    /// `agentxcode service set <key> <value> [<nested value>]`.
     pub fn set(key: &str, value: &str, nested: Option<&str>) -> Result<Self, Error> {
         let key = Key::parse(key)?;
         if key != Key::Env && nested.is_some() {
-            return Err(invalid(format!("Usage: opencode service set {} <value>", key.name())));
+            return Err(invalid(format!("Usage: agentxcode service set {} <value>", key.name())));
         }
         let flag = |name: &str| match value {
             "true" => Ok(true),
@@ -300,7 +300,7 @@ impl Edit {
             ),
             Key::Password => Edit::Password(value.to_string()),
             Key::Env => {
-                let nested = nested.ok_or_else(|| invalid("Usage: opencode service set env <key> <value>"))?;
+                let nested = nested.ok_or_else(|| invalid("Usage: agentxcode service set env <key> <value>"))?;
                 Edit::Env(value.to_string(), nested.to_string())
             }
             Key::Cors => {
@@ -315,15 +315,15 @@ impl Edit {
         })
     }
 
-    /// `opencode service unset <key> [<name>]`.
+    /// `agentxcode service unset <key> [<name>]`.
     pub fn unset(key: &str, name: Option<&str>) -> Result<Self, Error> {
         let key = Key::parse(key)?;
         if key != Key::Env && name.is_some() {
-            return Err(invalid(format!("Usage: opencode service unset {}", key.name())));
+            return Err(invalid(format!("Usage: agentxcode service unset {}", key.name())));
         }
         if key == Key::Env {
             return Ok(Edit::UnsetEnv(
-                name.ok_or_else(|| invalid("Usage: opencode service unset env <key>"))?.to_string(),
+                name.ok_or_else(|| invalid("Usage: agentxcode service unset env <key>"))?.to_string(),
             ));
         }
         Ok(Edit::Unset(key))
@@ -468,7 +468,7 @@ impl ServiceConfig {
         })
     }
 
-    /// `opencode service get [<key> [<name>]]`. Without a key: the config as JSON without the
+    /// `agentxcode service get [<key> [<name>]]`. Without a key: the config as JSON without the
     /// password and with the route hidden. `get password` creates the password when missing.
     pub fn get(&self, key: Option<&str>, name: Option<&str>) -> Result<String, Error> {
         let Some(key) = key else {
@@ -481,7 +481,7 @@ impl ServiceConfig {
         };
         let key = Key::parse(key)?;
         if key != Key::Env && name.is_some() {
-            return Err(invalid(format!("Usage: opencode service get {}", key.name())));
+            return Err(invalid(format!("Usage: agentxcode service get {}", key.name())));
         }
         if key == Key::Password {
             return self.password(None);

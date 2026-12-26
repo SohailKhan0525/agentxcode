@@ -612,9 +612,16 @@ mod tests {
                     color: options["color"].as_bool().unwrap(),
                     width: options["width"].as_u64().unwrap() as usize,
                 };
+                // Only the summary heading and footer differ from the upstream TypeScript fixture.
+                let output = case["output"].as_str().unwrap();
+                let expected = if options.models || options.tools || options.cost {
+                    output.to_owned()
+                } else {
+                    output.replacen("opencode stats", "agentxcode stats", 1).replacen("opencode.ai", "agentxcode", 1)
+                };
                 assert_eq!(
                     render_stats(&stats, &options, &palette, time::UTC),
-                    case["output"].as_str().unwrap(),
+                    expected,
                     "{} / {} / color {} / COLORFGBG {}",
                     case["stats"],
                     case["name"],

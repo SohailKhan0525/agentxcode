@@ -674,7 +674,7 @@ async fn points_an_illegal_instruction_at_the_cpu_requirements() {
     let command = ["sh", "-c", "kill -ILL $$"].map(OsString::from).to_vec();
     let error = run(&fixture.options(command)).await.unwrap_err().to_string();
     assert!(error.starts_with("Server process terminated by SIGILL. "), "{error}");
-    assert!(error.contains("#illegal-instruction-at-startup"), "{error}");
+    assert!(error.contains("this CPU may be too old for the agentxcode server"), "{error}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -1462,7 +1462,7 @@ fn the_manager_asks_before_a_project_typescript_plugin_runs() {
     walked(&harness, &tui.plugins.scripts.borrow().clone().unwrap());
     let toast = tui.toasts.current().unwrap();
     assert_eq!(toast.title.as_deref(), Some(&*format!("Plugin needs approval: {}", dir.display())));
-    assert!(toast.message.contains("TypeScript code in opencode's JS host"), "{}", toast.message);
+    assert!(toast.message.contains("TypeScript code in agentxcode's JS host"), "{}", toast.message);
     tui.toasts.dismiss();
     tui.keymap.dispatch("plugins.list", None);
     app.advance(Duration::from_millis(16));

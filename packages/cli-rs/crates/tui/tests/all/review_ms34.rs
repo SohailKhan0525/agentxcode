@@ -217,7 +217,6 @@ fn mount(route: Route, args: Args, config: Value) -> Harness {
     let h = Harness { app, tui, server };
     let local = h.tui.local.clone();
     h.wait("the catalog", || local.catalog_ready() && !local.agents().is_empty());
-    local.load_usage(false);
     h
 }
 

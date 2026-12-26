@@ -282,7 +282,9 @@ fn integration_commands_keep_non_hosted_methods() {
     assert!(!kit.app.text().contains("OpenCode Go"));
     assert!(kit.app.text().contains("Google AI plan"));
     kit.app.press("up");
-    kit.wait_for("Zed");
+    // The last selectable integration is Acme. Zed only supports an unset environment variable.
+    let screen = kit.wait_for("┃ ✓ Acme");
+    assert!(screen.contains("$ACME_KEY") && !screen.contains("Zed"), "{screen}");
 
     let open_with = |mode: &'static str, keys: &[&str], text: &str, fixture: &str| {
         let kit = Kit::with(integrations(), mode);
