@@ -1,10 +1,14 @@
-# AgentXCode 5.4.0
+# AgentXCode 5.5.0
 
 This workspace builds two executables. `agentxcode` runs the Rust terminal interface with OpenTUI for rendering, input and animation. [`agentxcode-server`](crates/backend/src) runs the local Rust backend for sessions, providers and tools. The two communicate over authenticated loopback HTTP. The default service runs without Bun. The npm installer and Windows launcher use Node.js. Linux, macOS and Termux start Rust directly.
 
 Run `agentxcode doctor` or `agentxcode doctor --json` for a local security report. See [security checks and limits](../../release/npm/README.md#check-your-setup).
 
 List supported effort IDs with `agentxcode models --variants`. Pick a level with `/variant` and check it locally with `/modelinfo`. See [model identity and request limits](../../release/npm/README.md#choose-a-model-and-variant) for the differences between selected effort and provider defaults, concurrency settings and service-local pauses.
+
+## Local service features
+
+[Automations, worktrees and pairing](../../release/npm/README.md#automations-worktrees-and-pairing) run in the Rust service. The terminal already had the dialogs. Version 5.5 adds the missing APIs, a text-only scheduler and private one-time links. Open a project with Git installed to create a detached worktree. Existing sessions, tool approvals and model selection still use the AgentXCode profile.
 
 ## Start a session
 

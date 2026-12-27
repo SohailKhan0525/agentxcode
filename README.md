@@ -1,6 +1,6 @@
 # AgentXCode
 
-AgentXCode is a terminal coding assistant based on [OpenCode v2.6.7](https://github.com/anomalyco/opencode/tree/e78283a2217c8c7501c5b45a4687ab1781f8e8c2). **Version 5.4.0** runs the terminal and backend locally in two native executables. It keeps the OpenTUI interface, responsive ASCII AGENTXCODE home screen, shortcuts and approval prompts.
+AgentXCode is a terminal coding assistant based on [OpenCode v2.6.7](https://github.com/anomalyco/opencode/tree/e78283a2217c8c7501c5b45a4687ab1781f8e8c2). **Version 5.5.0** runs the terminal and backend locally in two native executables. It keeps the OpenTUI interface, responsive ASCII AGENTXCODE home screen, shortcuts and approval prompts.
 
 ## Install or update
 
@@ -15,9 +15,23 @@ agentxcode --standalone
 
 The [npm package](https://www.npmjs.com/package/@agent-qofeno/agentx-cli) installs the matching Rust client and server. The installer checks both downloads against pinned SHA-256 hashes. Desktop builds target glibc Linux x64 and ARM64, macOS 13+ Intel and Apple silicon, and Windows x64. Android Termux builds target ARM64 and x86_64. See [setup, offline installation and upgrades](release/npm/README.md).
 
-**Upgrading from 5.0.0** brings a new local Rust service and session store. [Export important sessions first](#keep-opencode-and-agentxcode-separate). Versions 5.1 through 5.3 use the same native session format. If a previous service is running, stop it with the updated `agentxcode service stop` before starting a new session. Node.js handles npm installation and the Windows launcher. Linux, macOS and Termux installations launch Rust directly. OpenTUI renders the interface. TypeScript tooling and optional plugin code remain in the source tree.
+**Upgrading from 5.0.0** brings a new local Rust service and session store. [Export important sessions first](#keep-opencode-and-agentxcode-separate). Versions 5.1 through 5.4 use the same native session format. If a previous service is running, stop it with the updated `agentxcode service stop` before starting a new session. Node.js handles npm installation and the Windows launcher. Linux, macOS and Termux installations launch Rust directly. OpenTUI renders the interface. TypeScript tooling and optional plugin code remain in the source tree.
 
-## New in 5.4
+## New in 5.5
+
+The Rust service now handles the three dialogs that previously returned a 404 or “Unknown endpoint”. After updating, finish active tasks, run `agentxcode service stop` once and reopen `agentxcode`.
+
+| Command | What to do |
+| --- | --- |
+| `/automations` | Review paused drafts. Create one with `/automation in 30m \| Summarize this conversation`. Press Space to enable it. Each run can use paid tokens or credits. |
+| `/worktrees` | Open a Git repository, press Ctrl+A to name a detached checkout, then submit a prompt in it. |
+| `/pair` | Open a private, five-minute link once on this device. Browsers show a read-only status snapshot. Trusted API clients can request temporary control. |
+
+[Linux startup measurements for 5.5](FORK.md#agentxcode-550-compared-with-540) include median time to the banner and startup memory.
+
+[Scheduling, worktree safety and pairing instructions](release/npm/README.md#automations-worktrees-and-pairing) explain what works offline and when a provider request is sent.
+
+## Changes in 5.4
 
 The terminal, backend, transitions and provider requests use Rust. [See the implementation breakdown and startup measurements](FORK.md#variants-startup-and-provider-limits-in-54).
 

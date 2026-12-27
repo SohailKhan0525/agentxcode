@@ -118,6 +118,23 @@ The previous installation's settings, credentials and sessions remain on disk. N
 
 The preview supports local and direct provider configuration, ChatGPT browser registration, API keys, streaming, session history and transfers, approved project tools, Plan and Build, Markdown skills and commands, and the worker commands. It does not implement the full upstream service. MCP configuration edits are separate from server execution. Third-party server plugins, general OAuth and device login, persistent terminals, long-running jobs, voice, full compaction, file rollback and some delegated CLI commands remain incomplete. Worker results stay in the current transcript. Workers are text-only and cannot independently edit projects. The older service's source remains available for compatibility work.
 
+## Rust service routes in 5.5
+
+Three dialogs in the terminal had no corresponding implementation in the native service. Pair displayed a generic server information error when issuing the code failed. This release adds the following handlers without deleting sessions, models, providers or Git branches.
+
+| Area | Added behavior | Boundaries |
+| --- | --- | --- |
+| [Automations](packages/cli-rs/crates/backend/src/automation.rs) | List, create, read, change, pause, resume, manually dispatch and delete timers under `/api/experimental/automation`. The `/automation` terminal command creates a paused draft. | One-time, interval and numeric cron triggers. The service must be running. Prompts use session history and may incur provider charges. No unattended shell, tools, code or event watchers. |
+| [Worktrees](packages/cli-rs/crates/backend/src/worktree.rs) | List, refresh, create and remove local Git checkouts under `/api/worktree`. Move eligible sessions inside one project and recover a missing checkout. | Detached checkouts, local refs and AgentXCode-owned storage. No checkout hooks, credential helpers, remotes or projects requiring executable filters. |
+| [Git review](packages/cli-rs/crates/backend/src/vcs.rs) | Branch lookup, base selection, status, working, branch and committed diffs, and bounded image previews. | Private paths and linked files are excluded from previews. Oversized comparisons require Git. |
+| [Pair](packages/cli-rs/crates/backend/src/pair.rs) | `POST /api/pair` issues a one-use link. Browser redemption displays local status. A compatible local API client can obtain service access. | Loopback only, five minutes to redeem and up to one hour for a client session. Restarting the service clears both. No cross-device pairing, public listener or remote dashboard. |
+
+The local scheduler saves prompts in `rust-automations.json` in the AgentXCode data directory. It binds the destination to the selected session, provider, model and connection. The private file contains prompt text in cleartext. Each timer slot is claimed before dispatch. If delivery fails, the schedule pauses for review. A provider error after acceptance appears in the session. The timer records dispatch separately from the model's result.
+
+Release checks exercise [a local model fixture](release/automation.py), [a disposable Git repository](release/projects.py), [one-use links and replay rejection](release/pair.py) and [40-column terminal dialogs](release/termux/smoke.py). No paid provider credentials are required.
+
+The same file-extension count used in 5.4 gives **14,691,166 Rust bytes out of 17,236,759 source bytes (85.23%)** under `packages/cli-rs` and `release/npm` at [the 5.5 server commit](https://github.com/SohailKhan0525/agentxcode/commit/b690101dc5cbfc7d4beac69f840546fc14f26e93). This percentage describes the native workspace and installer only. The rest of the repository includes the upstream site, applications, SDKs and documentation.
+
 ## Variants, startup and provider limits in 5.4
 
 ### What changed
@@ -187,6 +204,17 @@ The native Linux x86-64 debug client from [the build at b2cec66](https://github.
 Model discovery with the placeholder key returned 81 OpenAI choices and no excluded provider IDs. A separate end-to-end test ran the Rust client against a temporary local OpenAI-compatible server without a key, listed its model, sent a prompt and read back the expected streamed answer. The server used a scripted reply. No paid model request was made. These checks exercise startup, discovery, layout and input. They do not establish paid account access, native Android support, Windows or macOS behavior, or the result of every upstream parity test.
 
 ## Linux startup measurements
+
+### AgentXCode 5.5.0 compared with 5.4.0
+
+I ran the [Linux terminal benchmark](release/benchmark.py) in a 95×27 pseudo-terminal on one Linux x64 host with isolated profiles and no provider calls. The installed clients and servers came from their release builds. I ran the versions in the order 5.5, 5.4, 5.4, 5.5 with one warmup and 11 measured launches per batch. The table combines 22 samples per version. RSS sums the processes visible at the footer and may double-count shared pages.
+
+| Version | Median banner | p90 banner | Median footer | Median RSS | p90 RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 5.4.0 | 29.37 ms | 51.06 ms | 29.66 ms | 49.24 MiB | 49.58 MiB |
+| 5.5.0 | 28.38 ms | 36.96 ms | 28.52 ms | 49.55 MiB | 49.99 MiB |
+
+The median banner appeared about 1 ms sooner and median startup RSS rose 0.31 MiB. Small timing differences can reflect host load. These samples measure an empty standalone terminal. Git operations, active schedules, device performance and inference latency require separate tests.
 
 ### AgentXCode 5.4.0 compared with 5.3.0
 
