@@ -222,6 +222,18 @@ struct StepUsage {
     cache_hit_percent: Option<f64>,
 }
 
+fn step_usage(
+    tokens: &opencode_api::generated::TokenUsageInfo,
+    metadata: Option<&opencode_api::generated::SessionMetadata>,
+) -> Option<StepUsage> {
+    let extra = opencode_store::messages::unclassified_tokens(metadata);
+    let total = tokens.input + tokens.output + tokens.reasoning + tokens.cache.read + tokens.cache.write + extra as f64;
+    let cache_hit_percent = (tokens.cache.read > 0.0)
+        .then(|| opencode_tui_ui::locale::cache_hit_percent(tokens.input, tokens.cache.read, tokens.cache.write))
+        .flatten();
+    (total.is_finite() && total >= 1.0).then_some(StepUsage { tokens: total as u64, cache_hit_percent })
+}
+
 /// What one message or event produced.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Output {
@@ -498,6 +510,33 @@ impl Transcript {
         let mut output = Output::default();
         for message in messages {
             output.extend(self.message(message, render));
+        }
+        // A saved response has the same token metadata as the live step.
+        for message in messages.iter().rev() {
+            match message {
+                SessionMessageInfo::Compaction(SessionMessageCompaction::Completed(_)) => break,
+                SessionMessageInfo::Assistant(reply) if reply.tokens.is_some() => {
+                    self.last_usage =
+                        reply.tokens.as_ref().and_then(|tokens| step_usage(tokens, reply.metadata.as_ref()));
+                    if let Some(usage) = self.last_usage {
+                        output.extend(Output {
+                            patch: Some(Patch {
+                                usage: Some(Some(Usage {
+                                    tokens: usage.tokens,
+                                    percent: None,
+                                    cache_hit_percent: usage.cache_hit_percent,
+                                    cost: self.session_cost.or(self.fallback_cost),
+                                })),
+                                step_usage: true,
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        });
+                    }
+                    break;
+                }
+                _ => {}
+            }
         }
         self.link = Link::Connected;
         output.extend(Output::patch(active, if active { "assistant responding" } else { "" }));
@@ -1179,17 +1218,8 @@ impl Transcript {
             }
             V2Event::SessionStepEnded(ended) => {
                 let data = &ended.data;
-                let tokens = &data.tokens;
-                let total = tokens.input + tokens.output + tokens.reasoning + tokens.cache.read + tokens.cache.write;
-                let cache_hit = (tokens.cache.read > 0.0)
-                    .then(|| {
-                        opencode_tui_ui::locale::cache_hit_percent(tokens.input, tokens.cache.read, tokens.cache.write)
-                    })
-                    .flatten();
                 let quiet = self.flush_quiet(data.assistant_message_id.as_str());
-                let total_tokens = total as u64;
-                let step_usage = (total.is_finite() && total_tokens > 0)
-                    .then_some(StepUsage { tokens: total_tokens, cache_hit_percent: cache_hit });
+                let step_usage = step_usage(&data.tokens, ended.metadata.as_ref());
                 if data.cost.is_finite() && data.cost > 0.0 {
                     let sum = self.fallback_cost.unwrap_or(0.0) + data.cost;
                     if sum.is_finite() {
@@ -2234,6 +2264,21 @@ mod tests {
         transcript.begin_replay();
         let restored = [(EntryKind::User, "one".into()), (EntryKind::User, "two".into())];
         assert_eq!(texts(&transcript.replayed(&[], true)), restored);
+    }
+
+    #[test]
+    fn unclassified_tokens_match_after_a_reconnect() {
+        let tokens = json!({"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}});
+        let metadata = json!({"agentxcodeUnclassifiedTokens":17});
+        let row = message(json!({"id":"msg_a","type":"assistant","tokens":tokens,"metadata":metadata,"content":[]}));
+        let mut transcript = Transcript::new("ses_1", true, false, true, None);
+        let mut step =
+            event("session.step.ended", json!({"assistantMessageID":"msg_a","finish":"stop","cost":0,"tokens":tokens}));
+        let V2Event::SessionStepEnded(ended) = &mut step else { unreachable!() };
+        ended.metadata = Some(serde_json::from_value(metadata).unwrap());
+        let count = |output: Output| output.patch.unwrap().usage.unwrap().unwrap().tokens;
+        assert_eq!(count(transcript.event(&step)), 17);
+        assert_eq!(count(transcript.hydrate(&[row], false)), 17);
     }
 
     /// With tools hidden, text (including a running reply from a list) waits for its step, and a tool message stays

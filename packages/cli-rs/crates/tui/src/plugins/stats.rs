@@ -28,7 +28,22 @@ struct State {
     mounts: Cell<usize>,
     /// The request whose reply the route waits for.
     request: Cell<Option<RequestId>>,
-    stats: RefCell<Option<Result<SessionStatsInfo, String>>>,
+    stats: RefCell<Option<Result<Report, String>>>,
+}
+
+struct Report {
+    stats: SessionStatsInfo,
+    total: f64,
+}
+
+// Native responses can include a remainder outside the five legacy categories.
+// Read it before the typed decoder discards unknown fields.
+fn report(reply: Result<serde_json::Value, String>) -> Result<Report, String> {
+    let raw = reply?;
+    let extra = raw["data"]["tokens"]["unclassified"].as_u64().unwrap_or_default();
+    let stats: SessionStatsInfo = data(Ok(raw))?;
+    let total = super::sidebar_context::total_tokens(&stats.tokens, extra);
+    Ok(Report { stats, total })
 }
 
 fn setup(setup: &mut abi::Setup) -> Result<(), String> {
@@ -59,7 +74,7 @@ fn setup(setup: &mut abi::Setup) -> Result<(), String> {
             *mounted.stats.borrow_mut() = None;
             match host.try_fetch(request()) {
                 Ok(id) => mounted.request.set(Some(id)),
-                Err(error) => *mounted.stats.borrow_mut() = Some(data(Err(error))),
+                Err(error) => *mounted.stats.borrow_mut() = Some(Err(error)),
             }
             return Handled::Pass;
         }
@@ -86,7 +101,7 @@ fn setup(setup: &mut abi::Setup) -> Result<(), String> {
     setup.on_reply(move |_, id, reply| {
         if state.request.get() == Some(id) {
             state.request.set(None);
-            *state.stats.borrow_mut() = Some(data(reply));
+            *state.stats.borrow_mut() = Some(report(reply));
         }
     });
     Ok(())
@@ -144,16 +159,12 @@ fn full() -> Layout {
     Layout { width: Some(Width::Percent(100.0)), ..Layout::default() }
 }
 
-fn poster(read: &dyn Read, stats: &SessionStatsInfo) -> Node {
+fn poster(read: &dyn Read, report: &Report) -> Node {
+    let stats = &report.stats;
     let (columns, rows) = read.info().size;
     let width = (i64::from(columns) - 8).clamp(12, 110) as u16;
     let compact = rows < 38;
-    let tokens = stats.tokens.input
-        + stats.tokens.output
-        + stats.tokens.reasoning
-        + stats.tokens.cache.read
-        + stats.tokens.cache.write;
-    let total = number(tokens);
+    let total = number(report.total);
     let mut children = Vec::new();
     let title =
         vec![bold("agentxcode / stats", "text.base"), text(dates(stats.range.from, stats.range.to), "text.muted")];
@@ -287,6 +298,20 @@ fn dates(from: f64, to: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_stats_poster_keeps_tokens_without_a_provider_breakdown() {
+        let mut reply = serde_json::json!({"data":{
+            "range":{"from":0,"to":1},"sessions":1,"subagents":0,"prompts":1,"steps":1,
+            "tokens":{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0},"unclassified":17},
+            "cost":0,"tools":{"mode":"none"},"activeDays":1,"streak":1,"activity":[],"models":[]
+        }});
+        assert_eq!(report(Ok(reply.clone())).unwrap().total, 17.0);
+        reply["data"]["tokens"]["input"] = 11.into();
+        assert_eq!(report(Ok(reply.clone())).unwrap().total, 28.0);
+        reply["data"]["tokens"].as_object_mut().unwrap().remove("unclassified");
+        assert_eq!(report(Ok(reply)).unwrap().total, 11.0);
+    }
 
     #[test]
     fn number_like_intl_compact() {

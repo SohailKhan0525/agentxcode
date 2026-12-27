@@ -14,7 +14,7 @@ The hosted provider IDs are opencode and opencode-go. Neither appears in the con
 
 ## Usage and recovery
 
-The context dialog displays session totals including cache reads and writes, reasoning and tokens a provider did not classify. Live and saved replies include that remainder in the context indicator. The noninteractive client uses a delivered prompt's own recorded outcome if an earlier queued execution failed. Command failure logs omit raw error chains and Unix log files are private.
+The context dialog displays session totals including cache reads and writes, reasoning and tokens a provider did not classify. Live and saved replies include that remainder in the context indicator, the expanded message footer, Mini and the stats poster. The noninteractive client uses a delivered prompt's own recorded outcome if an earlier queued execution failed. Command failure logs omit raw error chains and Unix log files are private.
 
 The native client no longer automatically loads hosted workspace limits on selection. It keeps the explicit /usage command and displays budgets that name a supported model. The former gateway-wide allowance, subscription meters, Console billing links, renewal actions, daily upgrade dialog and animated promotion were removed. A live free-limit failure still restores an empty prompt and offers /connect and /models. Legacy subscription failures show the ordinary provider error. No error metadata can produce a hosted billing action.
 

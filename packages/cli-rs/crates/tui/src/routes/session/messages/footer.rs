@@ -117,6 +117,7 @@ struct Step {
     tools: Vec<(String, String)>,
     new_tokens: f64,
     cached: f64,
+    unclassified: f64,
     cache_hit: String,
     total: f64,
     reuse_drop: Option<f64>,
@@ -182,6 +183,7 @@ impl TurnUsage {
             .filter_map(|key| cx.assistant(*key))
             .filter_map(|message| {
                 let tokens = message.tokens.as_ref()?;
+                let unclassified = opencode_store::messages::unclassified_tokens(message.metadata.as_ref()) as f64;
                 let total = total(message);
                 if total == 0.0 {
                     return None;
@@ -209,7 +211,8 @@ impl TurnUsage {
                     } else {
                         Vec::new()
                     },
-                    new_tokens: total - tokens.cache.read,
+                    new_tokens: total - tokens.cache.read - unclassified,
+                    unclassified,
                     cached: tokens.cache.read,
                     cache_hit: cache_hit_percent(tokens.input, tokens.cache.read, tokens.cache.write)
                         .map_or_else(|| "—".to_owned(), format_percent),
@@ -239,11 +242,14 @@ impl UsageInner {
             .map(|step| step.cache_hit.as_str())
             .filter(|hit| !hit.is_empty() && *hit != "—")
             .map_or_else(String::new, |hit| format!(" ({hit})"));
+        let unclassified = latest
+            .filter(|s| s.unclassified > 0.0)
+            .map_or_else(String::new, |s| format!(" · {} unclassified", locale(s.unclassified)));
         let mut spans = vec![
             Span::raw(if self.expanded.get() { "- " } else { "+ " }),
             Span::raw("Tokens"),
             Span::raw(format!(
-                ": {} {} · latest: {} new · {} cached{latest_hit} · {} total",
+                ": {} {} · latest: {} new · {} cached{latest_hit}{unclassified} · {} total",
                 steps.len(),
                 if steps.len() == 1 { "step" } else { "steps" },
                 locale(latest.map_or(0.0, |step| step.new_tokens)),
@@ -314,6 +320,12 @@ impl UsageInner {
                     ),
                 ],
             ));
+            if step.unclassified > 0.0 {
+                line.add(
+                    &Text::new(&self.app, format!("{} unclassified tokens", locale(step.unclassified)))
+                        .fg(theme.text.muted),
+                );
+            }
             if !step.tools.is_empty() {
                 let name_width = step.tools.iter().map(|(name, _)| name.chars().count()).max().unwrap_or(0) + 2;
                 let tools = View::new(&self.app).column().padding_edge(Edge::Left, 2);
@@ -356,10 +368,20 @@ impl UsageInner {
 }
 
 pub fn total(message: &SessionMessageAssistant) -> f64 {
-    message
-        .tokens
-        .as_ref()
-        .map_or(0.0, |tokens| tokens.input + tokens.output + tokens.reasoning + tokens.cache.read + tokens.cache.write)
+    let other = opencode_store::messages::unclassified_tokens(message.metadata.as_ref());
+    message.tokens.as_ref().map_or(other as f64, |tokens| crate::plugins::sidebar_context::total_tokens(tokens, other))
+}
+
+#[test]
+fn step_total_includes_uncategorized_usage() {
+    let mut message = SessionMessageAssistant {
+        metadata: Some([("agentxcodeUnclassifiedTokens".to_owned(), serde_json::json!(17))].into()),
+        tokens: Some(Default::default()),
+        ..Default::default()
+    };
+    assert_eq!(total(&message), 17.0);
+    message.tokens.as_mut().unwrap().output = 12.0;
+    assert_eq!(total(&message), 29.0);
 }
 
 pub fn cache_reuse_drop(previous: Option<&CacheUsage>, current: &CacheUsage) -> Option<f64> {
