@@ -515,11 +515,15 @@ fn another_terminals_stash_shows_and_pops_first() {
 // prompt, instead of losing it.
 #[test]
 fn a_pop_whose_prompt_went_meanwhile_stashes_the_entry_again() {
-    let setup = Setup::new();
-    setup.app.type_text("kept");
-    setup.dispatch("prompt.stash");
-    let stashed = setup.wait_stash_file(|file| file.contains("\"kept\""));
-    let state = setup.home.path().join("state");
+    // Start with an already loaded entry. A file write alone does not mean the
+    // preceding save callback has left the paste queue. Its timestamp must also
+    // differ from the new one even when both operations fit in a millisecond.
+    let home = opencode_util::temp::TempDir::new().unwrap();
+    let state = home.path().join("state");
+    ts_stash(&state, "kept");
+    let setup = Setup::with(home, Info::default(), false);
+    assert!(setup.app.wait_until(WAIT, || !setup.tui.prompt.stash.is_empty()));
+    let stashed = setup.stash_file();
     let file = state.join("prompt-stash.jsonl").to_string_lossy().into_owned();
     let lock = opencode_local::lock::acquire(&state.join("locks"), &file, &Default::default()).unwrap();
     setup.dispatch("prompt.stash.pop");

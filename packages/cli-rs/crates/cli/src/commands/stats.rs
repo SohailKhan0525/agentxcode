@@ -284,6 +284,7 @@ fn render_usage(
     let mut cost = render_cost(stats);
     if extra > 0.0 {
         cost.push(row("unclassified", &format_number(extra)));
+        cost.push(row("total", &count(total_tokens, "token")));
     }
     let sections = [
         (options.cost, cost),
@@ -676,6 +677,10 @@ mod tests {
         };
         let text = render_usage(&stats, &options, &Palette::from_colorfgbg(None), time::UTC, &raw);
         assert!(text.contains("871 tokens") && text.contains("unclassified") && text.contains("659"), "{text}");
+        stats.tokens.input = 29.0;
+        let options = RenderOptions { models: false, cost: false, ..options };
+        let summary = render_usage(&stats, &options, &Palette::from_colorfgbg(None), time::UTC, &raw);
+        assert!(summary.contains("900 tokens"), "{summary}");
     }
 
     #[test]

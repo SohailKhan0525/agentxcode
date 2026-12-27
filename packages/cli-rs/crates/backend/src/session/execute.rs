@@ -311,6 +311,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_total_only_round_and_a_detailed_round_keep_their_separate_counts() {
+        let mut usage = Usage { total: 17, ..Default::default() };
+        usage.add(Usage { input: 11, output: 5, cache_read: 3, cache_write: 1, reasoning: 2, total: 22 });
+        let mut info = json!({"metadata":{"label":"keep"}});
+        usage.record(&mut info);
+        assert_eq!(info["tokens"], json!({"input":11,"output":5,"reasoning":2,"cache":{"read":3,"write":1}}));
+        assert_eq!(info["metadata"][UNCLASSIFIED], 17);
+        usage.record(&mut info);
+        assert_eq!(info["tokens"]["cache"]["read"], 6);
+        assert_eq!(info["metadata"][UNCLASSIFIED], 34);
+        assert_eq!(info["metadata"]["label"], "keep");
+    }
+
+    #[test]
     fn ordinal_counts_only_the_same_kind_of_fragment() {
         let mut output = Output { mid: "msg_test".into(), content: vec![], partial: None, usage: Usage::default() };
         output.content =
