@@ -160,9 +160,20 @@ impl Startup {
         self.new_session_id.borrow_mut().get_or_insert(id);
     }
 
-    /// Parse `--model` as `provider/model`.
-    pub fn model(&self) -> Option<(String, String)> {
-        parse_model(self.args.model.as_deref()?)
+    /// Accept the same model references as `run` and `mini`.
+    pub fn model(&self) -> Option<opencode_api::generated::ModelRef> {
+        opencode_store::target::parse_model(self.args.model.as_deref()).ok().flatten()
+    }
+
+    /// A stale catalog or resumed session must never redirect an automatic prompt to a different choice.
+    pub(crate) fn selection_matches(&self, selection: Option<&crate::local::Selection>) -> bool {
+        if self.args.model.is_none() {
+            return true;
+        }
+        let (Some(requested), Some(selection)) = (self.model(), selection) else { return false };
+        selection.model.provider_id == requested.provider_id.0
+            && selection.model.model_id == requested.id
+            && requested.variant.as_deref().is_none_or(|id| selection.variant.as_deref().unwrap_or("default") == id)
     }
 }
 
@@ -181,8 +192,9 @@ pub fn env_route(value: &str) -> Option<Route> {
 
 /// Apply startup arguments after the first route mounts.
 pub fn run(tui: &Tui, continue_: bool) {
+    let requested = tui.startup.model();
     if let Some(model) = tui.startup.args.model.as_deref()
-        && parse_model(model).is_none()
+        && requested.is_none()
     {
         tui.toasts.show(
             ToastOptions::new(Variant::Warning, format!("Invalid model format: {model}"))
@@ -192,7 +204,8 @@ pub fn run(tui: &Tui, continue_: bool) {
     crate::dialogs::model::startup(
         &tui.local,
         tui.startup.args.agent.clone(),
-        tui.startup.model().map(|(provider, model)| Model::new(&provider, &model)),
+        requested.as_ref().map(|model| Model::new(&model.provider_id.0, &model.id)),
+        requested.and_then(|model| model.variant),
     );
     if tui.startup.resolving() && !tui.startup.args.skip_initial_loading {
         let timer = tui.app.set_timeout(
@@ -270,8 +283,8 @@ fn finish(tui: &Tui, session: Option<SessionInfo>) {
 
 /// `StartupLoading` shows only once `--continue` or `--fork` has resolved this long, so a fast lookup never flashes it.
 const LOADING_WAIT: Duration = Duration::from_millis(500);
-/// Once shown, it stays at least this long, saying "Finishing startup…" after the session is found.
-const LOADING_HOLD: Duration = Duration::from_millis(3000);
+/// Prevent flicker on a slow resume without covering an already usable session for seconds.
+const LOADING_HOLD: Duration = Duration::from_millis(125);
 
 /// The resolved session mounts: a loading indicator not shown yet never shows; one shown stays out its hold.
 fn settle_loading(tui: &Tui) {
@@ -279,6 +292,9 @@ fn settle_loading(tui: &Tui) {
         tui.app.cancel_timer(timer);
     }
     let Some(shown) = tui.startup.shown.get() else { return };
+    if !opencode_tui_ui::motion::enabled(tui.config().info.animations) || !opencode_tui_ui::motion::running() {
+        return hide_loading(tui);
+    }
     let Some(left) = (shown + LOADING_HOLD).checked_duration_since(tui.app.now()).filter(|left| !left.is_zero()) else {
         return hide_loading(tui);
     };
@@ -338,8 +354,19 @@ pub(crate) fn restyle_loading(tui: &Tui) {
     tui.app.request_redraw();
 }
 
-/// `Model.parse`: the provider before the first `/`, the model after it; both must be present.
-fn parse_model(value: &str) -> Option<(String, String)> {
-    let (provider, model) = value.split_once('/')?;
-    (!provider.is_empty() && !model.is_empty()).then(|| (provider.to_owned(), model.to_owned()))
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn automatic_prompt_requires_the_requested_model_and_variant() {
+        let startup = Startup::new(Args { model: Some("p/family/model#high".into()), ..Args::default() });
+        let mut choice = crate::local::Selection { model: Model::new("p", "family/model"), variant: None };
+        assert!(!startup.selection_matches(None));
+        assert!(!startup.selection_matches(Some(&choice)));
+        choice.variant = Some("high".into());
+        assert!(startup.selection_matches(Some(&choice)));
+        choice.model.provider_id = "other".into();
+        assert!(!startup.selection_matches(Some(&choice)));
+    }
 }

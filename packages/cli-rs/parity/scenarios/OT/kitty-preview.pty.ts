@@ -30,7 +30,7 @@ export default definePty({
     await Bun.write(png, noise(1600, 1200))
   },
   steps: [
-    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|____ _____ _   _|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     { keys: paste(png), until: { screen: "[Image 1]" }, settle: 1500, checkpoint: "thumbnail" },
     // The thumbnail sits above `[Image 1]`, at the prompt's left.
     {

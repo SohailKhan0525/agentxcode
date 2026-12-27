@@ -890,11 +890,14 @@ impl Local {
 
     pub fn set_variant(&self, value: Option<&str>) {
         let Some(current) = self.selection() else { return };
+        let value = model_pref::normalize_variant(value);
+        // An account or catalog can change while the picker is open.
+        if value.is_some_and(|id| !self.variants().iter().any(|candidate| candidate == id)) {
+            self.toasts.show(ToastOptions::new(Variant::Warning, "Variant unavailable. Reopen /variants."));
+            return;
+        }
         if let Some(routed) = self.route() {
-            self.set_session_draft(
-                &routed,
-                Selection { variant: model_pref::normalize_variant(value).map(str::to_owned), ..current.clone() },
-            );
+            self.set_session_draft(&routed, Selection { variant: value.map(str::to_owned), ..current.clone() });
         }
         let model = current.model;
         self.state.borrow_mut().preference.variant.insert(model.key(), value.unwrap_or("default").to_owned());

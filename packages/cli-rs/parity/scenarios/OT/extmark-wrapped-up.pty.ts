@@ -16,7 +16,7 @@ export default definePty({
     routes: [{ path: "/api/fs/find", json: { location: { directory: "/tmp" }, data: [{ path: file, type: "file" }] } }],
   },
   steps: [
-    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|____ _____ _   _|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     { keys: "@file", until: { screen: "file.ts" }, settle: 600, checkpoint: "listed" },
     { keys: "\r", settle: 400, checkpoint: "picked" },
     // Left over the space after the mention.

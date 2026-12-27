@@ -15,7 +15,7 @@ export default definePty({
   server: { fallback: "tui" },
   cursor: true,
   steps: [
-    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|____ _____ _   _|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     // The late reply, as the terminal would send it, after setup's wait has ended.
     { keys: "\x1b[?2027;0$y", settle: 500 },
     { keys: "👍🏽", settle: 500, checkpoint: "typed" },

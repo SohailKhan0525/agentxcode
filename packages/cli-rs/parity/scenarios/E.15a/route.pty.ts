@@ -36,7 +36,7 @@ export default definePty({
     ],
   },
   steps: [
-    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|____ _____ _   _|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     { keys: "/diff", until: { screen: "/diff" }, settle: 300 },
     { keys: "\r", until: { screen: "≡ parser.ts" }, settle: 500, checkpoint: "open" },
     { keys: "]", settle: 500, checkpoint: "hunk" },
@@ -44,7 +44,7 @@ export default definePty({
     { keys: press(10, 5).replace("<0;", "<2;"), until: { screen: "Mark complete" }, settle: 300 },
     { keys: release(10, 5).replace("<0;", "<2;"), settle: 300, checkpoint: "menu" },
     { keys: "\r", until: { screen: "1/2" }, settle: 500, checkpoint: "complete" },
-    { keys: "q", until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, checkpoint: "home" },
+    { keys: "q", until: { screen: /(?:█▀▀█|____ _____ _   _|AGENTXCODE)/ }, settle: 500, checkpoint: "home" },
     // Ctrl+C on the empty prompt exits; a second press could land once the terminal is restored, as a SIGINT.
     { keys: "\x03", until: { exit: true } },
   ],

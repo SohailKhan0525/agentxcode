@@ -255,6 +255,34 @@ fn typing_edits_through_the_input_layer_and_enter_submits() {
 }
 
 #[test]
+fn narrow_variant_commands_stay_local_and_commit_the_choice_before_the_next_prompt() {
+    let setup = Setup::serving(session_route(), Vec::new(), 40);
+    setup.ready();
+    setup.app.type_text("/variant high");
+    setup.app.press("return");
+    setup.wait_for("p/m#high");
+    assert_eq!(setup.tui.local.variant().as_deref(), Some("high"));
+    setup.tui.toasts.dismiss();
+    setup.app.type_text("/modelinfo");
+    setup.app.press("return");
+    setup.wait_for("Selected model");
+    setup.wait_for("p/m#high");
+    setup.tui.toasts.dismiss();
+    setup.app.type_text("/variants");
+    setup.app.press("return");
+    setup.wait_for("Select variant");
+    setup.app.press("escape");
+    assert!(setup.requests("POST", "/prompt").is_empty());
+    assert!(setup.requests("POST", "/model").is_empty());
+    setup.app.type_text("hello");
+    setup.app.press("return");
+    let prompts = setup.wait_request("POST", "/prompt", 1);
+    assert_eq!(prompts[0]["text"], "hello");
+    let models = setup.requests("POST", "/model");
+    assert_eq!(models[0]["model"], json!({ "providerID": "p", "id": "m", "variant": "high" }));
+}
+
+#[test]
 fn queue_and_empty_submit_and_exit_words() {
     let setup = Setup::new(session_route());
     setup.ready();
@@ -495,7 +523,7 @@ fn drafts_survive_route_changes() {
     setup.ready();
     setup.app.type_text("unfinished");
     setup.tui.navigate(Route::Home);
-    setup.wait_for("###   #### #####");
+    setup.wait_for("____ _____ _   _");
     setup.tui.navigate(session_route());
     setup.ready();
     assert_eq!(setup.textarea().text(), "unfinished");

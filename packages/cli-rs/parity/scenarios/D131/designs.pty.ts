@@ -9,7 +9,7 @@ export default definePty({
   env: { OPENCODE_CLI_CONFIG_CONTENT: JSON.stringify({ debug: { devtools: false } }) },
   server: { fallback: "tui" },
   steps: [
-    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|____ _____ _   _|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     {
       keys: "\x10",
       until: { screen: "esc" },

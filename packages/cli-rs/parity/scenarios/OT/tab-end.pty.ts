@@ -9,7 +9,7 @@ export default definePty({
   rows: 30,
   ...home,
   steps: [
-    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|____ _____ _   _|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     { keys: paste("ab\tcd"), settle: 500, checkpoint: "pasted" },
     { keys: "\x1b[D", settle: 300 },
     { keys: "\x1b[B", settle: 300 },

@@ -10,7 +10,7 @@ export default definePty({
   rows: 30,
   ...home,
   steps: [
-    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|____ _____ _   _|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     { keys: "copy this text now", until: { screen: "copy this text now" }, settle: 200 },
     { keys: press(17, 17), settle: 50 },
     { keys: move(19, 17) + move(21, 17), settle: 300, checkpoint: "held" },

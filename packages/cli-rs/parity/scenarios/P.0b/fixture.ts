@@ -19,7 +19,7 @@ export async function install(root: string, config?: object) {
 
 // The home screen, once the Rust plugin's commands are listed.
 export const home: PtyStep[] = [
-  { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
+  { until: { screen: /(?:█▀▀█|____ _____ _   _|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
   { keys: "/p0brun", until: { screen: "Run a program" }, settle: 200, timeout: 30_000 },
   { keys: "\x1b", until: { gone: "Run a program" }, settle: 200 },
   { keys: "\x15", until: { gone: "/p0brun" }, settle: 200 },

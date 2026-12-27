@@ -712,16 +712,10 @@ pub fn show_after_sign_in(local: &Rc<Local>, integration: Option<String>) {
     local.dialogs.clear();
 }
 
-/// `DialogModel`'s `select`: selects the model, then offers its variants unless the current one still applies.
+/// Offer the variant picker even for a model with a saved or configured choice.
 pub fn choose(local: &Rc<Local>, model: &Model) {
     local.set(model, true);
-    let variants = local.variants();
-    let current = local.variant();
-    if current.is_some_and(|current| variants.contains(&current)) {
-        local.dialogs.clear();
-        return;
-    }
-    if !variants.is_empty() {
+    if local.current().as_ref() == Some(model) && !local.variants().is_empty() {
         crate::dialogs::variant::show(local);
         return;
     }
@@ -731,7 +725,9 @@ pub fn choose(local: &Rc<Local>, model: &Model) {
 /// Selects `model` and `variant` in one step, without the variant dialog.
 fn choose_variant(local: &Rc<Local>, model: &Model, variant: &str) {
     local.set(model, true);
-    local.set_variant(Some(variant));
+    if local.current().as_ref() == Some(model) {
+        local.set_variant(Some(variant));
+    }
     local.dialogs.clear();
 }
 
@@ -758,20 +754,26 @@ pub fn install(tui: &Rc<Tui>) {
         command("agent.list", crate::dialogs::agent::show).title("Switch agent").palette().slash(slash("agents", &[])),
         command("usage.show", crate::dialogs::usage::show).title("View usage").palette().slash(slash("usage", &[])),
         command("agent.cycle", |local| local.move_agent(1)).title("Agent cycle"),
-        command("variant.cycle", |local| local.cycle_variant()).title("Variant cycle").palette(),
-        command("variant.list", |local| {
+        command("model.info", crate::dialogs::variant::info)
+            .title("Show selected model and variant")
+            .palette()
+            .slash(slash("modelinfo", &[]).arguments()),
+        command("variant.cycle", |local| {
             if local.variants().is_empty() {
-                local.toasts.show(
-                    ToastOptions::new(Variant::Info, "The current model does not support any variants.")
-                        .title("No variants available"),
-                );
-                return;
+                crate::dialogs::variant::run(local, None);
+            } else {
+                local.cycle_variant();
             }
-            crate::dialogs::variant::show(local);
         })
-        .title("Switch model variant")
-        .palette_when(opentui::keymap::Condition::when(bind!(local, |local| !local.variants().is_empty())))
-        .slash(slash("variants", &["thinking", "effort"])),
+        .title("Variant cycle")
+        .palette(),
+        TuiCommand::new("variant.list", bind!(local, |local, input, _| crate::dialogs::variant::run(&local, input)))
+            .bind(Bind::Off)
+            .group("Agent")
+            .title("Switch model variant")
+            .description("Choose a variant or type its name")
+            .palette_when(opentui::keymap::Condition::when(bind!(local, |local| !local.variants().is_empty())))
+            .slash(slash("variants", &["variant", "thinking", "effort"]).arguments()),
         command("agent.cycle.reverse", |local| local.move_agent(-1)).title("Agent cycle reverse"),
     ];
     let names: Vec<String> = commands.iter().filter_map(|command| command.id.clone()).collect();
@@ -790,13 +792,13 @@ pub fn install(tui: &Rc<Tui>) {
 }
 
 /// Apply startup agent and model choices when their catalogs and saved preferences are available.
-pub fn startup(local: &Rc<Local>, agent: Option<String>, model: Option<Model>) {
+pub fn startup(local: &Rc<Local>, agent: Option<String>, model: Option<Model>, variant: Option<String>) {
     if agent.is_none() && model.is_none() {
         return;
     }
     local.startup_agent.replace(agent.clone());
     local.startup_model.replace(model.clone());
-    let pending = Rc::new(RefCell::new(Some((agent, model))));
+    let pending = Rc::new(RefCell::new(Some((agent, model, variant))));
     let listener: Rc<RefCell<Option<Disposer>>> = Rc::default();
     let apply = {
         let pending = pending.clone();
@@ -805,7 +807,7 @@ pub fn startup(local: &Rc<Local>, agent: Option<String>, model: Option<Model>) {
             if !local.ready() || !local.catalog_ready() || local.agents().is_empty() {
                 return;
             }
-            let Some((agent, model)) = pending.borrow_mut().take() else { return };
+            let Some((agent, model, variant)) = pending.borrow_mut().take() else { return };
             drop(listener.borrow_mut().take());
             if let Some(agent) = agent {
                 local.set_agent(&agent);
@@ -813,7 +815,17 @@ pub fn startup(local: &Rc<Local>, agent: Option<String>, model: Option<Model>) {
             // A session opened at startup keeps its own model; the flag still updates recents.
             match model {
                 Some(model) if local.route().is_some() => local.add_recent_valid(&model),
-                Some(model) => local.set(&model, true),
+                Some(model) => {
+                    local.set(&model, true);
+                    if local.current().as_ref() != Some(&model) {
+                        local.toasts.show(ToastOptions::new(
+                            Variant::Warning,
+                            "Requested model unavailable. Choose one with /models.",
+                        ));
+                    } else if let Some(id) = variant.as_deref() {
+                        local.set_variant(Some(id));
+                    }
+                }
                 None => {}
             }
         })

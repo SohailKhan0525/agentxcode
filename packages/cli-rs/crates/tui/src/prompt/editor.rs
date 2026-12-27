@@ -857,6 +857,16 @@ impl Inner {
         }
         // After the change that made it ready: a submit can navigate, which drops this prompt.
         tui.app.defer(bind!(self.this, |prompt, _| {
+            if let Some(tui) = prompt.tui.upgrade()
+                && tui.startup.args.prompt.as_deref() == Some(text.as_str())
+                && !tui.startup.selection_matches(tui.local.selection().as_ref())
+            {
+                tui.toasts.show(ToastOptions::new(
+                    Variant::Warning,
+                    "Prompt kept as a draft. Check /models and /variants before sending.",
+                ));
+                return;
+            }
             super::submit::submit(&prompt, delivery);
         }));
     }
@@ -885,7 +895,7 @@ impl Inner {
                     auto: tui.config().permissions == Permissions::Autoaccept,
                     model,
                     provider,
-                    variant: selection.model.as_ref().and_then(|model| model.variant.clone()),
+                    variant: catalog.variant_label(selection.model.as_ref()),
                     limit: tui.local.limit_label(),
                 }
             }

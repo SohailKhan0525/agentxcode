@@ -53,6 +53,13 @@ fn no_plugins_is_a_root_flag_of_its_own() {
 }
 
 #[test]
+fn variant_choices_parse_on_the_tui_and_models_commands() {
+    assert_eq!(parse(&["--model", "p/m#high"]).unwrap().cli.root.model.as_deref(), Some("p/m#high"));
+    assert!(command!(&["models", "--variants"], Command::Models { variants } => variants));
+    assert!(!command!(&["models"], Command::Models { variants } => variants));
+}
+
+#[test]
 fn prompt_has_a_short_flag() {
     assert_eq!(parse(&["-p", "hi"]).unwrap().cli.root.prompt.as_deref(), Some("hi"));
     assert_eq!(command!(&["mini", "-p", "hi"], Command::Mini(args) => args.prompt), Some("hi".to_string()));

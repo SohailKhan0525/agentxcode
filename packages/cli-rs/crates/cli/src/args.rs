@@ -323,6 +323,7 @@ pub static ROOT: Spec = Spec::new("opencode", "OpenCode command line interface")
         CONTINUE,
         SESSION,
         PROMPT,
+        Param::Flag(string("model", "Choose the initial provider/model or provider/model#variant").own()),
         NO_PLUGINS,
     ])
     .commands(&[
@@ -419,7 +420,9 @@ pub static ROOT: Spec = Spec::new("opencode", "OpenCode command line interface")
         Spec::new("doctor", "Check local security settings and storage permissions")
             .own()
             .params(&[Param::Flag(boolean("json", "Print results as JSON"))]),
-        Spec::new("models", "List all available models").globals(SERVER_FLAGS),
+        Spec::new("models", "List all available models").globals(SERVER_FLAGS).params(&[
+            Param::Flag(boolean("variants", "Include available provider/model#variant choices").own()),
+        ]),
         Spec::new("stats", "Show shareable usage statistics").globals(SERVER_FLAGS).params(&[
             Param::Flag(int("days", "Show the last N days; 0 means today").check(Check::AtLeast(0))),
             Param::Flag(int("year", "Show a calendar year").check(Check::Between(1970, 9999))),
@@ -636,6 +639,7 @@ pub struct RootArgs {
     pub continue_: bool,
     pub session: Option<String>,
     pub prompt: Option<String>,
+    pub model: Option<String>,
     /// `--no-plugins`: the TUI loads no external plugin.
     pub no_plugins: bool,
 }
@@ -672,7 +676,7 @@ pub enum Command {
     Mcp(McpArgs),
     Plugin(PluginArgs),
     Doctor { json: bool },
-    Models,
+    Models { variants: bool },
     Stats(StatsArgs),
     Mini(MiniArgs),
     Run(RunArgs),
@@ -1024,6 +1028,7 @@ impl Cli {
                 continue_: values.flag("continue"),
                 session: values.string("session"),
                 prompt: values.string("prompt"),
+                model: values.string("model"),
                 no_plugins: values.flag("no-plugins"),
             },
             _ => RootArgs::default(),
@@ -1109,7 +1114,7 @@ fn command(path: &[&str], v: &mut Values) -> Option<Command> {
             },
         }),
         ["doctor"] => Command::Doctor { json: v.flag("json") },
-        ["models"] => Command::Models,
+        ["models"] => Command::Models { variants: v.flag("variants") },
         ["stats"] => Command::Stats(StatsArgs {
             days: v.int("days").map(saturate),
             year: v.int("year").map(saturate),

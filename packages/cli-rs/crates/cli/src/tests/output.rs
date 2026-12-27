@@ -41,7 +41,12 @@ fn typescript_view(help: &str) -> String {
             flags.chain(subs)
         })
         .collect();
-    help.split_inclusive('\n').filter(|line| !own.iter().any(|own| strip(line).starts_with(own.as_str()))).collect()
+    let visible: String = help
+        .split_inclusive('\n')
+        .filter(|line| !own.iter().any(|own| strip(line).starts_with(own.as_str())))
+        .collect();
+    // `models --variants` is the sole local flag on a command with only global flags upstream.
+    visible.split("\n\n").filter(|section| strip(section) != "FLAGS").collect::<Vec<_>>().join("\n\n")
 }
 
 #[test]

@@ -24,7 +24,7 @@ export default definePty({
     await copyFile(path.join(parityRoot, "plugins/script-hello/tui.tsx"), path.join(directory, "tui.tsx"))
   },
   steps: [
-    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|____ _____ _   _|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     { until: { screen: /hello\s*$/m }, settle: 300, timeout: 30_000, checkpoint: "home" },
     { keys: "/hello", until: { screen: "Say hello" }, settle: 300 },
     { keys: "\r", until: { screen: "Hello from a plugin" }, settle: 300, checkpoint: "toast" },

@@ -16,7 +16,7 @@ export default definePty({
     await Bun.write(`${root}/work/img.png`, Buffer.from(png, "base64"))
   },
   steps: [
-    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|____ _____ _   _|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     { keys: "a ", settle: 300 },
     { keys: paste("img.png"), until: { screen: "[Image 1]" }, settle: 600 },
     // The same image again: both clients label it `[Image 1]` again.

@@ -23,6 +23,7 @@ todo = "warn"
 undocumented_unsafe_blocks = "deny"
 
 [workspace.dependencies]
+httpdate = "1"
 hyper = { version = "1", features = ["http1","server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"

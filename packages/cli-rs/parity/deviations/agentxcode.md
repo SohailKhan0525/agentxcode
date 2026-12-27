@@ -4,7 +4,7 @@ The fork keeps upstream commands, shortcuts, plugin identifiers, theme keys and 
 
 ## Opening and leaving the terminal
 
-The Rust home screen uses a two-tone ASCII AGENTXCODE wordmark. With 59 usable columns and 16 rows it fits on one line of letters. With 29 usable columns and 21 rows it stacks AGENT over XCODE. Otherwise a one-row name fits the remaining columns. Below ten rows the prompt gets the space. The notification width follows this layout. The exit summary reuses the same text. Mini keeps its compact splash and shows the AgentXCode command to continue.
+The Rust home screen draws an ASCII AGENTXCODE wordmark in the active theme's foreground and accent colors. It takes 62 usable columns and 16 rows to display the letters side by side. At 32 usable columns and 21 rows it stacks AGENT over XCODE. Smaller layouts use a single line or leave the space to the prompt when even that would clip. A single 720 ms highlight follows the terminal animation setting and stops when it finishes. Resizing and changing the theme redraw the mark without restarting the animation. The notification width follows this layout. The exit summary uses the same art or a compact name for narrow screens. Mini keeps its compact splash and shows the AgentXCode command to continue.
 
 Terminal titles, notices, approval text, setup instructions, help links, stats, restart and update messages use the fork's name. Theme labels use agentxcode and agentxcode-classic while preserving their stored keys. Spinner measurements cache the widest frame until the frames change. Reapplying an unchanged shimmer color preserves its animation clock.
 
@@ -20,7 +20,9 @@ The native client no longer automatically loads hosted workspace limits on selec
 
 The original scenarios and screens stay in place. Changed screens have their own references under
 `parity/fixtures/agentxcode`. These compare individual cells without the original deviation budget.
-Masks still cover variable data, including the randomized example that moved with the taller banner.
+Masks cover the randomized example and the rows occupied by the earlier hash-font logo. The shell
+tests compare the new lettering at its exact desktop and phone offsets and check the animation and
+reduced motion states.
 The working directory click follows the link down one row. The native subagent popup preserves its
 selection when filters change, so replay moves up to the parser child before opening the recorded session.
 

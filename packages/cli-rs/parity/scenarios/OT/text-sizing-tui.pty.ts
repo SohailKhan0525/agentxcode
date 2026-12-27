@@ -11,7 +11,7 @@ export default definePty({
   preface: "$ ls\r\nalpha  beta  gamma\r\n$ opencode\r\n",
   terminal: "kitty",
   steps: [
-    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000, checkpoint: "home" },
+    { until: { screen: /(?:█▀▀█|____ _____ _   _|AGENTXCODE)/ }, settle: 500, timeout: 30_000, checkpoint: "home" },
     // One Ctrl+C on the empty prompt exits; a second press could land once the terminal is restored, as a SIGINT.
     { keys: "\x03", until: { exit: true }, settle: 800, checkpoint: "exit" },
   ],

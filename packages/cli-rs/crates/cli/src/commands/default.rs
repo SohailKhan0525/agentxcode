@@ -18,6 +18,11 @@ use crate::help;
 use crate::output::Exit;
 
 pub fn run(context: &Context, args: &RootArgs) -> error::Result<()> {
+    if let Some(model) = args.model.as_deref()
+        && !matches!(opencode_store::target::parse_model(Some(model)), Ok(Some(_)))
+    {
+        opencode_util::bail!("Use --model provider/model or --model provider/model#variant.")
+    }
     // TS changes directory only for an explicit one.
     let directory = match &args.directory {
         // `opencode login` reads as a mistyped command more often than a directory, so answer with help, not ENOENT.
@@ -92,6 +97,7 @@ pub fn run(context: &Context, args: &RootArgs) -> error::Result<()> {
     let tui_args = Args {
         version: crate::help::VERSION.to_owned(),
         prompt: args.prompt.clone(),
+        model: args.model.clone(),
         new_session_id: session.as_ref().and_then(|(id, found)| (!found).then(|| id.clone())),
         session: session.as_ref().and_then(|(id, found)| found.then(|| id.clone())),
         local,

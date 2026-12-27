@@ -3,6 +3,58 @@
 use crate::local::Local;
 use crate::prelude::*;
 
+/// Render the pending selection locally, before any request or tool is sent.
+pub(super) fn info(local: &Rc<Local>) {
+    let Some(selection) = local.selection() else {
+        local.toasts.show(ToastOptions::new(Variant::Info, "Choose a model with /models."));
+        return;
+    };
+    let Some(model) = local.model_info(&selection.model) else {
+        local.toasts.show(ToastOptions::new(Variant::Warning, "Model unavailable. Choose another with /models."));
+        return;
+    };
+    let mut label = selection.model.key();
+    if let Some(variant) = selection.variant {
+        label.push('#');
+        label.push_str(&variant);
+    } else {
+        label.push_str(" · provider default");
+    }
+    if model.model_id != selection.model.model_id {
+        label.push_str(&format!(" · API model {}", model.model_id));
+    }
+    local.toasts.show(ToastOptions::new(Variant::Info, label).title("Selected model").duration(Duration::from_secs(7)));
+}
+
+/// With no argument, open the picker. With an argument, resolve it against
+/// the active catalog only. A typo must never become a billable prompt.
+pub(super) fn run(local: &Rc<Local>, input: Option<&str>) {
+    let variants = local.variants();
+    if variants.is_empty() {
+        local.toasts.show(
+            ToastOptions::new(Variant::Info, "This connection lists no variants for the current model. Try /models.")
+                .title("No variants available"),
+        );
+        return;
+    }
+    let value = input.unwrap_or_default().trim();
+    if value.is_empty() {
+        show(local);
+        return;
+    }
+    if value.eq_ignore_ascii_case("default") {
+        local.set_variant(None);
+    } else if let Some(id) = variants.iter().find(|id| id.eq_ignore_ascii_case(value)) {
+        local.set_variant(Some(id));
+    } else {
+        local
+            .toasts
+            .show(ToastOptions::new(Variant::Warning, "Unknown variant. Use /variants to see available choices."));
+        return;
+    }
+    info(local);
+}
+
 pub fn show(local: &Rc<Local>) {
     local.dialogs.replace(
         bind!(local, |local, cx| {

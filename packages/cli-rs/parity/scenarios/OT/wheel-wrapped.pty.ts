@@ -11,7 +11,7 @@ export default definePty({
   rows: 30,
   ...home,
   steps: [
-    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|____ _____ _   _|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     { keys: words, until: { screen: "w159" }, settle: 500, checkpoint: "typed" },
     { keys: wheelUp(40, 20), settle: 400, checkpoint: "wheel" },
     { keys: wheelUp(40, 20), settle: 400 },

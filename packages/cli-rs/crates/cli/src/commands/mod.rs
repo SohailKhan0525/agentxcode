@@ -36,6 +36,7 @@ pub fn run(context: &Context, cli: &Cli) -> error::Result<()> {
     let model = match &cli.command {
         Some(Command::Run(args)) => args.model.as_deref(),
         Some(Command::Mini(args)) => args.model.as_deref(),
+        None => cli.root.model.as_deref(),
         _ => None,
     };
     if model.and_then(|id| id.split_once('/')).is_some_and(|(id, _)| opencode_local::model_pref::is_hosted_provider(id))
@@ -60,7 +61,7 @@ pub fn run(context: &Context, cli: &Cli) -> error::Result<()> {
             }
             Err(opencode_service::delegate::exec(&command, args).into())
         }
-        Command::Models => models::run(context),
+        Command::Models { variants } => models::run(context, *variants),
         Command::Stats(args) => stats::run(context, args),
         Command::Mini(args) => mini::run(context, args),
         Command::Run(args) => run::run(context, args),

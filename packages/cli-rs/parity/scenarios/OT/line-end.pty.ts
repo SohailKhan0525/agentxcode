@@ -9,7 +9,7 @@ export default definePty({
   rows: 30,
   ...home,
   steps: [
-    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|____ _____ _   _|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     { keys: "\x10", until: { screen: "Search commands" }, settle: 500 },
     { keys: "abcdefghij".repeat(9), settle: 500, checkpoint: "typed" },
     { keys: "\x01", settle: 300, checkpoint: "start" },

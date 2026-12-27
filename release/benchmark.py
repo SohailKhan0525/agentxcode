@@ -71,7 +71,7 @@ def launch(binary, version, home, env):
             if b"\x1b[c" in chunk:
                 os.write(master, b"\x1b[?1;2c")
             text = ESCAPE.sub(b"", buf)
-            if banner is None and b"###   #### #####" in text:
+            if banner is None and (b"____ _____ _   _" in text or b"###   #### #####" in text):
                 banner = elapsed
             if banner and version in text:
                 break

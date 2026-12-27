@@ -1,7 +1,7 @@
 //! Exit summary and command to continue the last session.
 
 use crate::prelude::*;
-use crate::routes::home::{LOGO_LEFT, LOGO_RIGHT};
+use crate::routes::home::{FULL, LOGO_LEFT, LOGO_RIGHT};
 
 const RESET: &str = "\x1b[0m";
 const BOLD: &str = "\x1b[1m";
@@ -37,7 +37,7 @@ pub fn text(tui: &Tui) -> Option<String> {
     };
     let session = session.as_ref().map(|(title, id)| (title.as_str(), id.0.as_str()));
     let updated = tui.epilogue.updated_version.borrow().clone();
-    render(session, updated.as_deref(), &cli_name())
+    render(session, updated.as_deref(), &cli_name(), tui.app.size().0)
 }
 
 /// This client's executable name, so a command made with it reopens this client.
@@ -108,12 +108,13 @@ impl Console for Stdout {
     }
 }
 
-fn render(session: Option<(&str, &str)>, updated: Option<&str>, cli: &str) -> Option<String> {
+fn render(session: Option<(&str, &str)>, updated: Option<&str>, cli: &str, width: u16) -> Option<String> {
     if session.is_none() && updated.is_none() {
         return None;
     }
     let row = |label: &str, value: &str| format!("  {DIM}{label:<10}{RESET}{BOLD}{value}{RESET}");
-    let mut lines = wordmark("  ");
+    let mut lines =
+        if u32::from(width) >= FULL + 2 { wordmark("  ") } else { vec![format!("  {BOLD}AGENTXCODE{RESET}")] };
     lines.push(String::new());
     if let Some(version) = updated {
         lines.push(format!("  {DIM}Run {RESET}{BOLD}{cli}{RESET}{DIM} to use {RESET}{BOLD}{version}{RESET}"));
@@ -141,8 +142,17 @@ mod tests {
 
     #[test]
     fn the_session_title_cannot_write_escape_sequences() {
-        let text = render(Some(("x\x1b]52;c;cHduZWQ=\x07y\u{9b}", "ses_b")), None, "opencode").unwrap();
+        let text = render(Some(("x\x1b]52;c;cHduZWQ=\x07y\u{9b}", "ses_b")), None, "opencode", 80).unwrap();
         assert!(text.contains("\x1b[1mxy\x1b[0m"), "{text:?}");
+    }
+
+    #[test]
+    fn narrow_exit_does_not_wrap_the_desktop_art() {
+        let mobile = render(None, Some("1.2.3"), "agentxcode", 40).unwrap();
+        assert!(mobile.contains("AGENTXCODE"));
+        assert!(!mobile.contains(LOGO_LEFT[0]));
+        let desktop = render(None, Some("1.2.3"), "agentxcode", 80).unwrap();
+        assert!(desktop.contains(LOGO_LEFT[0]));
     }
 
     // The Windows console needs escape processing on until the write flushes; no other system takes that path.

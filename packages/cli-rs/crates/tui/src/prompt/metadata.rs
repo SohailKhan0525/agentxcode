@@ -90,6 +90,12 @@ impl Catalog {
         self.models.iter().find(|info| info.provider_id.as_str() == provider && info.id == model)
     }
 
+    pub fn variant_label(&self, choice: Option<&Choice>) -> Option<String> {
+        let choice = choice?;
+        let info = self.info(&choice.provider_id, &choice.model_id)?;
+        (!info.variants.is_empty()).then(|| choice.variant.clone().unwrap_or_else(|| "default".to_owned()))
+    }
+
     pub fn labels(&self, choice: Option<&Choice>) -> (String, String) {
         let Some(choice) = choice else { return ("No provider selected".into(), "Connect a provider".into()) };
         let provider = self
@@ -202,7 +208,7 @@ impl Row {
                     }
                     if let Some(variant) = layout.variant {
                         spans.extend([gap(), "·".fg(theme.text.muted), gap()]);
-                        spans.push(variant.fg(theme.text.feedback.warning.base).bold());
+                        spans.push(variant.fg(theme.text.formfield.focused).bold());
                     }
                     if let Some((limit, danger)) = layout.limit {
                         let color = if danger { theme.text.feedback.error.base } else { theme.text.muted };

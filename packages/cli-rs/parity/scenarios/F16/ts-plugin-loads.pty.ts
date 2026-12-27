@@ -30,7 +30,7 @@ export default definePty({
   },
   steps: [
     // TS shows "⋯ Finishing startup…" while it loads the plugin, longer under load: the home is compared after it.
-    { until: { screen: /^(?![\s\S]*Finishing startup)[\s\S]*(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 1_000, timeout: 30_000 },
+    { until: { screen: /^(?![\s\S]*Finishing startup)[\s\S]*(?:█▀▀█|____ _____ _   _|AGENTXCODE)/ }, settle: 1_000, timeout: 30_000 },
     { checkpoint: "home" },
     { keys: "/plugins", until: { screen: "/plugins" }, settle: 300 },
     { keys: "\r", until: { screen: "parity.energy" }, settle: 1_000, timeout: 15_000 },

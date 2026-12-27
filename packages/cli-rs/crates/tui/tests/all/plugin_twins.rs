@@ -131,15 +131,8 @@ fn read_tui_steps(name: &str, case: &str) -> Vec<TuiStepTrace> {
         let mut lines: Vec<_> = step.screen.lines().map(str::to_owned).collect();
         match name {
             "title" if lines[8].contains("█▀▀█") => {
-                let banner = [
-                    " ###   #### ##### #   # ##### #   #  ####  ###  ####  #####",
-                    "#   # #     #     ##  #   #    # #  #     #   # #   # #",
-                    "##### #  ## ####  # # #   #     #   #     #   # #   # ####",
-                    "#   # #   # #     #  ##   #    # #  #     #   # #   # #",
-                    "#   #  ###  ##### #   #   #   #   #  ####  ###  ####  #####",
-                ];
-                for (line, row) in lines[6..11].iter_mut().zip(banner) {
-                    *line = format!("           {row}");
+                for (line, row) in lines[6..11].iter_mut().zip(super::shell::BANNER) {
+                    *line = format!("         {row}");
                 }
             }
             "counter" if lines[19].contains("OpenCode includes free models") => {

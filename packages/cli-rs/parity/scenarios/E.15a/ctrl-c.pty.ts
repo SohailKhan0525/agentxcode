@@ -37,10 +37,10 @@ export default definePty({
     ],
   },
   steps: [
-    { until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
+    { until: { screen: /(?:█▀▀█|____ _____ _   _|AGENTXCODE)/ }, settle: 500, timeout: 30_000 },
     { keys: "/diff", until: { screen: "/diff" }, settle: 300 },
     { keys: "\r", until: { screen: "≡ lexer.ts" }, settle: 500, checkpoint: "open" },
-    { keys: "\x03", until: { screen: /(?:█▀▀█|###   #### #####|AGENTXCODE)/ }, settle: 1000, checkpoint: "home" },
+    { keys: "\x03", until: { screen: /(?:█▀▀█|____ _____ _   _|AGENTXCODE)/ }, settle: 1000, checkpoint: "home" },
     { keys: "\x03", until: { exit: true } },
   ],
   masks: homeMasks,

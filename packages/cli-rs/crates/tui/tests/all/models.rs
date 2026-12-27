@@ -468,6 +468,27 @@ fn cycle_commands_move_through_recents_favorites_agents_and_variants() {
 }
 
 #[test]
+fn reselecting_a_model_offers_its_saved_variant_again() {
+    let h = mount();
+    let current = h.tui.local.current().unwrap();
+    assert_eq!(h.tui.local.variant().as_deref(), Some("high"));
+    model::choose(&h.tui.local, &current);
+    h.wait_for("Select variant");
+    h.wait_for("Default");
+    h.app.press("escape");
+    assert_eq!(h.tui.local.variant().as_deref(), Some("high"));
+    h.tui.keymap.dispatch("variant.list", Some("LOW"));
+    h.wait_file(|file| file["variant"]["anthropic/claude-sonnet"] == "low");
+    h.tui.keymap.dispatch("variant.list", Some("not-an-option"));
+    h.wait_for("Unknown variant");
+    assert_eq!(h.tui.local.variant().as_deref(), Some("low"));
+    h.tui.keymap.dispatch("variant.list", Some("default"));
+    h.wait_file(|file| file["variant"]["anthropic/claude-sonnet"] == "default");
+    assert_eq!(h.tui.local.variant(), None);
+    assert_no_writes(&h.fixture);
+}
+
+#[test]
 fn ctrl_t_cycles_the_variant_and_saves_it() {
     let h = mount();
     let local = h.tui.local.clone();

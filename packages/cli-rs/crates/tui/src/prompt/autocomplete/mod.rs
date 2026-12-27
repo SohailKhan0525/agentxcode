@@ -1265,7 +1265,13 @@ fn command_items(tui: &Tui, location: &Location) -> Vec<Item> {
         .filter_map(|command| {
             let slash = command.slash?;
             let display = format!("/{}", slash.name);
-            let action = if slash.arguments { Action::Slash(slash.name) } else { Action::Run(command.id) };
+            // Optional local arguments can be typed directly. Enter on the
+            // command itself should still open its dialog in a single press.
+            let action = if slash.arguments && !matches!(command.id.as_str(), "variant.list" | "model.info") {
+                Action::Slash(slash.name)
+            } else {
+                Action::Run(command.id)
+            };
             let description = command.description.or(command.title);
             Some(Item { aliases: slash.aliases, description, ..Item::new(display, action) })
         })
