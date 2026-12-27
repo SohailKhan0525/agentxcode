@@ -1,6 +1,6 @@
 //! ChatGPT plan models are a separate provider. Never merge bearer tokens
 //! with a project endpoint, user headers, API keys, or arbitrary model IDs.
-use crate::{chatgpt, service::write_private};
+use crate::{chatgpt, providers::Efforts, service::write_private};
 use serde_json::{Value, json};
 use std::{fs, io::Read, path::Path, time::Duration};
 use tokio::sync::Mutex;
@@ -37,7 +37,7 @@ pub fn add_methods(data: &Path, item: &mut Value) {
 fn catalog(response: &Value) -> Result<Value, String> {
     let mut models = json!({});
     for row in response["models"].as_array().ok_or(FAILURE)? {
-        if row["visibility"] != "list" {
+        if row["visibility"] != "list" || row["enabled"] == false || row["available"] == false {
             continue;
         }
         let Some(slug) = row["slug"].as_str().filter(|s| {
@@ -50,6 +50,11 @@ fn catalog(response: &Value) -> Result<Value, String> {
             .filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
             .unwrap_or(slug);
         models[slug] = json!({"name":format!("{name} · Using ChatGPT plan")});
+        // Retain only the exact supported effort IDs for this account. Never
+        // borrow options or entitlements from an API-key model with the same ID.
+        if let Some(levels) = Efforts::advertised(row, false) {
+            models[slug]["variants"] = levels.variants("responses");
+        }
         if let Some(size) = row["context_window"].as_u64().filter(|n| *n > 0 && *n <= 100_000_000) {
             models[slug]["limit"] = json!({"context":size});
         }
@@ -83,7 +88,7 @@ pub fn reject(data: &Path, model: &str, status: u16) {
     }
 }
 
-fn identity(data: &Path) -> Option<String> {
+pub(crate) fn identity(data: &Path) -> Option<String> {
     use base64::Engine;
     let values = serde_json::to_vec(&chatgpt::plan_binding(data)?).ok()?;
     let tag = ring::digest::digest(&ring::digest::SHA256, &values);
@@ -101,6 +106,8 @@ pub async fn refresh(data: &Path) -> Result<(), String> {
 )]
 async fn update(data: &Path) -> Result<(), String> {
     let registration = identity(data).ok_or(FAILURE)?;
+    let scope = crate::inference::limits::Scope::plan(&registration).discovery();
+    scope.check()?;
     let token = chatgpt::access_token(data).await?;
     let mut response = crate::client()?
         .get(format!("{API}/models"))
@@ -109,6 +116,7 @@ async fn update(data: &Path) -> Result<(), String> {
         .send()
         .await
         .map_err(|_| FAILURE)?;
+    scope.observe(&response)?;
     if !response.status().is_success() {
         forget(data);
         return Err(FAILURE.into());
@@ -161,7 +169,8 @@ pub fn options(data: &Path) -> Option<Value> {
     let mut models = json!({});
     for (slug, row) in list["models"].as_object()?.iter().take(256) {
         let name = row["name"].as_str()?;
-        models[slug] = json!({"name":name,"limit":{"context":row["limit"]["context"].as_u64()}});
+        let variants = Efforts::from_list(&row["variants"]).variants("responses");
+        models[slug] = json!({"name":name,"limit":{"context":row["limit"]["context"].as_u64()},"variants":variants});
     }
     Some(json!({"settings":{"baseURL":API},"package":"@opencode/ai/providers/openai/responses","models":models}))
 }
@@ -180,13 +189,18 @@ pub async fn refresh_if_needed(data: &Path) {
     .await;
 }
 
-pub async fn authorize(data: &Path, model: &str) -> Result<String, String> {
+pub async fn authorize(data: &Path, model: &str, variant: Option<&str>) -> Result<String, String> {
     let before = identity(data).ok_or(FAILURE)?;
     let token = chatgpt::access_token(data).await?;
-    if identity(data).as_ref() != Some(&before)
-        || options(data).is_none_or(|catalog| catalog["models"].get(model).is_none())
+    let catalog = options(data).filter(|_| identity(data).as_ref() == Some(&before));
+    let row = catalog
+        .as_ref()
+        .and_then(|list| list["models"].get(model))
+        .ok_or("Model unavailable for the active ChatGPT plan. Reopen /models.")?;
+    if let Some(effort) = variant
+        && !row["variants"].as_array().is_some_and(|levels| levels.iter().any(|v| v["id"] == effort))
     {
-        return Err("Model unavailable for the active ChatGPT plan. Reopen /models.".into());
+        return Err("Variant unavailable for the active ChatGPT plan. Choose another with /variant.".into());
     }
     Ok(token)
 }
@@ -207,6 +221,24 @@ mod tests {
         assert_eq!(list["z"], json!({"name":"First · Using ChatGPT plan"}));
         assert!(catalog(&json!({"models":[]})).is_err());
     }
+    #[test]
+    fn plan_keeps_only_advertised_efforts_and_drops_untrusted_overlays() {
+        let list = catalog(&json!({"models":[
+            {"slug":"eligible","visibility":"list","supported_reasoning_levels":[
+                {"effort":"high","description":"untrusted text"}, {"effort":"low"},
+                {"effort":"low"}, {"effort":"default"}, {"effort":"max","enabled":false},
+                {"effort":"malicious\ncommand"}, {"effort":"persistent"}
+            ]},
+            {"slug":"default-only","visibility":"list","supported_reasoning_levels":[]},
+            {"slug":"blocked","visibility":"list","available":false,"supported_reasoning_levels":["max"]}
+        ]}))
+        .unwrap();
+        assert_eq!(list["eligible"]["variants"], json!([{"id":"low"},{"id":"high"}]));
+        assert_eq!(list["default-only"]["variants"], json!([]));
+        assert!(list.get("blocked").is_none());
+        assert!(!list.to_string().contains("untrusted"));
+    }
+
     #[tokio::test]
     async fn plan_listing_expires_and_never_crosses_accounts_or_leaks_api_models() {
         let dir = opencode_util::temp::tempdir().unwrap();
@@ -225,24 +257,38 @@ mod tests {
         write_private(
             &cache,
             &json!({"registration":identity(home).unwrap(),"models":{
-                "current":{"name":"Current","baseURL":"https://elsewhere.invalid","headers":{"x-bad":"private"}}
+                "current":{"name":"Current","baseURL":"https://elsewhere.invalid","headers":{"x-bad":"private"},
+                    "variants":[{"id":"high","headers":{"authorization":"private"}},{"id":"private"}]}
             }}),
         )
         .unwrap();
         let list = options(home).unwrap();
         assert_eq!(list["settings"]["baseURL"], API);
         assert!(!list.to_string().contains("private"));
-        assert!(authorize(home, "key-only").await.is_err());
-        assert_eq!(authorize(home, "current").await.unwrap(), "fixture-bearer");
+        assert_eq!(list["models"]["current"]["variants"], json!([{"id":"high"}]));
+        let providers = crate::providers::Providers::load(home, home).unwrap();
+        let selected = |v: &str| json!({"providerID":ID,"id":"current","variant":v});
+        let endpoint = providers.resolve(&selected("high")).unwrap();
+        assert_eq!(endpoint.base_url, API);
+        assert_eq!(endpoint.protocol, "responses");
+        assert_eq!(endpoint.variant.as_deref(), Some("high"));
+        assert_eq!(endpoint.plan_data.as_deref(), Some(home));
+        assert!(endpoint.api_key.is_none() && endpoint.headers.is_empty());
+        assert!(providers.resolve(&selected("xhigh")).is_err());
+        assert_eq!(providers.resolve(&selected("default")).unwrap().variant, None);
+        assert_eq!(authorize(home, "current", Some("high")).await.unwrap(), "fixture-bearer");
+        assert!(authorize(home, "current", Some("xhigh")).await.is_err());
+        assert!(authorize(home, "key-only", None).await.is_err());
+        assert_eq!(authorize(home, "current", None).await.unwrap(), "fixture-bearer");
         entry["account"]["subject"] = json!("other");
         write_private(&profile, &entry).unwrap();
         assert!(options(home).is_none());
-        assert!(authorize(home, "current").await.is_err());
+        assert!(authorize(home, "current", None).await.is_err());
         entry["account"]["subject"] = json!("first");
         write_private(&profile, &entry).unwrap();
         reject(home, "current", 403);
         assert!(options(home).unwrap()["models"].get("current").is_none());
-        assert!(authorize(home, "current").await.is_err());
+        assert!(authorize(home, "current", None).await.is_err());
         write_private(&profile, &entry).unwrap();
         let file = fs::OpenOptions::new().write(true).open(&cache).unwrap();
         file.set_modified(std::time::SystemTime::now() - Duration::from_secs(180)).unwrap();

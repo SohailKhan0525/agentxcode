@@ -486,6 +486,8 @@ pub async fn route(
                     .ok_or("Connect a provider with /connect and choose a model with /models.")?
             }
             let mut endpoint = providers.resolve(&s.info["model"])?;
+            // Avoid creating a user turn for a request known to be cooling down.
+            crate::inference::limits::Scope::inference(&endpoint)?.check()?;
             endpoint.guard.check(&input)?;
             s.guard = endpoint.guard.clone();
             s.commit_revert(app);

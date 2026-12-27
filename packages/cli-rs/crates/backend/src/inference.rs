@@ -7,6 +7,7 @@ use serde_json::Value;
 use std::path::PathBuf;
 use tokio::sync::{mpsc, oneshot};
 
+pub(crate) mod limits;
 mod privacy;
 pub(crate) use privacy::Guard;
 mod stream;
@@ -48,11 +49,13 @@ pub async fn run(
     events: Events,
 ) -> Result<()> {
     let mut endpoint = endpoint;
+    let scope = limits::Scope::inference(&endpoint)?;
+    scope.check()?;
     if let Some(data) = &endpoint.plan_data {
         if endpoint.base_url != crate::plan::API || endpoint.protocol != "responses" || !endpoint.headers.is_empty() {
             return Err("ChatGPT plan connections require the OpenAI Responses endpoint.".into());
         }
-        endpoint.api_key = Some(crate::plan::authorize(data, &endpoint.model).await?);
+        endpoint.api_key = Some(crate::plan::authorize(data, &endpoint.model, endpoint.variant.as_deref()).await?);
     }
     // A plan request may have refreshed its access token since admission.
     let guard = Guard::for_endpoint(&endpoint);
@@ -61,6 +64,13 @@ pub async fn run(
     let mut mcp = crate::mcp::Tools::discover(&directory, &agent, &mut tools).await;
     let mut body = wire::start(&endpoint, history, &tools)?;
     for step in 0..MAX_STEPS {
+        // Bound actual network streams across sessions and workers, without
+        // holding a permit while the user is considering a tool approval.
+        let permit = tokio::select! {
+            _ = events.closed() => return Err(CANCELLED.into()),
+            permit = limits::REQUESTS.acquire() => permit.map_err(|_| CANCELLED)?,
+        };
+        scope.check()?;
         let mut response = tokio::select! {
             _ = events.closed() => return Err(CANCELLED.into()),
             response = send(&request, &body, &guard) => response?,
@@ -73,8 +83,13 @@ pub async fn run(
             && tools_unsupported(&mut response).await
         {
             body.as_object_mut().unwrap().remove("tools");
-            response = send(&request, &body, &guard).await?;
+            scope.check()?;
+            response = tokio::select! {
+                _ = events.closed() => return Err(CANCELLED.into()),
+                response = send(&request, &body, &guard) => response?,
+            };
         }
+        scope.observe(&response)?;
         let status = response.status();
         if !status.is_success() {
             if matches!(status.as_u16(), 401 | 403 | 404) {
@@ -86,10 +101,6 @@ pub async fn run(
                 401 | 403 => "Check your credentials with /connect.",
                 404 => "Check your model ID and provider base URL.",
                 413 => "Reduce the prompt or start a new session.",
-                429 if endpoint.plan_data.is_some() => {
-                    "Manage ChatGPT plan usage at https://chatgpt.com/settings/usage."
-                }
-                429 => "Check the provider's quota and retry later.",
                 _ => "Check the provider settings and try again.",
             };
             return Err(format!("Provider returned HTTP {}. {hint}", status.as_u16()));
@@ -98,6 +109,7 @@ pub async fn run(
             _ = events.closed() => return Err(CANCELLED.into()),
             reply = stream::receive(response, &endpoint.protocol, &events) => reply?,
         };
+        drop(permit);
         if reply.input > 0 || reply.output > 0 {
             emit(&events, Event::Usage { input: reply.input, output: reply.output }).await?;
         }

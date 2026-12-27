@@ -179,6 +179,26 @@ test("Android keeps a source entry intact and refuses unexpected links in instal
   assert.equal(await readlink(entry), sourceEntry)
 })
 
+for (const platform of ["linux-arm64", "linux-x64", "darwin-arm64", "darwin-x64", "win32-x64"]) {
+  test(platform + " preserves the correct native or Windows launcher on rebuild", {
+    skip: process.platform === "win32" && "Requires POSIX symlinks",
+  }, async t => {
+    const pkg = await workspace(t, platform, true)
+    const entry = join(pkg.pkg, "bin", "agentxcode.js")
+    const before = await readFile(entry, "utf8")
+    for (let install = 0; install < 2; install++) {
+      const result = pkg.install()
+      assert.equal(result.status, 0, result.stderr)
+      if (platform.startsWith("win32")) {
+        assert.equal(await readFile(entry, "utf8"), before)
+      } else {
+        assert.equal(await readlink(entry), "../native/agentxcode")
+        assert.equal(await realpath(entry), await realpath(join(pkg.pkg, "native", "agentxcode")))
+      }
+    }
+  })
+}
+
 test("manifest pins the compressed assets and a rebuild keeps the sibling version file", async (t) => {
   const { pkg, assets, install, content } = await workspace(t)
   const sums = JSON.parse(await readFile(join(pkg, "checksums.json")))

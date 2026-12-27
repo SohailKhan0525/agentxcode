@@ -10,13 +10,14 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "agentxcode-server"
-version = "5.3.0"
+version = "5.4.0"
 dependencies = [
  "base64",
  "bytes",
  "flate2",
  "futures-util",
  "http-body-util",
+ "httpdate",
  "hyper",
  "hyper-util",
  "opencode-api-types",

@@ -56,7 +56,7 @@ fn main() {
                 "capabilities":{
                     "tools":caps["tools"]["supported"], "temperature":caps["temperature"],
                     "input":model["modalities"]["input"], "output":model["modalities"]["output"],
-                    "reasoning":{"effort":caps["reasoning"]["effort"]},
+                    "reasoning":caps["reasoning"],
                 },
                 "baseURL":base, "protocol":protocol,
             });

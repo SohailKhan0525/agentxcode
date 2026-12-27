@@ -373,3 +373,35 @@ fn built_in_keys_are_not_forwarded_to_loopback_or_unverified_models() {
     let official = Providers::new(config("https://api.openai.com/v1"), home.path());
     assert!(official.resolve(&model).is_err());
 }
+
+#[test]
+fn budget_presets_exist_only_on_eligible_models_and_respect_output_limits() {
+    let temp = tempdir().unwrap();
+    let user = json!({"enabled_providers":["google","anthropic","local"],
+        "providers":{"local":{"settings":{"baseURL":"http://127.0.0.1:4321/v1"},
+            "models":{"gemini-2.5-pro":{"protocol":"generate-content","capabilities":{"reasoning":{"budget":{"min":128,"max":32768}}}}}}}});
+    let providers = Providers::new(Config { user, project: json!({}) }, temp.path());
+    for (provider, id) in [
+        ("google", "gemini-2.5-pro"),
+        ("google", "gemini-2.5-flash"),
+        ("google", "gemini-2.5-flash-lite"),
+        ("anthropic", "claude-haiku-4-5"),
+        ("anthropic", "claude-haiku-4-5-20251001"),
+    ] {
+        let item = providers.sources[provider].lookup(id).unwrap().unwrap();
+        assert!(item.budgeted);
+        assert_eq!(item.info["variants"], json!([{"id":"low"},{"id":"medium"},{"id":"high"}]));
+    }
+    let alias = providers.sources["local"].lookup("gemini-2.5-pro").unwrap().unwrap();
+    assert!(!alias.budgeted);
+    assert_eq!(alias.info["variants"], json!([]));
+    let declared = json!({"limit":{"output":4096},"capabilities":{"reasoning":{"budget":{"min":1500,"max":8000}}}});
+    assert_eq!(Efforts::configured(&declared, true).variants("messages"), json!([{"id":"medium"}]));
+    let budget = Efforts::advertised(
+        &json!({"id":"claude-haiku-4-5","capabilities":{
+            "effort":{"supported":false},"thinking":{"supported":true,"types":{"enabled":{"supported":true}}}
+        }}),
+        false,
+    );
+    assert_eq!(budget, None);
+}

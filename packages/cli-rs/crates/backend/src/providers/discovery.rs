@@ -1,7 +1,7 @@
 //! Query the API that will receive the prompt, with the same credentials.
-//! Only IDs are retained, in memory, under a digest of the complete request
+//! Only IDs and supported effort flags are retained under a digest of the request
 //! identity. No redirects, provider-supplied links, retries or fallback keys.
-use super::{Account, Endpoint, Model, Providers, Source, config, endpoint};
+use super::{Account, Efforts, Endpoint, Model, Providers, Source, config, endpoint};
 use futures_util::{StreamExt, stream};
 use reqwest::{
     Client,
@@ -9,7 +9,7 @@ use reqwest::{
 };
 use ring::digest;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tokio::time::timeout;
@@ -39,9 +39,11 @@ enum Api {
     OpenRouter,
 }
 
+type Listing = HashMap<String, Option<Efforts>>;
+
 struct Set {
     expires: Instant,
-    models: HashSet<String>,
+    models: Listing,
 }
 
 struct Probe {
@@ -75,10 +77,26 @@ impl Probe {
         Some(Self { scope, url, api })
     }
 
-    fn allows(&self, model: &str) -> bool {
+    fn allows(&self, model: &str, row: &mut Model, configured: bool) -> bool {
         let Some(slot) = CACHE.lock().unwrap().get(&self.scope).cloned() else { return false };
         let set = slot.data.lock().unwrap();
-        set.as_ref().is_some_and(|s| s.expires > Instant::now() && s.models.contains(normalize(self.api, model)))
+        let Some(efforts) =
+            set.as_ref().filter(|s| s.expires > Instant::now()).and_then(|s| s.models.get(normalize(self.api, model)))
+        else {
+            return false;
+        };
+        // A credential's own listing wins over a bundled capability table.
+        // An explicit per-model configuration may narrow the list further.
+        if let Some(levels) = efforts {
+            if configured || row.budgeted {
+                if let Some(options) = row.info["variants"].as_array_mut() {
+                    options.retain(|v| v["id"].as_str().is_some_and(|id| levels.contains(id)));
+                }
+            } else {
+                row.info["variants"] = levels.variants(&row.protocol);
+            }
+        }
+        true
     }
 
     async fn refresh(self, target: Endpoint, client: &Client) {
@@ -110,7 +128,8 @@ impl Probe {
         clippy::disallowed_methods,
         reason = "Backend credentials must never follow redirects, including same-host redirects"
     )]
-    async fn list(self, client: &Client, target: Endpoint) -> Option<HashSet<String>> {
+    async fn list(self, client: &Client, target: Endpoint) -> Option<Listing> {
+        let scope = crate::inference::limits::Scope::endpoint(&target).discovery();
         let mut request = client.get(self.url).header("accept", "application/json").timeout(WAIT);
         if self.api == Api::Anthropic {
             request = request.header("anthropic-version", "2023-06-01");
@@ -132,7 +151,7 @@ impl Probe {
             request = request.header(HeaderName::from_bytes(name.as_bytes()).ok()?, sensitive(&value)?);
         }
         let request = request.build().ok()?;
-        let mut ids = HashSet::new();
+        let mut ids = Listing::new();
         let mut cursor: Option<String> = None;
         let mut remaining = MAX_BYTES;
         for _ in 0..12 {
@@ -145,7 +164,9 @@ impl Probe {
                 };
                 page.url_mut().query_pairs_mut().append_pair(param, cursor);
             }
+            scope.check().ok()?;
             let mut response = client.execute(page).await.ok()?;
+            scope.observe(&response).ok()?;
             if !response.status().is_success() {
                 return None;
             }
@@ -177,7 +198,7 @@ fn normalize(api: Api, model: &str) -> &str {
     if api == Api::Google { model.strip_prefix("models/").unwrap_or(model) } else { model }
 }
 
-fn parse(api: Api, value: &Value, ids: &mut HashSet<String>) -> Option<()> {
+fn parse(api: Api, value: &Value, ids: &mut Listing) -> Option<()> {
     let (rows, field) = if api == Api::Google { ("models", "name") } else { ("data", "id") };
     for row in value[rows].as_array()? {
         if api == Api::Google
@@ -198,7 +219,7 @@ fn parse(api: Api, value: &Value, ids: &mut HashSet<String>) -> Option<()> {
         if id.is_empty() || id.len() > 1024 || id.chars().any(char::is_control) {
             continue;
         }
-        ids.insert(normalize(api, id).to_owned());
+        ids.insert(normalize(api, id).to_owned(), Efforts::advertised(row, api == Api::OpenRouter));
         if ids.len() > MAX_MODELS {
             return None;
         }
@@ -279,10 +300,14 @@ impl Source {
         Probe::new(target).map_or(Policy::Deny, Policy::Check)
     }
 
-    pub(super) fn permitted(&self, row: &Model, target: &Endpoint, accounts: &[Account]) -> bool {
+    pub(super) fn permitted(&self, row: &mut Model, target: &Endpoint, accounts: &[Account]) -> bool {
         match self.policy(row, target, accounts) {
             Policy::Manual => true,
-            Policy::Check(p) => p.allows(&target.model),
+            Policy::Check(p) => {
+                let options = &self.options["models"][row.info["id"].as_str().unwrap_or_default()];
+                let explicit = options.get("variants").is_some() || options["capabilities"].get("reasoning").is_some();
+                p.allows(&target.model, row, explicit)
+            }
             Policy::Deny => false,
         }
     }
@@ -476,6 +501,86 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn variants_follow_each_credential_and_restrict_configured_models() {
+        let dir = tempdir().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        let user = json!({"enabled_providers":["scoped"], "model":"scoped/alias",
+        "providers":{"scoped":{"settings":{"baseURL":url}, "models":{
+            "alias":{"modelID":"underlying"}, "limited":{"variants":["medium","high"]}
+        }}}});
+        let providers = Providers::new(Config { user, project: json!({}) }, dir.path());
+        let server = tokio::spawn(async move {
+            for (key, effort) in [("first", "low"), ("second", "high")] {
+                reply(
+                    &listener,
+                    "/v1/models",
+                    &format!("authorization: Bearer secret-{key}"),
+                    200,
+                    json!({"data":[
+                        {"id":"underlying","supported_reasoning_levels":[{"effort":effort},{"effort":"unsafe"}]},
+                        {"id":"limited","reasoning":{"supported_efforts":["low",effort]}}
+                    ]}),
+                )
+                .await;
+            }
+        });
+        let model = |level: &str| json!({"providerID":"scoped","id":"alias","variant":level});
+        for (key, level, denied) in [("first", "low", "high"), ("second", "high", "low")] {
+            providers
+                .handle(
+                    "POST",
+                    "/api/integration/scoped/connect/key",
+                    &json!({"key":format!("secret-{key}")}),
+                    &Value::Null,
+                )
+                .unwrap();
+            assert!(providers.resolve(&model(level)).is_err());
+            providers.discover().await.unwrap();
+            let row = providers.default_info().unwrap().unwrap();
+            assert_eq!(row["variants"], json!([{"id":level}]));
+            let listing = providers.models().unwrap();
+            let limited = &listing.iter().find(|m| m.info["id"] == "limited").unwrap().info;
+            let expected = if level == "high" { json!([{"id":"high"}]) } else { json!([]) };
+            assert_eq!(limited["variants"], expected);
+            assert!(providers.resolve(&model(denied)).is_err());
+            assert!(providers.resolve(&model("unsafe")).is_err());
+            assert_eq!(providers.resolve(&model(level)).unwrap().variant.as_deref(), Some(level));
+            assert_eq!(providers.resolve(&model("default")).unwrap().variant, None);
+        }
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn discovery_respects_rate_limits_without_pausing_other_accounts() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}/v1", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            reply(&listener, "/v1/models", "authorization: Bearer limited", 429, json!({})).await;
+            reply(&listener, "/v1/models", "authorization: Bearer other", 200, json!({"data":[{"id":"ok"}]})).await;
+        });
+        let mut target = Endpoint {
+            base_url,
+            protocol: "responses".into(),
+            api_key: Some("limited".into()),
+            model: "ok".into(),
+            headers: Default::default(),
+            plan_data: None,
+            variant: None,
+            thinking_budget: None,
+            guard: Default::default(),
+        };
+        let client = crate::client().unwrap();
+        for _ in 0..2 {
+            assert!(Probe::new(&target).unwrap().list(&client, target.clone()).await.is_none());
+        }
+        target.api_key = Some("other".into());
+        let list = Probe::new(&target).unwrap().list(&client, target).await.unwrap();
+        assert!(list.contains_key("ok"));
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
     async fn anthropic_and_google_use_their_own_headers_and_cursors() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base_url = format!("http://{}/v1", listener.local_addr().unwrap());
@@ -515,15 +620,16 @@ mod tests {
             headers: Default::default(),
             plan_data: None,
             variant: None,
+            thinking_budget: None,
             guard: Default::default(),
         };
         let client = crate::client().unwrap();
         let ids = Probe::new(&target).unwrap().list(&client, target.clone()).await.unwrap();
-        assert_eq!(ids, HashSet::from(["a".into(), "b".into()]));
+        assert_eq!(ids, Listing::from([("a".into(), None), ("b".into(), None)]));
         target.protocol = "generate-content".into();
         target.api_key = Some("second".into());
         let ids = Probe::new(&target).unwrap().list(&client, target.clone()).await.unwrap();
-        assert_eq!(ids, HashSet::from(["chat".into()]));
+        assert_eq!(ids, Listing::from([("chat".into(), None)]));
         target.base_url = "https://openrouter.ai/api/v1".into();
         target.protocol = "chat-completions".into();
         let probe = Probe::new(&target).unwrap();

@@ -128,6 +128,13 @@ impl Report {
         if env::var_os("AGENTXCODE_VOICE_COMMAND").is_some() {
             report.add("voice", "warning", "Verify the recording program or unset AGENTXCODE_VOICE_COMMAND.");
         }
+        let (status, limit) = match crate::inference::limits::parallelism() {
+            Some(1) => ("info", "One model request at a time in this service."),
+            Some(2) => ("info", "Up to two concurrent model requests in this service."),
+            Some(_) => ("info", "Up to three concurrent model requests in this service."),
+            None => ("warning", "Set AGENTXCODE_MAX_PARALLEL_REQUESTS to 1, 2 or 3. Using one request at a time."),
+        };
+        report.add("parallel_requests", status, limit);
         report.add("scope", "info", "Checks reflect this shell. Restart the service after changing its environment.");
         report
     }

@@ -6,7 +6,7 @@ use opencode_util::time::Date;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Model, Source, blocked, config, endpoint, setting, variable};
+use super::{Efforts, Model, Source, blocked, config, endpoint, setting, variable};
 
 const PACKED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/models.zlib"));
 
@@ -104,16 +104,26 @@ impl Source {
         }
         let caps = &model["capabilities"];
         let tools = caps["tools"].as_bool().unwrap_or(true);
-        let mut variants = Vec::new();
-        if let Some(items) = model["variants"].as_array() {
-            for item in items.iter().filter(|item| item["id"].is_string()) {
-                variants.push(json!({"id":item["id"]}));
-            }
-        } else if let Some(efforts) = caps["reasoning"]["effort"].as_array() {
-            for effort in efforts.iter().filter_map(Value::as_str) {
-                variants.push(json!({"id":effort}));
-            }
-        }
+        // Only known models on their original service accept token budgets
+        // instead of named effort levels. Arbitrary model aliases, projects
+        // and custom hosts cannot opt other routes into this translation.
+        let budgeted = self.catalog.is_some()
+            && id == actual
+            && matches!(
+                (self.id.as_str(), url.host_str(), protocol, actual),
+                (
+                    "google",
+                    Some("generativelanguage.googleapis.com"),
+                    "generate-content",
+                    "gemini-2.5-pro" | "gemini-2.5-flash" | "gemini-2.5-flash-lite"
+                ) | (
+                    "anthropic",
+                    Some("api.anthropic.com"),
+                    "messages",
+                    "claude-haiku-4-5" | "claude-haiku-4-5-20251001"
+                )
+            );
+        let variants = Efforts::configured(model, budgeted).variants(protocol);
         let release = model["releaseDate"]
             .as_str()
             .and_then(|raw| if raw.len() == 7 { Date::parse(&format!("{raw}-01")) } else { Date::parse(raw) })
@@ -147,7 +157,7 @@ impl Source {
                 .and_then(|s| expand(s, self.trusted))
                 .and_then(|s| endpoint(&s))
                 .is_none_or(|original| original.origin() != url.origin());
-        Some(Model { info, base_url, protocol: protocol.into(), redirected })
+        Some(Model { info, base_url, protocol: protocol.into(), redirected, budgeted })
     }
 }
 

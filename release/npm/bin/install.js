@@ -140,9 +140,9 @@ async function install() {
     }
     // Rust reads this compatibility filename without having to start a second server.
     await writeFile(join(staged, "opencode.version"), version + "\n", { flag: "wx", mode: android ? 0o600 : 0o644 })
-    // Termux has no /usr/bin/env. Link npm's command straight to the Rust
-    // client. Only change installed copies, never a source checkout or npm link.
-    const direct = android && basename(dirname(dirname(root))) === "node_modules"
+    // On POSIX start the Rust client directly, avoiding Node startup on every
+    // command. Preserve the Windows npm shim and source checkouts (npm link).
+    const direct = process.platform !== "win32" && basename(dirname(dirname(root))) === "node_modules"
     const entry = join(__dirname, "agentxcode.js")
     const link = join(temp, "link")
     if (direct) {

@@ -3,7 +3,9 @@
 mod config;
 mod credentials;
 mod discovery;
+mod effort;
 pub(crate) use discovery::reject;
+pub(crate) use effort::Efforts;
 mod models;
 #[cfg(test)]
 mod tests;
@@ -29,6 +31,7 @@ pub struct Endpoint {
     pub model: String,
     pub headers: BTreeMap<String, String>,
     pub variant: Option<String>,
+    pub thinking_budget: Option<u32>,
     pub(crate) guard: crate::inference::Guard,
 }
 
@@ -58,6 +61,7 @@ struct Model {
     base_url: String,
     protocol: String,
     redirected: bool,
+    budgeted: bool,
 }
 
 pub struct Providers {
@@ -272,8 +276,8 @@ impl Providers {
             && let Some(source) = preferred["providerID"].as_str().and_then(|id| self.sources.get(id))
             && let Some(id) = preferred["id"].as_str()
             && source.enabled(&accounts)
-            && let Some(row) = source.lookup(id)?
-            && source.allowed(&row, &accounts)
+            && let Some(mut row) = source.lookup(id)?
+            && source.allowed(&mut row, &accounts)
         {
             return Ok(Some(row.info));
         }
@@ -335,19 +339,29 @@ impl Providers {
             .get(provider)
             .filter(|s| s.enabled(&accounts))
             .ok_or("Provider unavailable. Connect it with /connect or check the provider settings.")?;
-        let row = source.lookup(id)?.ok_or("Model unavailable. Choose a supported model with /models.")?;
+        let mut row = source.lookup(id)?.ok_or("Model unavailable. Choose a supported model with /models.")?;
         let mut target = source.target(&row, &accounts)?;
-        if !source.permitted(&row, &target, &accounts) {
+        if !source.permitted(&mut row, &target, &accounts) {
             return Err("Model is not verified for this connection. Check /connect and reopen /models.".into());
         }
         if provider == plan::ID {
             target.plan_data = Some(self.data_dir.clone());
         }
-        let variant = selected["variant"].as_str().filter(|v| *v != "default").map(str::to_owned);
+        let variant = match selected.get("variant") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(v)) if v == "default" => None,
+            Some(Value::String(v)) => Some(v.to_owned()),
+            _ => return Err("Invalid variant. Choose a supported effort with /variant.".into()),
+        };
         if let Some(v) = &variant
             && !row.info["variants"].as_array().is_some_and(|items| items.iter().any(|item| item["id"] == *v))
         {
-            return Err("Unsupported model variant. Choose another variant with /models.".into());
+            return Err(
+                "Unsupported model variant. Choose an available effort or the provider default with /variant.".into()
+            );
+        }
+        if row.budgeted {
+            target.thinking_budget = variant.as_deref().and_then(effort::budget);
         }
         target.variant = variant;
         // Avoid leaking a second connection's key when the user switches providers.
@@ -381,10 +395,10 @@ impl Providers {
 
 impl Source {
     fn available(&self, accounts: &[Account]) -> Result<Vec<Model>, String> {
-        Ok(self.models()?.into_iter().filter(|row| self.allowed(row, accounts)).collect())
+        Ok(self.models()?.into_iter().filter_map(|mut row| self.allowed(&mut row, accounts).then_some(row)).collect())
     }
 
-    fn allowed(&self, row: &Model, accounts: &[Account]) -> bool {
+    fn allowed(&self, row: &mut Model, accounts: &[Account]) -> bool {
         self.target(row, accounts).is_ok_and(|target| self.permitted(row, &target, accounts))
     }
 
@@ -438,6 +452,7 @@ impl Source {
             model: row.info["modelID"].as_str().unwrap_or(id).into(),
             headers,
             variant: None,
+            thinking_budget: None,
             guard: Default::default(),
         })
     }

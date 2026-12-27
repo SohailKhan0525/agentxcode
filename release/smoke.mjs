@@ -22,7 +22,8 @@ if (process.platform === "win32") {
 }
 const run = async (...args) => {
   console.log("Checking", args.slice(0, 2).join(" "))
-  const command = exec(process.execPath, [entry, ...args], {
+  const windows = process.platform === "win32"
+  const command = exec(windows ? process.execPath : entry, windows ? [entry, ...args] : args, {
     env, cwd: project, timeout: 120_000, maxBuffer: 4 * 1024 * 1024,
   })
   // There is no piped context in this fixture. Windows reads until EOF.
@@ -43,7 +44,7 @@ const server = createServer(async (request, response) => {
     const id = auth === "Bearer first-fixture" ? "basic" : auth === "Bearer second-fixture" ? "plus" : undefined
     if (!id) return response.writeHead(401).end()
     return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
-      data: [{ id }, { id: "unknown-to-client" }, { id: "disabled", enabled: false }],
+      data: [{ id, supported_reasoning_levels: [{ effort: "low" }, { effort: "high", disabled: true }] }, { id: "unknown-to-client" }, { id: "disabled", enabled: false }],
     }))
   }
   if (request.url.startsWith("/private/")) {
@@ -56,6 +57,9 @@ const server = createServer(async (request, response) => {
   for await (const chunk of request) chunks.push(chunk)
   const body = JSON.parse(Buffer.concat(chunks).toString())
   if (!body.stream || body.model !== "sample") return response.writeHead(400).end()
+  const effort = body.reasoning_effort ?? "provider default"
+  assert.ok(body.messages[0].content.includes("model ID = sample, variant = " + effort + "."))
+  if (body.messages.at(-1).content === "Variant check") assert.equal(effort, "high")
   calls++
   if (body.messages.some(item => item.role === "assistant" && item.content === "AgentXCode loopback OK")) continuation = true
   response.writeHead(200, { "Content-Type": "text/event-stream" })
@@ -71,10 +75,10 @@ try {
     providers: { loopback: {
       name: "Local test", package: "aisdk:@ai-sdk/openai-compatible",
       settings: { baseURL: "http://127.0.0.1:" + server.address().port + "/v1" },
-      models: { sample: {} },
+      models: { sample: { variants: ["low", "high"] } },
     } },
   }))
-  assert.equal(await run("--version"), "agentxcode v5.3.0")
+  assert.equal(await run("--version"), "agentxcode v5.4.0")
   const report = JSON.parse(await run("doctor", "--json"))
   assert.ok(["ok", "warning"].includes(report.status))
   assert.ok(report.checks.length > 0)
@@ -110,6 +114,12 @@ try {
   await run("--standalone", "session", "import", "conversation.json")
   assert.equal((await sessions())[0].id, first.id)
   assert.equal(calls, 2)
+  const choices = (await run("--standalone", "models", "--variants")).split(/\r?\n/)
+  assert.ok(choices.includes("loopback/sample#high") && choices.includes("loopback/sample#low"))
+  await assert.rejects(run("--standalone", "run", "-m", "loopback/sample#unknown", "Invalid choice"))
+  assert.equal(calls, 2, "invalid variant must never reach inference")
+  assert.equal(await run("--standalone", "run", "-m", "loopback/sample#high", "Variant check"), "AgentXCode loopback OK")
+  assert.equal(calls, 3)
   // Credentials live only in the trusted profile. The project also contains
   // a standalone, keyless loopback provider, which must remain independent.
   const restricted = async key => {
@@ -124,6 +134,9 @@ try {
     return models.split(/\r?\n/).filter(s => s.startsWith("restricted/"))
   }
   assert.deepEqual(await restricted("first-fixture"), ["restricted/basic"])
+  const verified = await run("--standalone", "models", "--variants")
+  assert.match(verified, /^restricted\/basic#low\r?$/m)
+  assert.doesNotMatch(verified, /restricted\/basic#high/)
   assert.deepEqual(await restricted("second-fixture"), ["restricted/plus"])
   await assert.rejects(run("--standalone", "run", "-m", "restricted/basic", "Never send this"), error => {
     assert.doesNotMatch(error.stderr, /second-fixture/)
@@ -139,7 +152,7 @@ try {
     assert.doesNotMatch(error.stdout + error.stderr, /second-fixture/)
     return true
   })
-  assert.equal(calls, 2, "credential-bearing prompt reached inference")
+  assert.equal(calls, 3, "credential-bearing prompt reached inference")
   assert.doesNotMatch(await run("--standalone", "session", "export", first.id), /second-fixture/)
   console.log("Local report and cross-provider credential protection passed")
   assert.deepEqual(await restricted("revoked-fixture"), [])
