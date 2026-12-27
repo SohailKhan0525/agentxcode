@@ -11,15 +11,15 @@ concurrency:
   group: agentxcode-release
   cancel-in-progress: false
 env:
-  DESKTOP_CLIENT_SOURCE: "8204c9f72171981ca1c07676f95b9f7e6678f709"
-  NATIVE_RUN: "52079109360"
-  SERVER_RUN: "52079706625"
-  CHECK_RUN: "52079706589"
-  ANDROID_RUN: "52079706653"
-  ANDROID_SERVER_RUN: "52079706651"
-  SOURCE: "b690101dc5cbfc7d4beac69f840546fc14f26e93"
-  VERSION: "5.5.0"
-  BALL: agent-qofeno-agentx-cli-5.5.0.tgz
+  DESKTOP_CLIENT_SOURCE: "764e37dc5b7a9c923d4eef0b5722f20250100d2b"
+  NATIVE_RUN: "52127616901"
+  SERVER_RUN: "52127617062"
+  CHECK_RUN: "52127616844"
+  ANDROID_RUN: "52127616838"
+  ANDROID_SERVER_RUN: "52127616909"
+  SOURCE: "764e37dc5b7a9c923d4eef0b5722f20250100d2b"
+  VERSION: "5.6.0"
+  BALL: agent-qofeno-agentx-cli-5.6.0.tgz
   PKG: "@agent-qofeno/agentx-cli"
   GH_REPO: ${{ github.repository }}
 jobs:
@@ -185,6 +185,10 @@ jobs:
             python3 release/history.py "$server"
             python3 release/tools.py "$server"
             python3 release/pair.py "$server"
+            python3 release/keys.py "$server"
+            client="$PWD/staged/node_modules/.bin/agentxcode"
+            python3 release/streams.py "$server" "$client"
+            python3 release/usage.py "$server" "$client"
             python3 release/projects.py "$server"
             python3 release/automation.py "$server"
             node release/terminal.mjs "$server"
@@ -260,7 +264,7 @@ jobs:
 
   github:
     if: >-
-      github.event_name == 'push' && github.event.head_commit.message == 'release: agentxcode 5.5.0'
+      github.event_name == 'push' && github.event.head_commit.message == 'release: agentxcode 5.6.0'
     needs: [checks, install, termux]
     runs-on: ubuntu-24.04
     permissions:
@@ -356,7 +360,7 @@ jobs:
           if existing=$(npm view "$PKG@$VERSION" dist.integrity 2>view.log); then
             test "$existing" = "$expected"
           elif grep -q E404 view.log; then
-            test "$(npm view "$PKG@latest" version)" = "5.4.0"
+            test "$(npm view "$PKG@latest" version)" = "5.5.0"
             npm publish "./$BALL" --access public --tag latest --provenance --ignore-scripts
           else
             echo "Could not check version availability on npm."

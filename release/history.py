@@ -39,7 +39,11 @@ class Model(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
-        data = json.dumps({"choices": [{"delta": delta, "finish_reason": finish}]})
+        # The request for an approved tool and the request after its result
+        # have distinct usage, even if one has only a total.
+        usage = ({"total_tokens": 17} if finish == "tool_calls"
+                 else {"prompt_tokens": 11, "completion_tokens": 5, "total_tokens": 16})
+        data = json.dumps({"choices": [{"delta": delta, "finish_reason": finish}], "usage": usage})
         self.wfile.write(b"data: " + data.encode() + b"\n\ndata: [DONE]\n\n")
 
 
@@ -124,6 +128,10 @@ def check(binary, project, fixture):
         api(session + "/permission/" + approval["id"] + "/reply", {"decision": "once"})
         api(session + "/wait", {})
         assert target.read_text() == "new value"
+        reply = next(m for m in api(session + "/message") if m["type"] == "assistant")
+        for record in (api(session), reply):
+            assert record["tokens"]["input"] == 11 and record["tokens"]["output"] == 5
+            assert record["metadata"]["agentxcodeUnclassifiedTokens"] == 17
         assert "PRIVATE_BEFORE" not in json.dumps(api(session + "/export"))
         assert "PRIVATE_BEFORE" in str(api(session + "/diff"))
         stage = api(session + "/revert/stage", {"messageID": prompt["id"]})

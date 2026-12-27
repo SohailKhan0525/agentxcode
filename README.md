@@ -1,6 +1,6 @@
 # AgentXCode
 
-AgentXCode is a terminal coding assistant based on [OpenCode v2.6.7](https://github.com/anomalyco/opencode/tree/e78283a2217c8c7501c5b45a4687ab1781f8e8c2). **Version 5.5.0** runs the terminal and backend locally in two native executables. It keeps the OpenTUI interface, responsive ASCII AGENTXCODE home screen, shortcuts and approval prompts.
+AgentXCode is a terminal coding assistant based on [OpenCode v2.6.7](https://github.com/anomalyco/opencode/tree/e78283a2217c8c7501c5b45a4687ab1781f8e8c2). **Version 5.6.0** runs the terminal and backend locally in two native executables. It keeps the OpenTUI interface, responsive ASCII AGENTXCODE home screen, shortcuts and approval prompts.
 
 ## Install or update
 
@@ -15,9 +15,19 @@ agentxcode --standalone
 
 The [npm package](https://www.npmjs.com/package/@agent-qofeno/agentx-cli) installs the matching Rust client and server. The installer checks both downloads against pinned SHA-256 hashes. Desktop builds target glibc Linux x64 and ARM64, macOS 13+ Intel and Apple silicon, and Windows x64. Android Termux builds target ARM64 and x86_64. See [setup, offline installation and upgrades](release/npm/README.md).
 
-**Upgrading from 5.0.0** brings a new local Rust service and session store. [Export important sessions first](#keep-opencode-and-agentxcode-separate). Versions 5.1 through 5.4 use the same native session format. If a previous service is running, stop it with the updated `agentxcode service stop` before starting a new session. Node.js handles npm installation and the Windows launcher. Linux, macOS and Termux installations launch Rust directly. OpenTUI renders the interface. TypeScript tooling and optional plugin code remain in the source tree.
+**Upgrading from 5.0.0** brings a new local Rust service and session store. [Export important sessions first](#keep-opencode-and-agentxcode-separate). Versions 5.1 through 5.5 use the same native session format. If a previous service is running, stop it with the updated `agentxcode service stop` before starting a new session. Node.js handles npm installation and the Windows launcher. Linux, macOS and Termux installations launch Rust directly. OpenTUI renders the interface. TypeScript tooling and optional plugin code remain in the source tree.
 
-## New in 5.5
+## New in 5.6
+
+- **Completed replies** stay successful when the server repeats a stop marker with usage data. An earlier failed request no longer overrides a queued prompt's recorded success. Incomplete output, failed tool calls and provider errors still surface.
+- **Token totals** include the reported input, output, reasoning and cache counts. Use `/context` for a session, `/stats` for the activity view or `agentxcode stats --full` for a breakdown. Totals can include several model requests per turn. [See how token counts work](release/npm/README.md#token-accounting).
+- **Credential protection** covers known API keys returned in text or reasoning across multiple stream chunks. Temporary Pair clients can monitor or interrupt work. They cannot read saved keys, send paid prompts or approve tools. [Review storage and security limits](release/npm/README.md#credential-protection).
+
+Finish active work, update the package and run `agentxcode service stop` once before reopening. No session migration is needed for versions 5.1 through 5.5.
+
+The [fork report](FORK.md#measuring-rust-source) explains how to reproduce the Rust source counts and which files are documentation.
+
+## Features introduced in 5.5
 
 The Rust service now handles the three dialogs that previously returned a 404 or “Unknown endpoint”. After updating, finish active tasks, run `agentxcode service stop` once and reopen `agentxcode`.
 
@@ -25,9 +35,9 @@ The Rust service now handles the three dialogs that previously returned a 404 or
 | --- | --- |
 | `/automations` | Review paused drafts. Create one with `/automation in 30m \| Summarize this conversation`. Press Space to enable it. Each run can use paid tokens or credits. |
 | `/worktrees` | Open a Git repository, press Ctrl+A to name a detached checkout, then submit a prompt in it. |
-| `/pair` | Open a private, five-minute link once on this device. Browsers show a read-only status snapshot. Trusted API clients can request temporary control. |
+| `/pair` | Open a private, five-minute link once on this device. Browsers show a read-only status snapshot. Local API clients can monitor and interrupt active sessions. |
 
-[Linux startup measurements for 5.5](FORK.md#agentxcode-550-compared-with-540) include median time to the banner and startup memory.
+[Linux startup measurements for 5.6](FORK.md#agentxcode-560-compared-with-550) include median time to the banner and startup memory.
 
 [Scheduling, worktree safety and pairing instructions](release/npm/README.md#automations-worktrees-and-pairing) explain what works offline and when a provider request is sent.
 

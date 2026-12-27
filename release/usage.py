@@ -159,6 +159,21 @@ def check(binary, home, fixture):
         finally:
             if child.poll() is None:
                 child.kill()
+    # Open the persisted sessions with a fresh native process for each display.
+    if len(sys.argv) > 2:
+        client = str(Path(sys.argv[2]).absolute())
+
+        def cli(*options):
+            return subprocess.check_output([client, "--standalone", "stats", "--all", *options],
+                                           text=True, timeout=30, cwd=home, env=env)
+
+        raw = json.loads(cli("--json"))
+        assert raw["tokens"] == expected
+        brief = cli()
+        detailed = cli("--full", "--limit", "10")
+        assert "417 tokens" in brief
+        assert "unclassified" in detailed and "417 tokens" in detailed
+        assert any("loopback/total" in row and "17" in row for row in detailed.splitlines())
     print("Stream and JSON usage, reasoning, cache, tool prompts, total-only counts and swarm aggregation passed")
 
 

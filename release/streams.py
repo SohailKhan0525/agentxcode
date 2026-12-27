@@ -2,7 +2,9 @@
 import collections
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import threading
@@ -43,7 +45,7 @@ class Provider(BaseHTTPRequestHandler):
             "legacy": answer + done,
             "complete": answer + usage,
             "duplicate": answer + data({"choices": [{"delta": {}, "finish_reason": "stop"}]}) + usage + done,
-            "error": answer + data({"error": {"message": "PRIVATE_ERROR_BODY"}}) + done,
+            "error": answer + usage + data({"error": {"message": "PRIVATE_ERROR_BODY"}}) + done,
             "truncated": chunk("Only a partial reply"),
             "incomplete": chunk("Partial", "length") + done,
             "contradiction": answer + chunk("unexpected") + done,
@@ -89,10 +91,27 @@ def check(binary, home, fixture):
                     assert info["tokens"]["input"] == 11 and info["tokens"]["output"] == 2
             else:
                 assert reply.get("error"), model
+                if model == "error":
+                    # Failed generations can still have provider-reported usage.
+                    assert info["tokens"]["input"] == 11 and info["tokens"]["output"] == 2
             expected = [None] if model == "responsestrailer" else [{"include_usage": True}]
             if model == "legacy":
                 expected.append(None)
             assert fixture.calls[model] == expected, model
+    if len(sys.argv) > 2:
+        # A completed answer must also exit successfully when used from a script.
+        client = str(Path(sys.argv[2]).absolute())
+        env = dict(PATH=os.environ["PATH"], HOME=str(home), TMPDIR=str(home), TERM="dumb", NO_COLOR="1")
+        for model in ["complete", "duplicate", "responsestrailer", "truncated", "error"]:
+            count = len(fixture.calls[model])
+            result = subprocess.run([client, "--standalone", "run", "--model", "loopback/" + model, "Test"],
+                                    cwd=project, capture_output=True, text=True, timeout=30, env=env)
+            assert len(fixture.calls[model]) == count + 1
+            assert "PRIVATE_ERROR_BODY" not in result.stdout + result.stderr
+            if model in good:
+                assert result.returncode == 0 and "Complete." in result.stdout, model
+            else:
+                assert result.returncode != 0, model
     print("Completed streams, usage trailers, compatibility fallback and real failure handling passed")
 
 

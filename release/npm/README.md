@@ -1,4 +1,4 @@
-# AgentXCode 5.5.0
+# AgentXCode 5.6.0
 
 AgentXCode runs a Rust terminal interface and a Rust service on your machine. The OpenTUI terminal keeps the ASCII AGENTXCODE home screen, model picker, shortcuts and approval prompts. You can use a local model, a provider API key, or a separate ChatGPT plan connection.
 
@@ -15,7 +15,7 @@ agentxcode doctor
 agentxcode --standalone
 ```
 
-Check for **5.5.0**. The `latest` channel includes the Rust client and service. Both use the same `agentxcode` command as older releases. Versions 5.1 through 5.4 use the same native session format. If a previous service is running, stop it with the updated `agentxcode service stop` before starting a new session.
+Check for **5.6.0**. The `latest` channel includes the Rust client and service. Both use the same `agentxcode` command as older releases. Versions 5.1 through 5.5 use the same native session format. If a previous service is running, stop it with the updated `agentxcode service stop` before starting a new session.
 
 | Platform | CPU |
 | --- | --- |
@@ -48,7 +48,7 @@ agentxcode doctor
 agentxcode --standalone
 ```
 
-Version 5.5.0 targets Android 10 or later. Both native executables use Android's system linker. The installer checks the hashes, ELF format, CPU and interpreter of both before replacing an existing pair. Keep your settings and session files in place.
+Version 5.6.0 targets Android 10 or later. Both native executables use Android's system linker. The installer checks the hashes, ELF format, CPU and interpreter of both before replacing an existing pair. Keep your settings and session files in place.
 
 On Android, Linux and macOS the installed command starts the Rust client directly. Windows keeps its npm launcher. You can check your Node target with `node -p 'process.platform + "-" + process.arch'`. Android builds require `android-arm64` or `android-x64`. No 32-bit, Windows ARM64 or general-purpose musl Linux package is included. Windows builds are unsigned and macOS builds are not notarized.
 
@@ -58,9 +58,25 @@ Run `agentxcode doctor` for a local report. Use `agentxcode doctor --json` for a
 
 The Rust service checks prompts, queued work, attachments and outgoing tool and model data for exact matches to known provider credentials of at least eight bytes. A match blocks the operation locally. Remove the sensitive text and retry, or start a clean session if it is in earlier messages. This check cannot identify every secret, transformed values or text in image pixels. Credentials are stored unencrypted on disk. Never paste a real key as a test.
 
+## Token accounting
+
+Use `/context` inside a session for the last reported turn and cumulative usage. Use `/stats` for activity, `agentxcode stats --full` for per-model figures or `agentxcode stats --json` for the underlying counts.
+
+A provider can report input that already includes cached tokens, or output that already includes reasoning. AgentXCode separates those parts before adding the categories. It tracks cache reads, cache writes, reasoning and provider-reported tool prompt tokens, and counts repeated snapshots once per model request. A multi-step tool turn, `/subagent` or `/swarm` can involve several separately billed requests. Each contributes its own usage.
+
+A provider that reports only a total leaves the breakdown unknown. The difference is shown as **unclassified**. Chat Completions requests ask for final usage. If a compatible server explicitly rejects that option on the first request, the service can retry without it. A provider can omit usage, especially on interrupted streams. The client cannot reconstruct missing counts from old sessions or measure private provider operations. Check the provider's usage dashboard for billing.
+
+## Credential protection
+
+Use `/connect` for API keys. Keep your profile in a private user directory. On Unix the native credential file must be owned by the current user, private and free of links. AgentXCode rejects linked log files and omits raw failure details from CLI diagnostics. A changed vendor endpoint needs its own explicit credential.
+
+The local guard checks for known credentials in outgoing data and masks exact matches in generated text and reasoning, including matches split across stream chunks. It covers stored keys, configured provider and model keys, and recognized sensitive headers. The exact-match filter skips values shorter than eight bytes to avoid blocking common local placeholders. It cannot reliably recognize transformed secrets or unknown keys.
+
+Credentials are stored as **unencrypted local files**. Programs running as your user may still read them. Never paste credentials into prompts or commit them to a repository. Revoke and replace any key you have already exposed. Run `agentxcode doctor` to look for unsafe local settings.
+
 ## Automations, worktrees and pairing
 
-If an older service is running, finish active work and run `agentxcode service stop` once after updating. Reopen `agentxcode` so the client and service both use 5.5.0. A stale service can still return an unknown endpoint or 404.
+If an older service is running, finish active work and run `agentxcode service stop` once after updating. Reopen `agentxcode` so the client and service both use 5.6.0. A stale service can still return an unknown endpoint or 404.
 
 ### Schedule a prompt
 
@@ -86,7 +102,7 @@ AgentXCode creates detached checkouts in `~/.agentxcode-worktrees/<projectID>/`.
 
 ### Pair on this device
 
-Open `/pair` or run `agentxcode pair`. A private link works once for five minutes on the same device. Opening it directly in a browser consumes it and shows a read-only status snapshot. A compatible local API client can instead exchange it for up to one hour of service access. Only give that access to a client you trust. Keep the link out of logs, screenshots and chat. Stop the service to invalidate links and sessions. Pairing does not expose a network listener to other devices.
+Open `/pair` or run `agentxcode pair`. A private link works once for five minutes on the same device. Opening it directly in a browser consumes it and shows a read-only status snapshot. A compatible local API client can exchange it for up to one hour of monitoring, waiting for or interrupting active sessions. It cannot access stored credentials, session messages, files, approvals or paid model requests. Only give that access to a client you trust. Keep the link out of logs, screenshots and chat. Stop the service to invalidate links and sessions. Pairing does not expose a network listener to other devices.
 
 ## Choose a model and variant
 
@@ -115,7 +131,7 @@ The service pauses the affected connection after HTTP 429 or a 503 with a retry 
 
 - Open `/connect`, choose OpenAI and **Continue with ChatGPT** for a new **AGENTX CODE** registration. Review the requested permissions in your browser. For a separate API account, choose **API key**. From a shell, the browser flow is `agentxcode auth login openai --method chatgpt`.
 - Choose a model with `/models`. Models labeled **Using ChatGPT plan** use the signed-in plan or credits. [Manage ChatGPT usage](https://chatgpt.com/settings/usage). Other providers and OpenAI API keys have their own billing. AgentXCode supports one active ChatGPT sign-in per profile. Sign out before switching accounts.
-- Use `/context` inside a conversation to check the last reported turn, approximate space left where the model publishes a limit, and session input/output totals. This command runs locally. Repeated context in a multi-request turn can inflate the estimate.
+- Use `/context` inside a conversation to check the last reported turn, approximate space left where the model publishes a limit, and session totals across all reported categories. This command runs locally. Repeated context in a multi-request turn can inflate the estimate.
 - Try `/subagent Review this caching strategy…` for two independent perspectives, or `/swarm Design a safe database migration…` for three. **Each request may be billed separately.** Workers receive the text you type with the command. They have no tools, previous conversation or file attachments. The service runs up to three at once.
 - Use `/sessions` to resume, `/help` for shortcuts and `agentxcode models` for model IDs. With no connected provider, the list can be empty. For an OpenAI-compatible server, use the [local endpoint example](https://github.com/SohailKhan0525/agentxcode/tree/dev#use-a-local-endpoint). Install and start the model separately.
 
@@ -140,12 +156,12 @@ Run `agentxcode debug paths` to see the resolved directories. AgentXCode appends
 
 Use `agentxcode.json` or `agentxcode.jsonc` in the repository root or `.agentxcode/`. Use `AGENTXCODE_CONFIG_DIR` for a separate custom profile. AgentXCode ignores inherited OpenCode configuration and binary overrides. It skips project `opencode.json`, `opencode.jsonc` and `.opencode/`. Older global configuration names are read only inside AgentXCode's own settings folder. Review and copy desired settings manually. The old CLI could edit OpenCode project configuration with `mcp add`. This update leaves those existing files as it finds them.
 
-Before switching from 5.0, run `agentxcode session export SESSION_ID > conversation.json` using the old version. Then install 5.5, reconnect and run `agentxcode session import conversation.json` in the desired project. The new backend leaves the old SQLite store in place. Keep transcripts private. To export readable text, use `agentxcode session export SESSION_ID --markdown > conversation.md`. Add `--sanitize` for a redacted diagnostic export. Only JSON can be imported.
+Before switching from 5.0, run `agentxcode session export SESSION_ID > conversation.json` using the old version. Then install 5.6, reconnect and run `agentxcode session import conversation.json` in the desired project. The new backend leaves the old SQLite store in place. Keep transcripts private. To export readable text, use `agentxcode session export SESSION_ID --markdown > conversation.md`. Add `--sanitize` for a redacted diagnostic export. Only JSON can be imported.
 
 ## Limits and installation help
 
 The service supports four streaming protocols, approved file operations, Markdown skills and project commands. OpenCode Zen and Go remain excluded. Remote MCP, general third-party OAuth, JavaScript server hooks and Windows terminal panes remain unavailable. Shell and MCP changes are outside undo history. The optional model shell requires `AGENTXCODE_ALLOW_SHELL=1` and approval. Credential filtering cannot catch every secret. Keep keys out of prompts and project files. Never share authentication exports.
 
-The [installer](https://github.com/SohailKhan0525/agentxcode/blob/dev/release/npm/bin/install.js) downloads both executables from the [GitHub release](https://github.com/SohailKhan0525/agentxcode/releases/tag/v5.5.0) and verifies the SHA-256 hashes shipped in the npm tarball. It needs lifecycle scripts and GitHub access. If npm requires approval, allow this package's install script and reinstall. For offline installation, download the matching tarball and both platform `.br` files. Set `AGENTXCODE_ASSET_DIR` to their absolute directory and install the tarball with npm. No Rust toolchain or separate Bun installation is needed.
+The [installer](https://github.com/SohailKhan0525/agentxcode/blob/dev/release/npm/bin/install.js) downloads both executables from the [GitHub release](https://github.com/SohailKhan0525/agentxcode/releases/tag/v5.6.0) and verifies the SHA-256 hashes shipped in the npm tarball. It needs lifecycle scripts and GitHub access. If npm requires approval, allow this package's install script and reinstall. For offline installation, download the matching tarball and both platform `.br` files. Set `AGENTXCODE_ASSET_DIR` to their absolute directory and install the tarball with npm. No Rust toolchain or separate Bun installation is needed.
 
 [Source](https://github.com/SohailKhan0525/agentxcode) · [Removal report and measurements](https://github.com/SohailKhan0525/agentxcode/blob/dev/FORK.md) · [Report a problem](https://github.com/SohailKhan0525/agentxcode/issues)

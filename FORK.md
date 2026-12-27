@@ -118,6 +118,42 @@ The previous installation's settings, credentials and sessions remain on disk. N
 
 The preview supports local and direct provider configuration, ChatGPT browser registration, API keys, streaming, session history and transfers, approved project tools, Plan and Build, Markdown skills and commands, and the worker commands. It does not implement the full upstream service. MCP configuration edits are separate from server execution. Third-party server plugins, general OAuth and device login, persistent terminals, long-running jobs, voice, full compaction, file rollback and some delegated CLI commands remain incomplete. Worker results stay in the current transcript. Workers are text-only and cannot independently edit projects. The older service's source remains available for compatibility work.
 
+## Rust token counts, completed replies and credentials in 5.6
+
+The [Rust service and terminal](https://github.com/SohailKhan0525/agentxcode/commit/764e37dc5b7a9c923d4eef0b5722f20250100d2b) count usage per model request. The [usage meter](packages/cli-rs/crates/backend/src/inference/usage.rs) handles Chat Completions, Responses, Messages and Gemini. It combines partial reports, counts repeated snapshots once, and keeps cache and reasoning tokens separate from ordinary input and output. Each tool round and worker contributes its own counts. For a provider that gives only a total, the UI keeps the figure under **unclassified**. Session data from earlier releases cannot supply missing counts.
+
+- [Stream tests](release/streams.py) cover repeated empty stop events, late usage and a broken connection after a confirmed text completion. A provider error, length limit, incomplete frame or unfinished tool request still fails. A later successful prompt in a queue has its own outcome.
+- [Usage tests](release/usage.py) save eight 50-token requests and one 17-token total-only request across six sessions. They check the 417-token total on the service and again with fresh CLI processes. The service also records reported usage on a failed generation. The tests use local fixtures and require no subscriptions.
+- [Credential tests](release/keys.py) exercise outgoing prompt checks, redaction of echoed keys across chunks, saved transcripts and subsequent turns. The filter checks known credentials of eight bytes or more. File checks reject links, and Unix credential files must be private and owned by the current user. Raw failure chains no longer go into CLI logs. Stored keys remain unencrypted. Review the [limits](release/npm/README.md#credential-protection).
+- [Temporary Pair access](release/pair.py) now permits status, active session listing, waiting and interruption only. It no longer permits credential export, starting model requests, approving tools or editing settings. The owner retains those operations. Browser pairing stays read-only.
+
+I replayed the same local provider responses against the Linux x64 servers from 5.5.0 and the 5.6.0 build. Both versions displayed the completed text in the first three cases. The installed CLI changed from exit code 1 to 0 on all three. Truncation and a provider error still returned exit code 1. Each test used a single model request.
+
+| Fixture | 5.5.0 | 5.6.0 |
+| --- | ---: | ---: |
+| Clean text stop followed by an early transport close | Failed | Succeeded |
+| Repeated empty stop with usage | Failed | Succeeded |
+| Responses completion followed by usage | Failed | Succeeded |
+| Truncated answer or explicit provider error | Failed | Failed |
+| Messages with cache reads and writes, 50 tokens | 30 | 50 |
+| Gemini with thought and tool tokens, 50 tokens | 39 | 50 |
+| Responses with cache and reasoning, 50 tokens | 50 | 50 |
+
+No providers, models, saved sessions or documentation were removed in 5.6. The [change list](fork/changes.tsv) tracks the cumulative differences from the upstream checkout.
+
+### Measuring Rust source
+
+GitHub Linguist 9.8.2 counted **63,597,675 Rust bytes out of 111,075,887 detected source bytes (57.26%)** at `764e37dc`. At `a4ba0036` it counted 63,552,792 of 138,158,627 bytes (46.00%). The release adds 44,883 net Rust bytes. Most of the percentage change comes from identifying 1,969 MDX guides and translations under `services/site/src/docs/` as documentation in [.gitattributes](.gitattributes). All 27,147,018 bytes of those guides remain available. Including those guides as before gives 46.01% Rust. No executable code was reclassified. The percentage measures file size and says nothing about how much time the program runs Rust or how many features have been ported.
+
+Reproduce the repository calculation from a checkout with both revisions in its history.
+
+```sh
+github-linguist --rev a4ba0036 --json
+github-linguist --rev 764e37dc --json
+```
+
+The smaller CLI workspace and npm package measure **14,736,049 Rust bytes in 17,281,642 source bytes (85.27%)** with the [source extension count](#rust-scope). This count includes generated files and tests. OpenTUI, the npm installer, the Windows launcher, the SDKs and the site still include other languages.
+
 ## Rust service routes in 5.5
 
 Three dialogs in the terminal had no corresponding implementation in the native service. Pair displayed a generic server information error when issuing the code failed. This release adds the following handlers without deleting sessions, models, providers or Git branches.
@@ -204,6 +240,17 @@ The native Linux x86-64 debug client from [the build at b2cec66](https://github.
 Model discovery with the placeholder key returned 81 OpenAI choices and no excluded provider IDs. A separate end-to-end test ran the Rust client against a temporary local OpenAI-compatible server without a key, listed its model, sent a prompt and read back the expected streamed answer. The server used a scripted reply. No paid model request was made. These checks exercise startup, discovery, layout and input. They do not establish paid account access, native Android support, Windows or macOS behavior, or the result of every upstream parity test.
 
 ## Linux startup measurements
+
+### AgentXCode 5.6.0 compared with 5.5.0
+
+I ran the [standalone terminal benchmark](release/benchmark.py) on Linux x64 in a 95×27 terminal with isolated profiles. The test used the release binaries and made no model requests. Each batch had one warmup and 11 timed starts in the order 5.6, 5.5, 5.5, 5.6. The [raw samples](fork/startup-5.6.0.tsv) include the warmups. Each row below covers 22 measured starts. RSS sums the client and server 400 ms after the footer appears and can double-count shared pages.
+
+| Version | Median banner | p90 banner | Median footer | Median RSS | p90 RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 5.5.0 | 46.02 ms | 65.73 ms | 46.10 ms | 49.78 MiB | 50.22 MiB |
+| 5.6.0 | 43.76 ms | 93.87 ms | 43.89 ms | 49.46 MiB | 49.96 MiB |
+
+The median banner arrived 2.26 ms earlier and median RSS fell 0.32 MiB on this host. Slower launches took longer in 5.6.0, with the 90th percentile up 28.14 ms. The sample is small and startup times varied across batches. These results do not establish a consistent speedup or measure model response time.
 
 ### AgentXCode 5.5.0 compared with 5.4.0
 
