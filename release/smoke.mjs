@@ -78,7 +78,7 @@ try {
       models: { sample: { variants: ["low", "high"] } },
     } },
   }))
-  assert.equal(await run("--version"), "agentxcode v5.5.0")
+  assert.equal(await run("--version"), "agentxcode v5.6.0")
   const report = JSON.parse(await run("doctor", "--json"))
   assert.ok(["ok", "warning"].includes(report.status))
   assert.ok(report.checks.length > 0)

@@ -22,6 +22,8 @@ impl Guard {
     pub(crate) fn add_header(&mut self, name: &str, value: &str) {
         let name = name.to_ascii_lowercase();
         if name == "x-auth"
+            || name.starts_with("x-auth-")
+            || name.starts_with("x-private")
             || ["authorization", "cookie", "key", "token", "secret", "password", "credential", "signature"]
                 .iter()
                 .any(|part| name.contains(part))
@@ -107,5 +109,127 @@ impl Guard {
             _ => {}
         }
         Ok(())
+    }
+}
+
+// Providers can echo a credential in a successful response, even across
+// multiple chunks. Hold only a suffix that could still complete a secret.
+// Filtering must precede both the live UI event and tool-history assembly.
+#[derive(Default)]
+pub(super) struct Masker {
+    guard: Guard,
+    pending: String,
+    reasoning: bool,
+}
+
+impl Masker {
+    pub(super) fn new(guard: Guard) -> Self {
+        Self { guard, ..Default::default() }
+    }
+
+    pub(super) fn pending_text(&self) -> bool {
+        !self.reasoning && !self.pending.is_empty()
+    }
+
+    pub(super) fn push(&mut self, reasoning: bool, mut text: String) -> impl Iterator<Item = (bool, String)> + use<> {
+        let previous = if reasoning == self.reasoning { None } else { self.finish() };
+        self.reasoning = reasoning;
+        if !self.pending.is_empty() {
+            self.pending.push_str(&text);
+            text = std::mem::take(&mut self.pending);
+        }
+        if !self.guard.0.is_empty() {
+            let mut output = String::new();
+            let mut from = 0;
+            'scan: for (at, _) in text.char_indices() {
+                if at < from {
+                    continue;
+                }
+                let rest = &text[at..];
+                let mut matched = 0;
+                for key in self.guard.0.iter() {
+                    if rest.as_bytes()[0] != key.as_bytes()[0] {
+                        continue;
+                    }
+                    if key.len() > rest.len() && key.starts_with(rest) {
+                        self.pending.push_str(rest);
+                        break 'scan;
+                    }
+                    if rest.starts_with(key) {
+                        matched = matched.max(key.len());
+                    }
+                }
+                if matched > 0 {
+                    output.push_str(&text[from..at]);
+                    output.push_str("[redacted]");
+                    from = at + matched;
+                }
+            }
+            let end = text.len() - self.pending.len();
+            if from == 0 {
+                text.truncate(end);
+            } else {
+                output.push_str(&text[from..end]);
+                text = output;
+            }
+        }
+        previous.into_iter().chain((!text.is_empty()).then_some((reasoning, text)))
+    }
+
+    pub(super) fn finish(&mut self) -> Option<(bool, String)> {
+        if self.pending.is_empty() {
+            return None;
+        }
+        let mut text = std::mem::take(&mut self.pending);
+        // A shorter credential may itself be a prefix of a longer one.
+        if self.guard.contains(&text) {
+            text = "[redacted]".into();
+        }
+        Some((self.reasoning, text))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn streams_only_characters_that_cannot_complete_a_secret() {
+        let mut guard = Guard::default();
+        guard.add("opaque-key");
+        guard.add("opaque-key-long");
+        guard.add("🔐-fixture");
+        let mut mask = Masker::new(guard);
+        let mut displayed = String::new();
+        for c in "Hello opaque-key-long and opaque-key and 🔐-fixture! ok".chars() {
+            for (reasoning, chunk) in mask.push(false, c.to_string()) {
+                assert!(!reasoning);
+                displayed.push_str(&chunk);
+                assert!(!displayed.contains("opaque"));
+                assert!(!displayed.contains('🔐'));
+            }
+        }
+        assert_eq!(displayed, "Hello [redacted] and [redacted] and [redacted]! ok");
+        assert!(mask.finish().is_none());
+        assert!(mask.push(false, "opaque-key".into()).next().is_none());
+        assert!(mask.pending_text());
+        assert_eq!(mask.finish(), Some((false, "[redacted]".into())));
+    }
+
+    #[test]
+    fn preserves_ordinary_text_and_reasoning_channel_order() {
+        let mut guard = Guard::default();
+        guard.add("orange-mock-secret");
+        let mut mask = Masker::new(guard);
+        let mut messages = mask.push(true, "reason o".into()).collect::<Vec<_>>();
+        assert!(!mask.pending_text());
+        messages.extend(mask.push(false, "orange-mock-".into()));
+        assert!(mask.pending_text());
+        messages.extend(mask.push(false, "secret no".into()));
+        messages.extend(mask.finish());
+        assert_eq!(
+            messages,
+            [(true, "reason ".into()), (true, "o".into()), (false, "[redacted] n".into()), (false, "o".into())]
+        );
     }
 }

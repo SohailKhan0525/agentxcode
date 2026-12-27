@@ -120,7 +120,7 @@ pub(super) fn start(endpoint: &Endpoint, history: Vec<Value>, tools: &[Value]) -
         }
         "chat-completions" => {
             messages.insert(0, json!({"role":"system","content":system}));
-            let mut body = json!({"model":endpoint.model,"stream":true});
+            let mut body = json!({"model":endpoint.model,"stream":true,"stream_options":{"include_usage":true}});
             body["messages"] = Value::Array(messages);
             body["tools"] = tools.iter().map(|d| json!({"type":"function","function":d})).collect();
             if let Some(effort) = variant {

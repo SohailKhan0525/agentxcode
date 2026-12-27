@@ -1,6 +1,7 @@
 //! Decode SSE incrementally, including UTF-8 code points split across network chunks.
 //! A partial JSON tool call can never reach the permission or execution layer.
 
+use super::privacy::Masker;
 use super::{Call, Event, Events, INCOMPLETE, MALFORMED, MAX_CALLS, MAX_OUTPUT, Reply, Result, emit};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -18,6 +19,7 @@ struct Draft {
 #[derive(Default)]
 struct State {
     reply: Reply,
+    masker: Masker,
     drafts: BTreeMap<u64, Draft>,
     done: bool,
     thinking_signature: String,
@@ -46,13 +48,16 @@ impl State {
         Ok(())
     }
 
-    fn finish(mut self) -> Result<Reply> {
+    async fn finish(mut self, events: &Events) -> Result<Reply> {
         if !self.done {
             return Err(INCOMPLETE.into());
         }
         for (_, draft) in std::mem::take(&mut self.drafts) {
             let input = serde_json::from_str(&draft.args).map_err(|_| "Invalid tool arguments.")?;
             self.call(draft.id, draft.name, input, None)?;
+        }
+        if let Some((reasoning, text)) = self.masker.finish() {
+            self.append_delta(reasoning, text, events).await?;
         }
         if self.reply.calls.is_empty() && self.reply.text.is_empty() {
             return Err("The model returned no answer.".into());
@@ -69,21 +74,22 @@ impl State {
         }
         let mut text = text.to_owned();
         text.retain(|c| !c.is_control() || matches!(c, '\n' | '\t'));
+        for (kind, part) in self.masker.push(reasoning, text) {
+            self.append_delta(kind, part, events).await?;
+        }
+        Ok(())
+    }
+
+    async fn append_delta(&mut self, reasoning: bool, text: String, events: &Events) -> Result<()> {
+        if self.reply.text.len() + self.reply.reasoning.len() + text.len() > MAX_OUTPUT {
+            return Err("Model output too large.".into());
+        }
         if reasoning {
             self.reply.reasoning.push_str(&text);
             emit(events, Event::Reasoning(text)).await
         } else {
             self.reply.text.push_str(&text);
             emit(events, Event::Text(text)).await
-        }
-    }
-
-    fn tokens(&mut self, input: &Value, output: &Value) {
-        if let Some(n) = input.as_u64() {
-            self.reply.input = n;
-        }
-        if let Some(n) = output.as_u64() {
-            self.reply.output = n;
         }
     }
 
@@ -101,17 +107,39 @@ impl State {
     }
 
     async fn chat(&mut self, frame: &Value, events: &Events) -> Result<()> {
-        self.tokens(&frame["usage"]["prompt_tokens"], &frame["usage"]["completion_tokens"]);
         let choice = &frame["choices"][0];
+        if !choice["error"].is_null() {
+            return Err("The provider returned an error during generation.".into());
+        }
         if choice.is_null() {
             return Ok(());
         }
+        let delta = choice.get("delta").filter(|v| !v.is_null()).unwrap_or(&choice["message"]);
         if self.done {
+            // Some compatible servers repeat the stop choice in a usage
+            // trailer. Only a content-free trailer can follow completion.
+            let empty = |v: &Value| {
+                v.is_null()
+                    || v.as_object().is_some_and(|obj| {
+                        obj.values().all(|part| {
+                            part.is_null() || part.as_str() == Some("") || part.as_array().is_some_and(Vec::is_empty)
+                        })
+                    })
+            };
+            if empty(&choice["delta"])
+                && empty(&choice["message"])
+                && choice["error"].is_null()
+                && matches!(choice["finish_reason"].as_str(), None | Some("" | "stop" | "tool_calls" | "eos"))
+            {
+                return Ok(());
+            }
             return Err(MALFORMED.into());
         }
-        let delta = choice.get("delta").unwrap_or(&choice["message"]);
         self.delta(text(delta.get("reasoning_content").unwrap_or(&delta["reasoning"])), true, events).await?;
         self.delta(text(&delta["content"]), false, events).await?;
+        if delta["content"].is_null() {
+            self.delta(text(&delta["refusal"]), false, events).await?;
+        }
         for (i, call) in list(&delta["tool_calls"]).iter().enumerate() {
             let draft = self.draft(call["index"].as_u64().unwrap_or(i as u64))?;
             draft.id.push_str(text(&call["id"]));
@@ -128,13 +156,7 @@ impl State {
 
     async fn messages(&mut self, frame: &Value, events: &Events) -> Result<()> {
         let index = frame["index"].as_u64().unwrap_or_default();
-        let usage = &frame["usage"];
-        self.tokens(&usage["input_tokens"], &usage["output_tokens"]);
         match text(&frame["type"]) {
-            "message_start" => {
-                let usage = &frame["message"]["usage"];
-                self.tokens(&usage["input_tokens"], &usage["output_tokens"]);
-            }
             "message" => {
                 for part in list(&frame["content"]) {
                     match text(&part["type"]) {
@@ -203,14 +225,17 @@ impl State {
             "response.reasoning_summary_text.delta" | "response.reasoning_text.delta" => {
                 self.delta(text(&frame["delta"]), true, events).await?;
             }
-            "response.failed" | "response.incomplete" => return Err(INCOMPLETE.into()),
+            "response.failed" | "response.incomplete" | "response.cancelled" => return Err(INCOMPLETE.into()),
+            "" if frame.get("usage").is_some()
+                && frame.get("status").is_none()
+                && frame.get("output").is_none()
+                && frame.get("response").is_none() => {}
             "response.completed" | "" => {
                 let response = frame.get("response").unwrap_or(frame);
                 if response["status"] != "completed" || !response["error"].is_null() {
                     return Err(INCOMPLETE.into());
                 }
-                self.tokens(&response["usage"]["input_tokens"], &response["usage"]["output_tokens"]);
-                let needs_text = self.reply.text.is_empty();
+                let needs_text = self.reply.text.is_empty() && !self.masker.pending_text();
                 // The completed response contains the authoritative output list, including
                 // arguments fragmented across multiple delta frames and encrypted reasoning.
                 for item in list(&response["output"]) {
@@ -222,7 +247,7 @@ impl State {
                         "reasoning" if item["encrypted_content"].is_string() => self.reply.extra.push(item.clone()),
                         "message" if needs_text => {
                             for part in list(&item["content"]) {
-                                self.delta(text(&part["text"]), false, events).await?;
+                                self.delta(text(part.get("text").unwrap_or(&part["refusal"])), false, events).await?;
                             }
                         }
                         _ => {}
@@ -236,8 +261,6 @@ impl State {
     }
 
     async fn google(&mut self, frame: &Value, events: &Events) -> Result<()> {
-        let usage = &frame["usageMetadata"];
-        self.tokens(&usage["promptTokenCount"], &usage["candidatesTokenCount"]);
         let choice = &frame["candidates"][0];
         for part in list(&choice["content"]["parts"]) {
             if let Some(call) = part.get("functionCall") {
@@ -310,7 +333,30 @@ impl Decoder {
     }
 }
 
-pub(super) async fn receive(mut response: reqwest::Response, protocol: &str, events: &Events) -> Result<Reply> {
+pub(super) async fn receive(
+    response: reqwest::Response,
+    protocol: &str,
+    events: &Events,
+    guard: &super::Guard,
+) -> Result<Reply> {
+    // Usage is cumulative within one HTTP request. Emit it once, including
+    // when the provider reports a billed but incomplete generation.
+    let mut meter = super::usage::Meter::default();
+    let result = decode(response, protocol, events, &mut meter, guard).await;
+    let usage = meter.finish(protocol);
+    if usage.total > 0 {
+        emit(events, Event::Usage(usage)).await?;
+    }
+    result
+}
+
+async fn decode(
+    mut response: reqwest::Response,
+    protocol: &str,
+    events: &Events,
+    meter: &mut super::usage::Meter,
+    guard: &super::Guard,
+) -> Result<Reply> {
     let single = response
         .headers()
         .get("content-type")
@@ -318,9 +364,23 @@ pub(super) async fn receive(mut response: reqwest::Response, protocol: &str, eve
         .is_some_and(|v| v.starts_with("application/json"));
     let mut decoder = Decoder::default();
     let mut size = 0;
-    let mut state = State::default();
+    let mut state = State { masker: Masker::new(guard.clone()), ..Default::default() };
     loop {
-        let chunk = response.chunk().await.map_err(|_| INCOMPLETE)?;
+        let chunk = match response.chunk().await {
+            Ok(data) => data,
+            // Some proxies end HTTP without a closing chunk *after* a
+            // complete turn. Never recover a tool call or partial SSE frame.
+            Err(_)
+                if state.done
+                    && state.drafts.is_empty()
+                    && state.reply.calls.is_empty()
+                    && decoder.line.is_empty()
+                    && decoder.data.is_empty() =>
+            {
+                break;
+            }
+            Err(_) => return Err(INCOMPLETE.into()),
+        };
         let bytes = chunk.as_deref().unwrap_or(b"\n\n");
         size += bytes.len();
         if size > MAX_WIRE || (single && size > MAX_EVENT) {
@@ -329,6 +389,7 @@ pub(super) async fn receive(mut response: reqwest::Response, protocol: &str, eve
         if single {
             if chunk.is_none() {
                 let frame = serde_json::from_slice(&decoder.data).map_err(|_| MALFORMED)?;
+                meter.observe(protocol, &frame);
                 state.parse(protocol, frame, events).await?;
                 break;
             }
@@ -336,20 +397,25 @@ pub(super) async fn receive(mut response: reqwest::Response, protocol: &str, eve
             continue;
         }
         for data in decoder.push(bytes)? {
+            let data = data.trim_ascii();
+            if data.is_empty() {
+                continue;
+            }
             if data == b"[DONE]" {
                 if protocol == "chat-completions" && state.drafts.is_empty() {
                     state.done = true;
                 }
-                return state.finish();
+                return state.finish(events).await;
             }
-            let frame = serde_json::from_slice(&data).map_err(|_| MALFORMED)?;
+            let frame = serde_json::from_slice(data).map_err(|_| MALFORMED)?;
+            meter.observe(protocol, &frame);
             state.parse(protocol, frame, events).await?;
         }
         if chunk.is_none() {
             break;
         }
     }
-    state.finish()
+    state.finish(events).await
 }
 
 #[cfg(test)]
@@ -380,6 +446,6 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(state.finish().is_err());
+        assert!(state.finish(&events).await.is_err());
     }
 }

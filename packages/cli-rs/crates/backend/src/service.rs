@@ -121,10 +121,13 @@ impl App {
         if let Some(response) = self.pairing.handle(&req, &self.url, &self.auth, || self.sessions.active_count()) {
             return response;
         }
-        if req.headers().get("authorization").map(|v| v.as_bytes()) != Some(self.auth.as_bytes())
-            && !self.pairing.authorized(&req, &self.url)
-        {
-            return reply(401, json!({"message":"Authentication required"}));
+        if req.headers().get("authorization").map(|v| v.as_bytes()) != Some(self.auth.as_bytes()) {
+            if !self.pairing.authorized(&req, &self.url) {
+                return reply(401, json!({"message":"Authentication required"}));
+            }
+            if !crate::pair::permits(&req) {
+                return reply(403, json!({"message":"Paired clients can only monitor or interrupt sessions."}));
+            }
         }
         let (parts, body) = req.into_parts();
         let path = parts.uri.path();

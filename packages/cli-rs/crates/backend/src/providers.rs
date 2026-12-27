@@ -67,6 +67,7 @@ struct Model {
 pub struct Providers {
     sources: BTreeMap<String, Source>,
     credentials: Store,
+    configured_secrets: crate::inference::Guard,
     preferred: Option<Value>,
     plan_enabled: bool,
     data_dir: PathBuf,
@@ -142,7 +143,9 @@ impl Providers {
             }
             let canonical = options["canonical"].as_str().unwrap_or(id);
             let catalog = INDEX.get(canonical);
-            if !trusted && options["canonical"].is_string() {
+            // A built-in ID may already have a saved key. A config alias
+            // must use its own ID, never repoint that key to another vendor.
+            if (!trusted && options["canonical"].is_string()) || (INDEX.contains_key(id) && canonical != id) {
                 continue;
             }
             if options["settings"].get("baseURL").is_some()
@@ -175,6 +178,7 @@ impl Providers {
             plan_enabled,
             sources,
             credentials: Store::new(data_dir),
+            configured_secrets: config.secrets(),
             preferred: config.preferred(),
             data_dir: data_dir.to_owned(),
         };
@@ -364,27 +368,23 @@ impl Providers {
             target.thinking_budget = variant.as_deref().and_then(effort::budget);
         }
         target.variant = variant;
-        // Avoid leaking a second connection's key when the user switches providers.
+        // Guard all configured keys, including credentials hidden by an
+        // active account, a model override or this project's provider filter.
+        target.guard = self.configured_secrets.clone();
         let mut guard = crate::inference::Guard::for_endpoint(&target);
         // A saved key may still work after a different account is selected.
         for account in &accounts {
             guard.add(account.key());
         }
-        for name in ["OPENCODE_PASSWORD", "OPENCODE_SERVER_PASSWORD"] {
-            if let Ok(value) = std::env::var(name) {
+        for name in INDEX
+            .values()
+            .flat_map(|catalog| &catalog.env)
+            .map(String::as_str)
+            .filter(|name| credential_variable(name))
+            .chain(["OPENCODE_PASSWORD", "OPENCODE_SERVER_PASSWORD"])
+        {
+            if let Some(value) = variable(name) {
                 guard.add(&value);
-            }
-        }
-        for source in self.sources.values().filter(|s| s.trusted) {
-            if let Some(key) = source.key(&accounts) {
-                guard.add(&key);
-            }
-            for headers in [&source.options["headers"], &source.options["settings"]["headers"]] {
-                for (name, setting_value) in headers.as_object().into_iter().flatten() {
-                    if let Some(value) = setting(setting_value, true) {
-                        guard.add_header(name, &value);
-                    }
-                }
             }
         }
         crate::chatgpt::protect_tokens(&self.data_dir, &mut guard);

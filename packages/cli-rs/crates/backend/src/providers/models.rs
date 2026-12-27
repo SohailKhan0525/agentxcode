@@ -152,11 +152,14 @@ impl Source {
         let redirected = self.catalog.is_some()
             && options["canonical"].as_str().is_none_or(|canonical| canonical == self.id)
             && options["settings"].get("baseURL").is_some()
-            && model["baseURL"]
-                .as_str()
-                .and_then(|s| expand(s, self.trusted))
-                .and_then(|s| endpoint(&s))
-                .is_none_or(|original| original.origin() != url.origin());
+            // An override merged into the catalog row is not an independent
+            // source of proof that the configured URL is the vendor origin.
+            && (options["models"][id].get("baseURL").is_some()
+                || model["baseURL"]
+                    .as_str()
+                    .and_then(|s| expand(s, self.trusted))
+                    .and_then(|s| endpoint(&s))
+                    .is_none_or(|original| original.origin() != url.origin()));
         Some(Model { info, base_url, protocol: protocol.into(), redirected, budgeted })
     }
 }

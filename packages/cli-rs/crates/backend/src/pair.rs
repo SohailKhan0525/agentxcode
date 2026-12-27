@@ -92,6 +92,20 @@ fn unavailable() -> Reply {
     )
 }
 
+// A paired client can monitor and stop work, but must never inherit owner
+// credentials. Use an allowlist so adding a new route cannot widen the grant.
+// Session routing validates the ID before doing either operation.
+pub(crate) fn permits<B>(req: &Request<B>) -> bool {
+    match (req.method().as_str(), req.uri().path()) {
+        ("GET", "/api/info" | "/api/session/active") => true,
+        ("POST", path) => matches!(
+            path.strip_prefix("/api/session/").and_then(|rest| rest.split_once('/')),
+            Some((sid, "wait" | "interrupt")) if sid.starts_with("ses_")
+        ),
+        _ => false,
+    }
+}
+
 impl Pairing {
     pub(crate) fn authorized<B>(&self, req: &Request<B>, url: &str) -> bool {
         let Some(auth) = only(req.headers(), "authorization") else { return false };

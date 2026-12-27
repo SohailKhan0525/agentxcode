@@ -57,7 +57,7 @@ impl Store {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::MetadataExt;
-                if meta.mode() & 0o077 != 0 || meta.nlink() != 1 {
+                if meta.mode() & 0o077 != 0 || meta.nlink() != 1 || meta.uid() != rustix::process::geteuid().as_raw() {
                     return Err(PRIVATE.into());
                 }
             }
@@ -72,7 +72,24 @@ impl Store {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(_) => return Err(PRIVATE.into()),
         }
-        let file = fs::File::open(&self.file).map_err(|_| PRIVATE)?;
+        // Enforce the no-link rule during the open as well as on the
+        // resulting handle. Never wait on a pipe in place of this file.
+        let mut opts = fs::OpenOptions::new();
+        opts.read(true);
+        #[cfg(unix)]
+        {
+            use rustix::fs::OFlags;
+            std::os::unix::fs::OpenOptionsExt::custom_flags(
+                &mut opts,
+                (OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32,
+            );
+        }
+        #[cfg(windows)]
+        {
+            const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+            std::os::windows::fs::OpenOptionsExt::custom_flags(&mut opts, FILE_FLAG_OPEN_REPARSE_POINT);
+        }
+        let file = opts.open(&self.file).map_err(|_| PRIVATE)?;
         check(&file.metadata().map_err(|_| PRIVATE)?)?;
         let mut bytes = Vec::new();
         file.take(LIMIT + 1).read_to_end(&mut bytes).map_err(|_| PRIVATE)?;

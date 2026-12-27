@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 struct Usage {
     steps: u64,
     cost: f64,
-    counts: [u64; 5],
+    counts: [u64; 6],
 }
 
 impl Usage {
@@ -15,15 +15,27 @@ impl Usage {
         self.steps += 1;
         self.cost += message["cost"].as_f64().unwrap_or_default();
         let t = &message["tokens"];
-        let fields = [&t["input"], &t["output"], &t["reasoning"], &t["cache"]["read"], &t["cache"]["write"]];
+        let fields = [
+            &t["input"],
+            &t["output"],
+            &t["reasoning"],
+            &t["cache"]["read"],
+            &t["cache"]["write"],
+            &message["metadata"][UNCLASSIFIED],
+        ];
         for (count, field) in self.counts.iter_mut().zip(fields) {
             *count = count.saturating_add(field.as_u64().unwrap_or_default());
         }
     }
 
     fn tokens(&self) -> Value {
-        let [input, output, reasoning, read, write] = self.counts;
-        json!({"input":input,"output":output,"reasoning":reasoning,"cache":{"read":read,"write":write}})
+        let [input, output, reasoning, read, write, unclassified] = self.counts;
+        let mut counts =
+            json!({"input":input,"output":output,"reasoning":reasoning,"cache":{"read":read,"write":write}});
+        if unclassified > 0 {
+            counts["unclassified"] = json!(unclassified);
+        }
+        counts
     }
 }
 

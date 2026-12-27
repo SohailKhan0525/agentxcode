@@ -140,7 +140,7 @@ async fn real_http_streams_for_other_protocols() {
         run(ep, history(), ".".into(), "plan".into(), events).await.unwrap();
         server.await.unwrap();
         assert!(matches!(rx.recv().await, Some(Event::Text(t)) if t == "sample"));
-        assert!(matches!(rx.recv().await, Some(Event::Usage { input: 3, output: 2 })));
+        assert!(matches!(rx.recv().await, Some(Event::Usage(Usage { input: 3, output: 2, total: 5, .. }))));
         assert!(rx.recv().await.is_none());
     }
 }

@@ -102,7 +102,7 @@ async fn collect(mut rx: mpsc::Receiver<Event>, events: &mpsc::Sender<Event>) ->
                 }
                 answer.push_str(&text);
             }
-            usage @ (Event::Usage { .. } | Event::AccessChanged) => events.send(usage).await.map_err(|_| CANCELLED)?,
+            usage @ (Event::Usage(_) | Event::AccessChanged) => events.send(usage).await.map_err(|_| CANCELLED)?,
             Event::Reasoning(_) => {}
             // Never forward a permission request to the session. Dropping
             // the sender also denies the tool if an adapter requests one.
@@ -138,7 +138,9 @@ mod tests {
                 let role = history[0]["content"].as_str().unwrap();
                 barrier.wait().await;
                 tx.send(Event::Reasoning("private".into())).await.unwrap();
-                tx.send(Event::Usage { input: 8, output: 4 }).await.unwrap();
+                tx.send(Event::Usage(inference::Usage { input: 8, output: 4, total: 12, ..Default::default() }))
+                    .await
+                    .unwrap();
                 let text = if role.contains("implementation") {
                     "Stage changes"
                 } else if role.contains("mitigations") {
@@ -155,7 +157,7 @@ mod tests {
         let mut report = String::new();
         while let Some(event) = rx.recv().await {
             match event {
-                Event::Usage { input, output } => {
+                Event::Usage(inference::Usage { input, output, .. }) => {
                     usage.0 += input;
                     usage.1 += output;
                 }

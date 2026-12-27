@@ -33,10 +33,10 @@ def check(binary, home):
             address = urlsplit(url)
             assert address.hostname == "127.0.0.1" and address.port
 
-            def call(method, path, headers, status=200):
+            def call(method, path, headers, status=200, payload=None):
                 conn = http.client.HTTPConnection(address.hostname, address.port, timeout=10)
                 try:
-                    conn.request(method, path, headers=headers)
+                    conn.request(method, path, body=json.dumps(payload) if payload is not None else None, headers=headers)
                     response = conn.getresponse()
                     assert response.status == status, (method, status, response.status)
                     assert response.headers.get("cache-control") == "no-store"
@@ -48,7 +48,7 @@ def check(binary, home):
                         assert response.headers["referrer-policy"] == "no-referrer"
                         assert "default-src 'none'" in response.headers["content-security-policy"]
                         return body
-                    return json.loads(body)
+                    return json.loads(body) if body else None
                 finally:
                     conn.close()
 
@@ -85,6 +85,23 @@ def check(binary, home):
             assert call("GET", "/api/info", session) == info
             call("GET", "/api/info", {**session, "Host": "example.org"}, 401)
             call("POST", "/api/pair", session, 401)
+            # Use one disposable key to verify the owner keeps auth export while a
+            # temporary session has no direct or indirect access to the key.
+            key = secrets.token_urlsafe(32)
+            call("POST", "/api/integration/openai/connect/key", owner, 204, {"key": key})
+            assert call("GET", "/api/credential", owner)["data"][0]["value"]["key"] == key
+            private.append(key)
+            assert call("GET", "/api/session/active", session) == {"data": {}}
+            call("POST", "/api/session/ses_test/wait", session, 204)
+            assert not call("POST", "/api/session/ses_test/interrupt", session)["interrupted"]
+            for target in ("/api/credential", "/api/credential/", "//api/credential?x=1",
+                           "/api/event", "/api/session/ses_test/export", "/api/fs/read/test.png"):
+                call("GET", target, session, 403)
+            for target in ("/api/credential", "/api/integration/openai/connect/key",
+                           "/api/session/ses_test/shell", "/api/session/ses_test/prompt",
+                           "/api/session/ses_test/permission/request/reply",
+                           "/api/experimental/automation", "/api/session/ses_test/interrupt/extra"):
+                call("POST", target, session, 403)
             child.stdin.close()
             assert child.wait(timeout=10) == 0
             trace = child.stderr.read().decode()
@@ -93,7 +110,7 @@ def check(binary, home):
         finally:
             if child.poll() is None:
                 child.kill()
-    print("Loopback pairing, read-only browser snapshot, session authentication and replay rejection passed")
+    print("Loopback pairing, read-only browser snapshot, restricted API access and replay rejection passed")
 
 
 if __name__ == "__main__":

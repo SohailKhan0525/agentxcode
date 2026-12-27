@@ -73,6 +73,8 @@ fn valid(s: &str) -> bool {
 fn data(v: Value) -> Result<Value> {
     Ok(json!({"data":v}))
 }
+const UNCLASSIFIED: &str = "agentxcodeUnclassifiedTokens";
+
 fn tokens(input: u64, output: u64) -> Value {
     json!({"input":input,"output":output,"reasoning":0,"cache":{"read":0,"write":0}})
 }
@@ -249,6 +251,11 @@ impl Session {
     fn emit_id(&mut self, app: &App, event_id: String, name: &str, mut payload: Value) {
         payload["sessionID"] = self.info["id"].clone();
         let mut event = json!({"id":event_id,"type":format!("session.{name}"),"location":self.info["location"],"created":now(),"data":payload});
+        if matches!(name, "step.ended" | "step.failed")
+            && let Some(extra) = event["data"].as_object_mut().unwrap().remove(UNCLASSIFIED)
+        {
+            event["metadata"][UNCLASSIFIED] = extra;
+        }
         if !name.ends_with(".delta") && name != "usage.updated" {
             self.seq += 1;
             event["durable"] = json!({"aggregateID":self.sid(),"seq":self.seq,"version":1});
@@ -282,6 +289,10 @@ fn create(app: &App, body: &Value, location: Value, mut messages: Vec<Value>) ->
         if !body[key].is_null() {
             info[key] = body[key].clone()
         }
+    }
+    // Metering belongs to the service. New sessions (including forks) start at zero.
+    if let Some(fields) = info["metadata"].as_object_mut() {
+        fields.remove(UNCLASSIFIED);
     }
     // Resolve an unspecified model only after verifying the current account at dispatch.
     if let Some(before) = body["before"].as_str() {
@@ -450,7 +461,12 @@ pub async fn route(
                 }
             }
             if body["metadata"].is_object() {
-                s.info["metadata"] = body["metadata"].clone()
+                let mut metadata = body["metadata"].clone();
+                metadata.as_object_mut().unwrap().remove(UNCLASSIFIED);
+                if let Some(amount) = s.info["metadata"][UNCLASSIFIED].as_u64() {
+                    metadata[UNCLASSIFIED] = json!(amount);
+                }
+                s.info["metadata"] = metadata;
             }
         }
         ("POST", ["move"]) => {

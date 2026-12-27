@@ -1,17 +1,62 @@
-use super::{App, CancellationToken, Permission, Result, Session, Value, id, input, json, now, tokens};
-use crate::inference::{self, Event};
+use super::{App, CancellationToken, Permission, Result, Session, UNCLASSIFIED, Value, id, input, json, now};
+use crate::inference::{self, Event, Usage};
 use crate::providers::Endpoint;
 use tokio::sync::mpsc;
 
 #[path = "worker.rs"]
 mod worker;
 
+// One HTTP request emits one final meter reading. Tool rounds and
+// independent workers each consume tokens and must be added separately.
+impl Usage {
+    fn add(&mut self, next: Self) {
+        self.input = self.input.saturating_add(next.input);
+        self.output = self.output.saturating_add(next.output);
+        self.reasoning = self.reasoning.saturating_add(next.reasoning);
+        self.cache_read = self.cache_read.saturating_add(next.cache_read);
+        self.cache_write = self.cache_write.saturating_add(next.cache_write);
+        self.total = self.total.saturating_add(next.total);
+    }
+
+    fn categories(self) -> Value {
+        json!({"input":self.input,"output":self.output,"reasoning":self.reasoning,
+           "cache":{"read":self.cache_read,"write":self.cache_write}})
+    }
+
+    fn unclassified(self) -> u64 {
+        [self.input, self.output, self.reasoning, self.cache_read, self.cache_write]
+            .into_iter()
+            .fold(self.total, u64::saturating_sub)
+    }
+
+    fn record(self, info: &mut Value) {
+        let old = &info["tokens"];
+        let mut totals = self;
+        totals.add(Self {
+            input: old["input"].as_u64().unwrap_or_default(),
+            output: old["output"].as_u64().unwrap_or_default(),
+            reasoning: old["reasoning"].as_u64().unwrap_or_default(),
+            cache_read: old["cache"]["read"].as_u64().unwrap_or_default(),
+            cache_write: old["cache"]["write"].as_u64().unwrap_or_default(),
+            total: 0,
+        });
+        info["tokens"] = totals.categories();
+        let extra = self.unclassified();
+        if extra != 0 {
+            if !info["metadata"].is_object() {
+                info["metadata"] = json!({});
+            }
+            let previous = info["metadata"][UNCLASSIFIED].as_u64().unwrap_or_default();
+            info["metadata"][UNCLASSIFIED] = json!(previous.saturating_add(extra));
+        }
+    }
+}
+
 struct Output {
     mid: String,
     content: Vec<Value>,
     partial: Option<(&'static str, String)>,
-    input: u64,
-    output: u64,
+    usage: Usage,
 }
 impl Output {
     // The client counts text and reasoning separately. Tool calls never consume ordinals.
@@ -51,10 +96,7 @@ impl Output {
             Event::AccessChanged => app.changed("model.updated", &s.info["location"], json!({})),
             Event::Text(t) => self.delta(s, app, "text", t),
             Event::Reasoning(t) => self.delta(s, app, "reasoning", t),
-            Event::Usage { input, output } => {
-                self.input = self.input.saturating_add(input);
-                self.output = self.output.saturating_add(output)
-            }
+            Event::Usage(count) => self.usage.add(count),
             Event::ToolRequest { id: call, name, input, approval } => {
                 self.flush(s, app);
                 s.emit(app, "tool.input.started", json!({"assistantMessageID":self.mid,"id":call,"name":name}));
@@ -155,7 +197,7 @@ pub(super) async fn run(
     let model = s.info["model"].clone();
     s.emit(app, "step.started", json!({"assistantMessageID":mid,"agent":agent,"model":model,"started":started}));
     let (tx, mut rx) = mpsc::channel(16);
-    let mut output = Output { mid: mid.clone(), partial: None, content: vec![], input: 0, output: 0 };
+    let mut output = Output { mid: mid.clone(), partial: None, content: vec![], usage: Usage::default() };
     let mut task = if automated {
         // Scheduled turns have no interactive user to authorize a tool.
         tokio::spawn(inference::run(endpoint, input::history(s), Default::default(), "worker".into(), tx))
@@ -175,7 +217,7 @@ pub(super) async fn run(
             }
             msg=rx.recv()=>match msg{
                 Some(event)=>{
-                    if !matches!(event,Event::AccessChanged) && time["firstToken"].is_null(){
+                    if !matches!(event,Event::AccessChanged|Event::Usage(_)) && time["firstToken"].is_null(){
                         time["firstToken"]=json!(now());
                         s.emit(app,"step.first-token",json!({"assistantMessageID":mid}));
                     }
@@ -186,7 +228,8 @@ pub(super) async fn run(
         }
     };
     output.flush(s, app);
-    let usage = tokens(output.input, output.output);
+    let usage = output.usage.categories();
+    let extra = output.usage.unclassified();
     let end = now();
     time["completed"] = json!(end);
     let outcome = if stop.is_cancelled() {
@@ -198,30 +241,34 @@ pub(super) async fn run(
     };
     let mut idle = json!({"type":"idle","outcome":outcome,"id":id("msg"),"time":{"created":end}});
     let mut message = json!({"id":mid,"type":"assistant","agent":agent,"model":model,"content":output.content,"tokens":usage,"cost":0,"time":time});
+    let mut step = json!({"assistantMessageID":mid,"tokens":usage,"cost":0});
+    if extra != 0 {
+        message["metadata"][UNCLASSIFIED] = json!(extra);
+        step[UNCLASSIFIED] = json!(extra);
+    }
     let result_data = if let Err(e) = result {
         let error = json!({"type":"GenerationError","message":e});
         idle["error"] = error.clone();
         message["error"] = error.clone();
-        s.emit(app, "step.failed", json!({"assistantMessageID":mid,"error":error}));
+        step["error"] = error.clone();
+        s.emit(app, "step.failed", step);
         if outcome == "interrupted" { json!({"reason":"user"}) } else { json!({"error":error}) }
     } else {
         message["time"]["streamed"] = json!(end);
         message["finish"] = json!("stop");
         s.emit(app, "step.streamed", json!({"assistantMessageID":mid}));
-        s.emit(
-            app,
-            "step.ended",
-            json!({"assistantMessageID":mid,"finish":"stop","rawFinish":"stop","tokens":usage,"cost":0}),
-        );
+        step["finish"] = json!("stop");
+        step["rawFinish"] = json!("stop");
+        s.emit(app, "step.ended", step);
         json!({})
     };
     s.messages.extend([message, idle]);
     s.info["time"]["updated"] = json!(end);
     s.info["time"]["idle"] = json!(end);
     s.info["outcome"] = json!(outcome);
-    for k in ["input", "output"] {
-        s.info["tokens"][k] =
-            json!(s.info["tokens"][k].as_u64().unwrap_or(0).saturating_add(usage[k].as_u64().unwrap_or(0)))
+    output.usage.record(&mut s.info);
+    if extra != 0 {
+        s.emit(app, "metadata.updated", json!({"metadata":s.info["metadata"]}));
     }
     s.emit(app, "usage.updated", json!({"tokens":s.info["tokens"],"cost":0}));
     s.store(app)?;
@@ -265,7 +312,7 @@ mod tests {
 
     #[test]
     fn ordinal_counts_only_the_same_kind_of_fragment() {
-        let mut output = Output { mid: "msg_test".into(), content: vec![], partial: None, input: 0, output: 0 };
+        let mut output = Output { mid: "msg_test".into(), content: vec![], partial: None, usage: Usage::default() };
         output.content =
             vec![json!({"type":"reasoning"}), json!({"type":"text"}), json!({"type":"tool"}), json!({"type":"text"})];
         assert_eq!(output.ordinal("text"), 2);

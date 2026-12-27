@@ -64,6 +64,37 @@ impl Config {
         Ok(Self { user, project })
     }
 
+    // This inventory is for local filtering only. A project cannot use
+    // interpolation here to read arbitrary environment variables.
+    pub(super) fn secrets(&self) -> crate::inference::Guard {
+        let mut guard = crate::inference::Guard::default();
+        for (config, trusted) in [(&self.user, true), (&self.project, false)] {
+            for provider in config["providers"].as_object().into_iter().flat_map(|map| map.values()) {
+                if trusted {
+                    for name in provider["env"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                        if let Some(value) = variable(name) {
+                            guard.add(&value);
+                        }
+                    }
+                }
+                let models = provider["models"].as_object().into_iter().flat_map(|map| map.values());
+                for entry in std::iter::once(provider).chain(models) {
+                    if let Some(key) = setting(&entry["settings"]["apiKey"], trusted) {
+                        guard.add(&key);
+                    }
+                    for headers in [&entry["headers"], &entry["settings"]["headers"]] {
+                        for (name, value) in headers.as_object().into_iter().flatten() {
+                            if let Some(value) = setting(value, trusted) {
+                                guard.add_header(name, &value);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        guard
+    }
+
     pub fn preferred(&self) -> Option<Value> {
         [&self.user, &self.project].into_iter().find_map(|doc| {
             let model = &doc["model"];

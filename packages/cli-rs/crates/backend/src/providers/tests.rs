@@ -405,3 +405,68 @@ fn budget_presets_exist_only_on_eligible_models_and_respect_output_limits() {
     );
     assert_eq!(budget, None);
 }
+
+#[test]
+fn inactive_model_keys_and_headers_are_still_protected() {
+    let home = tempdir().unwrap();
+    let p = Providers::new(
+        Config {
+            user: json!({"providers":{
+                "loop":{"settings":{"baseURL":"http://127.0.0.1:8811/v1","discovery":false,"apiKey":"shadowed-config-key"},
+                    "models":{"one":{},"two":{"settings":{"apiKey":"other-model-key","headers":{
+                        "authorization":"Bearer other-model-token","X-Private":"private-model-value"}},
+                        "headers":{"Cookie":"id=cookie-token; second=cookie-token-two"}}}},
+                "hidden":{"settings":{"apiKey":"disabled-provider-key"}}
+            }}),
+            project: json!({"disabled_providers":["hidden"], "providers":{
+                "local":{"settings":{"apiKey":"project-literal-key"}}
+            }}),
+        },
+        home.path(),
+    );
+    p.handle("POST", "/api/integration/loop/connect/key", &json!({"key":"active-account-key"}), &Value::Null).unwrap();
+    let target = p.resolve(&json!({"providerID":"loop","id":"one"})).unwrap();
+    assert_eq!(target.api_key.as_deref(), Some("active-account-key"));
+    assert!(target.headers.is_empty());
+    assert!(!p.sources.contains_key("hidden"));
+    for key in [
+        "active-account-key",
+        "shadowed-config-key",
+        "other-model-key",
+        "other-model-token",
+        "private-model-value",
+        "cookie-token",
+        "cookie-token-two",
+        "disabled-provider-key",
+        "project-literal-key",
+    ] {
+        let data = json!({"message":format!("Before {key} after")});
+        assert!(!target.guard.check(&data).unwrap_err().contains(key));
+    }
+    target.guard.check(&json!({"message":"An ordinary prompt"})).unwrap();
+}
+
+#[test]
+fn aliases_and_repeated_base_urls_do_not_repurpose_a_saved_vendor_key() {
+    let home = tempdir().unwrap();
+    let initial = Providers::new(Config { user: json!({}), project: json!({}) }, home.path());
+    initial
+        .handle("POST", "/api/integration/openai/connect/key", &json!({"key":"vendor-fixture-key"}), &Value::Null)
+        .unwrap();
+    let configured = |provider: Value| {
+        Providers::new(Config { user: json!({"providers":{"openai":provider}}), project: json!({}) }, home.path())
+    };
+    assert!(!configured(json!({"canonical":"anthropic"})).sources.contains_key("openai"));
+
+    let gateway = "https://elsewhere.invalid/v1";
+    let p = configured(json!({"settings":{"baseURL":gateway},"models":{"gpt-4.1":{"baseURL":gateway}}}));
+    let source = &p.sources["openai"];
+    let row = source.lookup("gpt-4.1").unwrap().unwrap();
+    assert!(source.target(&row, &p.credentials.read().unwrap()).is_err());
+    let explicit = configured(json!({"settings":{"baseURL":gateway,"apiKey":"gateway-fixture-key"},
+        "models":{"gpt-4.1":{"baseURL":gateway}}}));
+    assert_eq!(
+        explicit.sources["openai"].target(&row, &p.credentials.read().unwrap()).unwrap().api_key.as_deref(),
+        Some("gateway-fixture-key")
+    );
+}

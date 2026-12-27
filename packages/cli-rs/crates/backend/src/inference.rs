@@ -12,6 +12,8 @@ mod privacy;
 pub(crate) use privacy::Guard;
 mod stream;
 pub(crate) mod tools;
+mod usage;
+pub(crate) use usage::Usage;
 mod wire;
 
 #[cfg(test)]
@@ -23,7 +25,7 @@ pub enum Event {
     Reasoning(String),
     ToolRequest { id: String, name: String, input: Value, approval: oneshot::Sender<bool> },
     ToolResult { id: String, output: String, error: bool, change: Option<crate::session::Change> },
-    Usage { input: u64, output: u64 },
+    Usage(Usage),
 }
 
 type Events = mpsc::Sender<Event>;
@@ -75,14 +77,11 @@ pub async fn run(
             _ = events.closed() => return Err(CANCELLED.into()),
             response = send(&request, &body, &guard) => response?,
         };
-        // Older local servers can reject the entire tools field. Only retry a rejected
-        // first request, and only when the server explicitly says tools are unsupported.
-        if step == 0
-            && matches!(response.status().as_u16(), 400 | 422)
-            && body.get("tools").is_some()
-            && tools_unsupported(&mut response).await
-        {
-            body.as_object_mut().unwrap().remove("tools");
+        // Only renegotiate a field explicitly rejected on the first request.
+        // Each field can be removed once. Never replay a successful stream.
+        while step == 0 && matches!(response.status().as_u16(), 400 | 422) {
+            let Some(field) = unsupported_field(&mut response, &body).await else { break };
+            body.as_object_mut().unwrap().remove(field);
             scope.check()?;
             response = tokio::select! {
                 _ = events.closed() => return Err(CANCELLED.into()),
@@ -107,12 +106,9 @@ pub async fn run(
         }
         let reply = tokio::select! {
             _ = events.closed() => return Err(CANCELLED.into()),
-            reply = stream::receive(response, &endpoint.protocol, &events) => reply?,
+            reply = stream::receive(response, &endpoint.protocol, &events, &guard) => reply?,
         };
         drop(permit);
-        if reply.input > 0 || reply.output > 0 {
-            emit(&events, Event::Usage { input: reply.input, output: reply.output }).await?;
-        }
         if reply.calls.is_empty() {
             return Ok(());
         }
@@ -274,16 +270,41 @@ async fn send(request: &reqwest::RequestBuilder, body: &Value, guard: &Guard) ->
         })
 }
 
-async fn tools_unsupported(response: &mut reqwest::Response) -> bool {
+async fn unsupported_field(response: &mut reqwest::Response, request: &Value) -> Option<&'static str> {
+    if request.get("tools").is_none() && request.get("stream_options").is_none() {
+        return None;
+    }
     let mut body = Vec::new();
-    while let Ok(Some(chunk)) = response.chunk().await {
+    while let Some(chunk) = response.chunk().await.ok()? {
         if body.len() + chunk.len() > 8192 {
-            return false;
+            return None;
         }
         body.extend_from_slice(&chunk);
     }
     let text = String::from_utf8_lossy(&body).to_ascii_lowercase();
-    text.contains("tool") && ["unsupported", "does not support", "not supported"].iter().any(|s| text.contains(s))
+    let unsupported = [
+        "unsupported",
+        "does not support",
+        "not supported",
+        "unknown field",
+        "unknown parameter",
+        "unrecognized",
+        "unexpected keyword",
+        "extra inputs are not permitted",
+        "not allowed",
+    ]
+    .iter()
+    .any(|term| text.contains(term));
+    if !unsupported {
+        return None;
+    }
+    if text.contains("stream_options") || text.contains("include_usage") {
+        return request.get("stream_options").map(|_| "stream_options");
+    }
+    if text.contains("tool") && request.get("tools").is_some() {
+        return Some("tools");
+    }
+    None
 }
 
 struct Call {
@@ -297,8 +318,6 @@ struct Call {
 struct Reply {
     text: String,
     reasoning: String,
-    input: u64,
-    output: u64,
     calls: Vec<Call>,
     extra: Vec<Value>,
 }
