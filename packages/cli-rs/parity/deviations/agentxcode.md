@@ -31,3 +31,7 @@ Like the other three tab views, it dims the underlying session and differs from 
 2,712 cells. At most 239 can have different glyphs. Replay also checks the tabs, the highlighted
 `bun run build --watch` command and the kill shortcut on their expected rows. Closing the directory
 dialog in E.20 leaves the pointer over the link, so the reference includes its hover color.
+
+## Local pairing
+
+The bundled Rust service binds to loopback. When it returns one local URL, Pair shows a single private link, explains the read-only browser page and omits the cross-device QR code. The npm CLI refuses external pairing URLs and remote tunnels. Explicit external service binaries in development retain upstream compatibility.

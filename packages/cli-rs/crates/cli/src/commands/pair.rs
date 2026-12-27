@@ -31,6 +31,13 @@ pub fn run(_context: &Context, args: &PairArgs) -> error::Result<()> {
     if args.remote && args.url.is_some() {
         bail!("--remote cannot be combined with --url");
     }
+    // The bundled service binds only loopback. Never place a locally issued
+    // credential in an arbitrary URL or try to set up an external tunnel.
+    let bundled =
+        option_env!("AGENTXCODE_DISTRIBUTION") == Some("npm") || std::env::var_os("AGENTXCODE_SERVER_BIN").is_none();
+    if bundled && (args.remote || args.url.is_some()) {
+        bail!("AgentXCode pairs on this device only. Run `agentxcode pair` without --remote or --url.");
+    }
     if args.remote && config.remote.is_none() {
         block_on(local.assert_remote_allowed(None))??;
         if !consent(&local, &config, args.yes)? {
@@ -132,9 +139,7 @@ fn ssh_hint(endpoint: &str) -> Option<String> {
         [
             "  Over SSH? Forward the port, then open the link on your machine:".to_string(),
             format!("  ssh -L {port}:{host}:{port} <host>"),
-            format!("  If port {port} is busy locally, forward another port and use it in the link."),
-            String::new(),
-            "  To connect from other devices, run `agentxcode service set hostname 0.0.0.0`.".into(),
+            "  Keep the same port at both ends. Keep the one-time link private.".to_owned(),
             String::new(),
         ]
         .join("\n")

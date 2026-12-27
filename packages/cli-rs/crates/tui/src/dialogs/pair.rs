@@ -108,7 +108,8 @@ fn content(cx: &DialogCx, value: &Pairing) -> View {
     let app = &cx.app;
     let theme = &cx.theme;
     let (width, height) = app.size();
-    let horizontal = width >= 96;
+    let local_only = value.loopback && value.links.len() == 1;
+    let horizontal = width >= 96 && !local_only;
     let link = |url: &str| {
         let text = Text::new(app, vec![url.to_owned().fg(theme.text.base).link(url)]);
         crate::features::links::open_on_click(app, &text, url.to_owned());
@@ -126,6 +127,12 @@ fn content(cx: &DialogCx, value: &Pairing) -> View {
             .fg(theme.text.muted)
             .wrap(WrapMode::Word),
     );
+    if local_only {
+        side.add(&Text::new(app, "This device").fg(theme.text.muted));
+        side.add(&link(&value.links[0]));
+        side.add(&Text::new(app, "The browser shows a read-only status page. A compatible API client can control this service. Keep the link private.").fg(theme.text.muted).wrap(WrapMode::Word));
+        return side;
+    }
     if let Some(url) = &value.localhost {
         side.add(&View::new(app).child(&Text::new(app, "This device").fg(theme.text.muted)).child(&link(url)));
     }
@@ -136,12 +143,9 @@ fn content(cx: &DialogCx, value: &Pairing) -> View {
     side.add(&links);
     if value.loopback {
         side.add(
-            &Text::new(
-                app,
-                "For remote pairing, bind to a trusted interface with `agentxcode service set hostname <address>`.",
-            )
-            .fg(theme.text.muted)
-            .wrap(WrapMode::Word),
+            &Text::new(app, "Keep the link private. Use `agentxcode pair` on this device to get a new link.")
+                .fg(theme.text.muted)
+                .wrap(WrapMode::Word),
         );
     }
 

@@ -584,7 +584,7 @@ fn pair_instructions_name_the_agentxcode_command() {
         let words =
             screen.lines().map(|line| line.chars().take(width).collect::<String>()).collect::<Vec<_>>().join(" ");
         let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
-        assert!(words.contains("agentxcode service set hostname <address>"), "{screen}");
+        assert!(words.contains("Keep the link private.") && words.contains("agentxcode pair"), "{screen}");
     };
     let app = TestApp::new(100, 40);
     let mounted = mount_with(&app, support::component_info(json!({})), pair_server(false));
@@ -603,6 +603,21 @@ fn pair_instructions_name_the_agentxcode_command() {
     pair::show(&tui);
     wait_for(&app, "Could not load");
     assert_dialog(&app, "E.18b/pair-error", "Pair");
+}
+
+#[test]
+fn local_pairing_shows_one_private_link_on_a_phone() {
+    let app = TestApp::new(40, 28);
+    let server = Box::new(|_: &str, path: &str, _: &Value| match path {
+        "/api/info" => {
+            Some((200, json!({"version":"5.5.0","pid":1,"urls":["http://127.0.0.1:4096"],"paths":{"tmp":"/tmp"}})))
+        }
+        _ => pair_server(false)("", path, &Value::Null),
+    });
+    let tui = mount_with(&app, support::component_info(json!({})), server).tui;
+    pair::show(&tui);
+    let text = wait_for(&app, "This device");
+    assert!(text.contains("127.0.0.1") && !text.contains("localhost") && !text.contains("hostname"), "{text}");
 }
 
 #[test]
