@@ -8,11 +8,11 @@ use opentui::testing::TestApp;
 
 // Independent visual reference shared by the shell and plugin frame tests.
 pub(super) const BANNER: [&str; 5] = [
-    r"    _    ____ _____ _   _ _____  __  __ ____ ___  ____  _____",
-    r"   / \  / ___| ____| \ | |_   _| \ \/ // ___/ _ \|  _ \| ____|",
-    r"  / _ \| |  _|  _| |  \| | | |    \  /| |  | | | | | | |  _|",
-    r" / ___ \ |_| | |___| |\  | | |    /  \| |__| |_| | |_| | |___",
-    r"/_/   \_\____|_____|_| \_| |_|   /_/\_\\____\___/|____/|_____|",
+    r"    _    ____ _____ _   _ ___  __  __ ____ ___  ____  _____",
+    r"   / \  / ___| ____| \ | |_ _| \ \/ // ___/ _ \|  _ \| ____|",
+    r"  / _ \| |  _|  _| |  \| || |   \  /| |  | | | | | | |  _|",
+    r" / ___ \ |_| | |___| |\  || |   /  \| |__| |_| | |_| | |___",
+    r"/_/   \_\____|_____|_| \_||_|  /_/\_\\____\___/|____/|_____|",
 ];
 
 #[test]
@@ -89,7 +89,7 @@ fn opening_banner_adapts_to_terminal_width_without_losing_the_draft() {
 fn every_row_of_the_wordmark_is_centered_and_visible() {
     let app = TestApp::new(80, 28);
     let _tui = support::mount_empty(&app, support::still(), None);
-    let desktop = BANNER.map(|line| format!("         {line}")).join("\n");
+    let desktop = BANNER.map(|line| format!("          {line}")).join("\n");
     let screen = support::wait_for(&app, "____ _____ _   _");
     let trim = |screen: &str| screen.lines().map(str::trim_end).collect::<Vec<_>>().join("\n");
     assert!(trim(&screen).contains(&desktop), "{screen}");
@@ -97,9 +97,9 @@ fn every_row_of_the_wordmark_is_centered_and_visible() {
     app.resize(40, 28);
     let screen = support::wait_for(&app, "____ ___  ____");
     let stacked = BANNER
-        .map(|line| format!("    {}", line[..32].trim_end()))
+        .map(|line| format!("     {}", line[..30].trim_end()))
         .into_iter()
-        .chain(BANNER.map(|line| format!("     {}", &line[33..])))
+        .chain(BANNER.map(|line| format!("     {}", &line[31..])))
         .collect::<Vec<_>>()
         .join("\n");
     assert!(trim(&screen).contains(&stacked), "{screen}");

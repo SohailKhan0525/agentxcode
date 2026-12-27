@@ -39,10 +39,20 @@ class Model(BaseHTTPRequestHandler):
         if (self.path != "/v1/chat/completions" or body.get("model") != "sample" or not body.get("stream")
                 or self.headers.get("Authorization") or "tools" in body or len(roles) != 1
                 or len(messages) != 2 or messages[0]["role"] != "system"
+                or "model ID = sample, variant = provider default." not in messages[0]["content"]
                 or messages[1] != {"role": "user", "content": server.task}
                 or any(s in json.dumps(body) for s in ("PRIVATE_MARKER", "RESULT_", str(server.project)))):
             server.errors.append("Unexpected request, tool capability or leaked context")
             self.send_error(400)
+            return
+        if server.limited:
+            # Give any wrongly admitted workers time to reach this endpoint.
+            # All queued workers must recheck the pause after acquiring a slot.
+            time.sleep(0.35)
+            self.send_response(429)
+            self.send_header("Retry-After", "60")
+            self.end_headers()
+            self.wfile.write(b'{"error":"private-rate-limit-marker"}')
             return
         try:
             # Every participant must reach the model before any can finish.
@@ -67,7 +77,8 @@ class Model(BaseHTTPRequestHandler):
         self.wfile.write(b"data: [DONE]\n\n")
 
 
-def check(binary, home, server):
+def check(binary, home, server, limited=False):
+    server.limited = limited
     project = home / "project"
     project.mkdir()
     server.project, server.requests, server.errors = project, [], []
@@ -89,6 +100,8 @@ def check(binary, home, server):
     recorder.write_text("#!/bin/sh\ntest -z \"$TEST_API_KEY\" || exit 1\nprintf 'VoiceDraftFixture'\n")
     recorder.chmod(0o700)
     env.update(AGENTXCODE_VOICE_COMMAND=str(recorder), TEST_API_KEY="private-fixture")
+    if limited:
+        env["AGENTXCODE_MAX_PARALLEL_REQUESTS"] = "1"
     master, slave = pty.openpty()
 
     def submit(number, command, task):
@@ -130,6 +143,37 @@ def check(binary, home, server):
                               stdin=slave, stdout=slave, stderr=slave) as child:
             try:
                 receive(child, master, b"Ask anything", b"sample")
+                if limited:
+                    server.task = "Test cooldown"
+                    os.write(master, b"/swarm Test cooldown")
+                    receive(child, master, b"cooldown")
+                    os.write(master, b"\r")
+                    receive(child, master, b"429")
+                    deadline = time.monotonic() + 8
+                    while time.monotonic() < deadline:
+                        files = list(sessions.glob("ses_*.json"))
+                        if len(files) == 1:
+                            saved = files[0].read_text()
+                            if "private-rate-limit-marker" in saved:
+                                raise RuntimeError("Leaked confidential rate-limit response")
+                            if saved.count("HTTP 429") >= 3:
+                                break
+                        if select.select([master], [], [], 0.05)[0]:
+                            os.read(master, 65536)
+                    else:
+                        raise RuntimeError("The three workers did not report their rate limits")
+                    if server.errors or len(server.requests) != 1:
+                        raise RuntimeError("Queued workers did not honor a shared cooldown")
+                    time.sleep(0.25)
+                    os.write(master, b"\x03")
+                    deadline = time.monotonic() + 10
+                    while child.poll() is None and time.monotonic() < deadline:
+                        if select.select([master], [], [], 0.05)[0]:
+                            os.read(master, 65536)
+                    if child.wait(timeout=1) or len(server.requests) != 1:
+                        raise RuntimeError("Unexpected retry or exit status after cooldown")
+                    print("One in-flight request, two queued workers stopped after HTTP 429", flush=True)
+                    return
                 submit(1, "subagent", "Assess previous design")
                 submit(2, "swarm", "Review a new proposal")
                 submit(3, "subagent", "Handle unexpected output")
@@ -183,6 +227,8 @@ if __name__ == "__main__":
         try:
             with tempfile.TemporaryDirectory(prefix="agentxcode-workers-") as directory:
                 check(binary, Path(directory), server)
+            with tempfile.TemporaryDirectory(prefix="agentxcode-limits-") as directory:
+                check(binary, Path(directory), server, limited=True)
         finally:
             server.shutdown()
             thread.join()

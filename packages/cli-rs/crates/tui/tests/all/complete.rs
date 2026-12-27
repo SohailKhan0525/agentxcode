@@ -199,6 +199,13 @@ fn slash_names_and_aliases_match_the_typescript_sources() {
     // AgentXCode exposes context usage directly from a native session.
     expected.push("session.context /context []".into());
     expected.push("session.voice /voice []".into());
+    // E16-variant-selection: the local inspector and a singular alias for the picker.
+    expected.push("model.info /modelinfo []".into());
+    let variants = expected
+        .iter_mut()
+        .find(|entry| entry.as_str() == r#"variant.list /variants ["effort", "thinking"]"#)
+        .expect("the reference variant command changed");
+    *variants = r#"variant.list /variants ["effort", "thinking", "variant"]"#.into();
     expected.sort();
     let setup = Setup::new();
     let mut actual: Vec<String> = setup

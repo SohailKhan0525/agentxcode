@@ -15,13 +15,17 @@ use opencode_tui::Deps;
 use serde_json::{Value, json};
 
 fn session(plugins: &[&str], extra: Vec<opencode_plugin::Builtin>) -> Harness {
+    session_with(plugins, extra, Fake::new(|seen| support::base(seen, DIRECTORY)))
+}
+
+fn session_with(plugins: &[&str], extra: Vec<opencode_plugin::Builtin>, server: Fake) -> Harness {
     let config = json!({ "animations": false, "plugins": plugins });
     let mut builtins = support::deps(Arc::new(support::empty())).builtins;
     builtins.extend(extra);
     let deps = Deps {
         config: support::config(support::decode(&config.to_string())),
         builtins,
-        ..support::deps(Arc::new(Fake::new(|seen| support::base(seen, DIRECTORY))))
+        ..support::deps(Arc::new(server))
     };
     let harness = support::mount_still(170, 34, deps);
     // The card shows once the integrations loaded; without the footer that draws it, the location stands in.
@@ -472,7 +476,14 @@ fn a_view_hears_what_changed_since_the_last() {
 #[test]
 fn a_change_of_the_hosts_state_is_local_once() {
     let probes = ["test.probe.a", "test.probe.b"].map(|id| abi::Plugin { id, setup: probe }.into()).into();
-    let harness = session(&[], probes);
+    let server = Fake::new(|seen| {
+        let (status, mut reply) = support::base(seen, DIRECTORY);
+        if seen.method == "GET" && seen.path == "/api/model" {
+            reply["data"][0]["variants"] = json!([{ "id": "high" }]);
+        }
+        (status, reply)
+    });
+    let harness = session_with(&[], probes, server);
     let started = json!({ "sessionID": "ses_a", "assistantMessageID": "msg_live", "agent": "build",
                           "model": { "providerID": "p", "id": "m" }, "started": 1 });
     harness.tui.data.apply(vec![event("session.step.started", 1, started)]);
@@ -481,6 +492,7 @@ fn a_change_of_the_hosts_state_is_local_once() {
     settle(&harness);
     heard();
     harness.tui.local.set_variant(Some("high"));
+    assert_eq!(harness.tui.local.variant().as_deref(), Some("high"));
     // The change reaches each mounted view as it is made, once. Catalog reads it starts finish later and tell the
     // views of the host's state again, which is their own change; they are no second hearing of this one.
     let changed = heard();

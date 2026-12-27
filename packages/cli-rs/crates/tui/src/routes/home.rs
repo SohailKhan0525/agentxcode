@@ -10,11 +10,11 @@ use opentui::app::AnimationTick;
 // Fixed ASCII advances avoid terminal-specific glyph widths. Each half also
 // stands alone, centered on its own row of letters on a phone.
 pub(crate) const LOGO_LEFT: [&str; 5] = [
-    r"    _    ____ _____ _   _ _____ ",
-    r"   / \  / ___| ____| \ | |_   _|",
-    r"  / _ \| |  _|  _| |  \| | | |  ",
-    r" / ___ \ |_| | |___| |\  | | |  ",
-    r"/_/   \_\____|_____|_| \_| |_|  ",
+    r"    _    ____ _____ _   _ ___ ",
+    r"   / \  / ___| ____| \ | |_ _|",
+    r"  / _ \| |  _|  _| |  \| || | ",
+    r" / ___ \ |_| | |___| |\  || | ",
+    r"/_/   \_\____|_____|_| \_||_| ",
 ];
 pub(crate) const LOGO_RIGHT: [&str; 5] = [
     r"__  __ ____ ___  ____  _____ ",
@@ -40,7 +40,8 @@ impl Home {
         let theme = tui.page();
         let (width, height) = app.size();
         let logo = View::new(app).column().shrink(0.0);
-        paint_logo(app, &logo, &theme, width, height, motion::enabled(tui.config().info.animations));
+        let animate = tui.startup.first_home() && motion::enabled(tui.config().info.animations);
+        paint_logo(app, &logo, &theme, width, height, animate);
         let update = View::new(app).column().shrink(0.0);
         crate::features::update_notification::mount(tui, &update);
         let prompt = crate::prompt::editor::mount(tui, None);
@@ -250,6 +251,11 @@ mod tests {
                 assert_eq!(row.len(), width as usize);
             }
         }
+        assert_eq!(FULL, 60, "the banner must fit behind a standard dialog");
+        assert_eq!(logo_width(64, 16), FULL);
+        assert_eq!(logo_width(63, 21), LEFT);
+        assert_eq!(logo_width(32, 21), LEFT);
+        assert_eq!(logo_width(31, 21), NAME.len() as u32);
         assert_eq!(logo_width(95, 27), FULL);
         assert_eq!(logo_width(36, 24), LEFT);
         assert_eq!(logo_width(36, 19), NAME.len() as u32);

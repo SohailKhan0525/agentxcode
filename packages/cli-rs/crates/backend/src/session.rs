@@ -512,6 +512,8 @@ pub async fn route(
                             next.base_url == endpoint.base_url
                                 && next.protocol == endpoint.protocol
                                 && next.model == endpoint.model
+                                && next.variant == endpoint.variant
+                                && next.thinking_budget == endpoint.thinking_budget
                                 && next.api_key == endpoint.api_key
                                 && next.headers == endpoint.headers
                                 && next.plan_data == endpoint.plan_data

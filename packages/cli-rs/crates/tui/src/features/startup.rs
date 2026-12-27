@@ -65,6 +65,8 @@ impl Default for Args {
 
 pub struct Startup {
     pub args: Args,
+    /// Remounts (for example, after enabling a plugin) should stay still.
+    home_seen: Cell<bool>,
     new_session_id: RefCell<Option<SessionID>>,
     prompt: RefCell<Option<Target>>,
     /// `resolving`: `--continue` or `--fork` has not found the session to open yet.
@@ -88,6 +90,7 @@ enum Target {
 impl Startup {
     pub fn new(args: Args) -> Self {
         Self {
+            home_seen: Cell::new(false),
             new_session_id: RefCell::new(args.new_session_id.clone()),
             prompt: RefCell::new(None),
             resolving: Cell::new(false),
@@ -96,6 +99,10 @@ impl Startup {
             timer: Cell::new(None),
             args,
         }
+    }
+
+    pub(crate) fn first_home(&self) -> bool {
+        !self.home_seen.replace(true)
     }
 
     /// Whether `--continue`, or `--fork` of a `--session`, waits for the session it opens before any route mounts.

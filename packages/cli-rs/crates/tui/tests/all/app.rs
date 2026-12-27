@@ -415,7 +415,7 @@ fn with_allowance(checkpoint: &app::Checkpoint, cells: usize) -> app::Checkpoint
                 "#   #  ###  ##### #   #   #   #   #  ####  ###  ####  #####",
             ];
             let stacked = expected.width == 40;
-            let width = if stacked { 32 } else { 62 };
+            let width = if stacked { 30 } else { 60 };
             let previous = PREVIOUS.iter().any(|line| {
                 if stacked {
                     text.trim() == line[..29].trim() || text.trim() == line[30..].trim()

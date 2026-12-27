@@ -55,8 +55,9 @@ impl Scope {
     }
 
     pub(crate) fn endpoint(target: &Endpoint) -> Self {
-        let origin =
-            url::Url::parse(&target.base_url).map(|url| url.origin().ascii_serialization()).unwrap_or_default();
+        let origin = crate::providers::endpoint(&target.base_url)
+            .map(|url| url.origin().ascii_serialization())
+            .unwrap_or_default();
         let headers = target.headers.iter().flat_map(|(key, value)| [key.as_str(), value.as_str()]);
         // Model, variant and path changes must not restart an account's cooldown.
         Self::new(std::iter::once(origin.as_str()).chain(target.api_key.as_deref()).chain(headers), false)
