@@ -299,7 +299,14 @@ impl Inner {
     }
 
     fn compact(&self, tui: &Tui, _: Option<&str>) {
-        let model = tui.local.selection().map(|selection| ModelRef {
+        let selection = tui.local.selection();
+        if selection
+            .as_ref()
+            .is_some_and(|s| !tui.local.validate_variant(&s.model.provider_id, &s.model.model_id, s.variant.as_deref()))
+        {
+            return;
+        }
+        let model = selection.map(|selection| ModelRef {
             id: selection.model.model_id,
             provider_id: ProviderID(selection.model.provider_id),
             variant: selection.variant,

@@ -111,6 +111,9 @@ fn run(tui: &Tui, prompt: &Rc<Inner>, delivery: SessionInboxDelivery) -> bool {
         );
         return false;
     }
+    if uses_model && !tui.local.validate_variant(&model.provider_id, &model.model_id, model.variant.as_deref()) {
+        return false;
+    }
     let head = slash_head(&text);
     let command =
         head.as_ref().filter(|(name, _)| catalog.commands.iter().any(|command| command.name == *name)).cloned();

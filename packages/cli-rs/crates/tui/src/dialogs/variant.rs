@@ -17,6 +17,13 @@ pub(super) fn info(local: &Rc<Local>) {
     if let Some(variant) = selection.variant {
         label.push('#');
         label.push_str(&variant);
+        if !model.variants.iter().any(|item| item.id == variant) {
+            local.toasts.show(
+                ToastOptions::new(Variant::Warning, format!("{label} · reset with /variant default"))
+                    .title("Variant unavailable"),
+            );
+            return;
+        }
     } else {
         label.push_str(" · provider default");
     }
@@ -29,15 +36,15 @@ pub(super) fn info(local: &Rc<Local>) {
 /// With no argument, open the picker. With an argument, resolve it against
 /// the active catalog only. A typo must never become a billable prompt.
 pub(super) fn run(local: &Rc<Local>, input: Option<&str>) {
+    let value = input.unwrap_or_default().trim();
     let variants = local.variants();
-    if variants.is_empty() {
+    if variants.is_empty() && local.variant().is_none() && !value.eq_ignore_ascii_case("default") {
         local.toasts.show(
             ToastOptions::new(Variant::Info, "This connection lists no variants for the current model. Try /models.")
                 .title("No variants available"),
         );
         return;
     }
-    let value = input.unwrap_or_default().trim();
     if value.is_empty() {
         show(local);
         return;

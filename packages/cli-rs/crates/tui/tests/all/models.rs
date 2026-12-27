@@ -337,10 +337,14 @@ struct Models {
 deref_harness!(Models);
 
 fn mount() -> Models {
+    mount_with_preferences(preferences())
+}
+
+fn mount_with_preferences(saved: Value) -> Models {
     let home = opencode_util::temp::tempdir().unwrap();
     let paths = support::home_paths(home.path());
     std::fs::create_dir_all(&paths.state).unwrap();
-    std::fs::write(paths.state.join("model.json"), preferences().to_string()).unwrap();
+    std::fs::write(paths.state.join("model.json"), saved.to_string()).unwrap();
     let state = paths.state.clone();
     let fixture = Server::new();
     let deps = Deps { roots: support::roots(paths, "test"), route: Route::Home, ..support::deps(fixture.clone()) };
@@ -464,6 +468,22 @@ fn cycle_commands_move_through_recents_favorites_agents_and_variants() {
     h.tui.keymap.dispatch("agent.cycle.reverse", None);
     assert_eq!(local.agent().map(|agent| agent.id.0).as_deref(), Some("build"));
     assert_eq!(local.current(), Some(Model::new("openai", "gpt-5")));
+    assert_no_writes(&h.fixture);
+}
+
+#[test]
+fn switching_to_a_model_with_a_retired_cached_variant_offers_a_reset() {
+    let mut saved = preferences();
+    saved["variant"]["openai/gpt-5-mini"] = json!("retired");
+    let h = mount_with_preferences(saved);
+    let local = &h.tui.local;
+    model::choose(local, &Model::new("openai", "gpt-5-mini"));
+    h.wait_for("Select variant");
+    h.wait_for("Default");
+    assert_eq!(local.variant().as_deref(), Some("retired"));
+    h.app.press("return");
+    h.wait_file(|file| file["variant"]["openai/gpt-5-mini"] == "default");
+    assert_eq!(local.variant(), None);
     assert_no_writes(&h.fixture);
 }
 

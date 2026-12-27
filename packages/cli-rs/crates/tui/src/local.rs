@@ -78,7 +78,6 @@ pub struct Local {
     /// The TUI whose route and location this follows; without it, home at the store's default location.
     tui: Weak<Tui>,
     preferences: Option<ModelPreferences>,
-    pub(crate) storage: Option<Storage>,
     writer: Option<mpsc::Sender<Job>>,
     /// `model.json` writes sent to the writer, and those it finished. A read made while they differ may miss a change
     /// already in memory.
@@ -126,10 +125,7 @@ impl Local {
         files: Option<Files>,
         tui: Weak<Tui>,
     ) -> Rc<Self> {
-        let (preferences, storage) = match files {
-            Some(files) => (Some(ModelPreferences::new(&files.state)), files.storage),
-            None => (None, None),
-        };
+        let preferences = files.map(|files| ModelPreferences::new(&files.state));
         let writer = preferences.as_ref().map(|_| {
             let (send, receive) = mpsc::channel::<Job>();
             std::thread::spawn(move || {
@@ -147,7 +143,6 @@ impl Local {
             toasts,
             tui,
             preferences,
-            storage,
             writer,
             writes: Cell::new(0),
             written: Arc::default(),
@@ -614,12 +609,9 @@ impl Local {
             })
             .or_else(|| fallback.filter(|f| f.model == *model).and_then(|f| f.variant));
         let variant = model_pref::normalize_variant(variant.as_deref()).map(str::to_owned);
-        let info = self.model_info(model);
-        Selection {
-            model: model.clone(),
-            variant: variant
-                .filter(|variant| info.is_some_and(|info| info.variants.iter().any(|item| item.id == *variant))),
-        }
+        // Keep unavailable choices visible. Submission requires an explicit change
+        // if a different account or a newer catalog no longer lists this variant.
+        Selection { model: model.clone(), variant }
     }
 
     fn durable(session: Option<&SessionInfo>) -> Option<Selection> {
@@ -642,10 +634,7 @@ impl Local {
             })
         });
         if let Some(selected) = selected.filter(|s| !model_pref::is_hosted_provider(&s.model.provider_id)) {
-            let info = self.model_info(&selected.model);
-            let keep =
-                info.is_none_or(|info| info.variants.iter().any(|item| Some(&item.id) == selected.variant.as_ref()));
-            return Some(Selection { variant: selected.variant.filter(|_| keep), ..selected });
+            return Some(selected);
         }
         self.new_session_model().map(|model| self.preferred(&model))
     }
@@ -888,12 +877,26 @@ impl Local {
         self.selection().and_then(|selection| selection.variant)
     }
 
+    /// Validate the actual choice being committed. Never turn a stale choice into a paid request at a different effort.
+    pub(crate) fn validate_variant(&self, provider: &str, model: &str, variant: Option<&str>) -> bool {
+        let Some(id) = variant else { return true };
+        if self.model_index().is_some_and(|index| {
+            index.get(provider, model).is_some_and(|info| info.variants.iter().any(|variant| variant.id == id))
+        }) {
+            return true;
+        }
+        self.toasts.show(
+            ToastOptions::new(Variant::Warning, "Choose /variants or reset with /variant default.")
+                .title("Variant unavailable"),
+        );
+        false
+    }
+
     pub fn set_variant(&self, value: Option<&str>) {
         let Some(current) = self.selection() else { return };
         let value = model_pref::normalize_variant(value);
         // An account or catalog can change while the picker is open.
-        if value.is_some_and(|id| !self.variants().iter().any(|candidate| candidate == id)) {
-            self.toasts.show(ToastOptions::new(Variant::Warning, "Variant unavailable. Reopen /variants."));
+        if !self.validate_variant(&current.model.provider_id, &current.model.model_id, value) {
             return;
         }
         if let Some(routed) = self.route() {

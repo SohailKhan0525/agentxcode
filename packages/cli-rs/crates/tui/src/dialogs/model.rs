@@ -715,7 +715,7 @@ pub fn show_after_sign_in(local: &Rc<Local>, integration: Option<String>) {
 /// Offer the variant picker even for a model with a saved or configured choice.
 pub fn choose(local: &Rc<Local>, model: &Model) {
     local.set(model, true);
-    if local.current().as_ref() == Some(model) && !local.variants().is_empty() {
+    if local.current().as_ref() == Some(model) && (!local.variants().is_empty() || local.variant().is_some()) {
         crate::dialogs::variant::show(local);
         return;
     }

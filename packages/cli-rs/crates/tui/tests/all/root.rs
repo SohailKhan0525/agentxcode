@@ -196,6 +196,22 @@ fn a_startup_prompt_sent_to_session_is_not_resubmitted_by_a_later_home_view() {
 }
 
 #[test]
+fn an_unsupported_startup_variant_keeps_the_prompt_as_a_draft() {
+    let app = TestApp::new(100, 30);
+    let memory = Memory::new(routes());
+    let tui = mount(
+        &app,
+        &memory,
+        Route::Home,
+        Args { model: Some("demo/model#retired".into()), prompt: Some("KEEP_DRAFT".into()), ..Args::default() },
+    );
+    assert!(app.wait_until(support::WAIT, || app.text().contains("Prompt kept as a draft")), "{}", app.text());
+    assert!(app.text().contains("KEEP_DRAFT"));
+    assert!(!writes(&memory).iter().any(|request| request.starts_with("POST /api/session")));
+    drop(tui);
+}
+
+#[test]
 fn a_home_startup_prompt_is_submitted_once_and_not_refilled_by_a_later_home_view() {
     let app = TestApp::new(100, 30);
     let memory = Memory::new(routes());

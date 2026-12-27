@@ -93,7 +93,11 @@ impl Catalog {
     pub fn variant_label(&self, choice: Option<&Choice>) -> Option<String> {
         let choice = choice?;
         let info = self.info(&choice.provider_id, &choice.model_id)?;
-        (!info.variants.is_empty()).then(|| choice.variant.clone().unwrap_or_else(|| "default".to_owned()))
+        match &choice.variant {
+            Some(id) if !info.variants.iter().any(|item| item.id == *id) => Some("unavailable".into()),
+            Some(id) => Some(id.clone()),
+            None => (!info.variants.is_empty()).then(|| "default".into()),
+        }
     }
 
     pub fn labels(&self, choice: Option<&Choice>) -> (String, String) {

@@ -633,10 +633,8 @@ pub fn mount_with(app: &App, deps: Deps, args: Args) -> Rc<Tui> {
         .visible(false);
     // Before the plugin behaviors' hook, which stays the root's last child.
     opencode_tui_ui::root::add(app, &plugin_overlays);
-    let local_files = deps.roots.as_ref().map(|roots| crate::local::Files {
-        state: roots.paths.state.clone(),
-        storage: files.as_ref().and_then(|files| files.storage.clone()),
-    });
+    let local_files =
+        deps.roots.as_ref().map(|roots| crate::local::Files { state: roots.paths.state.clone(), storage: None });
 
     let plugins = crate::plugins::host::registry(&deps.config.info, deps.builtins);
     let settings =

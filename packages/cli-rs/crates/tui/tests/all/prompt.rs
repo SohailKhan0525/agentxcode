@@ -283,6 +283,36 @@ fn narrow_variant_commands_stay_local_and_commit_the_choice_before_the_next_prom
 }
 
 #[test]
+fn stale_session_variant_blocks_inference_until_the_user_resets_it() {
+    let mut saved = session("ses_a");
+    saved["model"]["variant"] = json!("retired");
+    let setup = Setup::serving(
+        session_route(),
+        vec![
+            ("/api/session", json!({ "data": [saved], "cursor": {} })),
+            ("/api/session/ses_a", json!({ "data": saved })),
+            ("/api/model", list("/project", json!([support::model("p", "m", "Model M")]))),
+        ],
+        90,
+    );
+    setup.ready();
+    setup.wait_for("unavailable");
+    setup.app.type_text("keep this draft");
+    setup.app.press("return");
+    setup.wait_for("Variant unavailable");
+    assert_eq!(setup.textarea().text(), "keep this draft");
+    assert_eq!(setup.tui.local.variant().as_deref(), Some("retired"));
+    assert!(setup.requests("POST", "/prompt").is_empty());
+    assert!(setup.requests("POST", "/model").is_empty());
+    setup.tui.keymap.dispatch("variant.list", Some("default"));
+    assert_eq!(setup.tui.local.variant(), None);
+    setup.app.press("return");
+    let prompts = setup.wait_request("POST", "/prompt", 1);
+    assert_eq!(prompts[0]["text"], "keep this draft");
+    assert_eq!(setup.requests("POST", "/model")[0]["model"], json!({ "providerID": "p", "id": "m" }));
+}
+
+#[test]
 fn queue_and_empty_submit_and_exit_words() {
     let setup = Setup::new(session_route());
     setup.ready();
