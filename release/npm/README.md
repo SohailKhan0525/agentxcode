@@ -1,6 +1,8 @@
-# AgentXCode 5.3.0
+# AgentXCode 5.4.0
 
 AgentXCode runs a Rust terminal interface and a Rust service on your machine. The OpenTUI terminal keeps the ASCII AGENTXCODE home screen, model picker, shortcuts and approval prompts. You can use a local model, a provider API key, or a separate ChatGPT plan connection.
+
+The home screen adapts to narrow terminals. A short highlight runs once. You can disable animations in the command palette. Sessions that take a while to resume no longer have a three-second minimum loading screen.
 
 ## Install or update
 
@@ -13,7 +15,7 @@ agentxcode doctor
 agentxcode --standalone
 ```
 
-Check for **5.3.0**. The `latest` channel includes the Rust client and service. Both use the same `agentxcode` command as older releases. Versions 5.1 and 5.2 use the same native session format. If a previous service is running, stop it with the updated `agentxcode service stop` before starting a new session.
+Check for **5.4.0**. The `latest` channel includes the Rust client and service. Both use the same `agentxcode` command as older releases. Versions 5.1 through 5.3 use the same native session format. If a previous service is running, stop it with the updated `agentxcode service stop` before starting a new session.
 
 | Platform | CPU |
 | --- | --- |
@@ -46,15 +48,38 @@ agentxcode doctor
 agentxcode --standalone
 ```
 
-Version 5.3.0 targets Android 10 or later. Both native executables use Android's system linker. The installer checks the hashes, ELF format, CPU and interpreter of both before replacing an existing pair. Keep your settings and session files in place.
+Version 5.4.0 targets Android 10 or later. Both native executables use Android's system linker. The installer checks the hashes, ELF format, CPU and interpreter of both before replacing an existing pair. Keep your settings and session files in place.
 
-The installer links the command directly to the native client on Android. You can check your Node target with `node -p 'process.platform + "-" + process.arch'`. Android builds require `android-arm64` or `android-x64`. No 32-bit, Windows ARM64 or general-purpose musl Linux package is included. Windows builds are unsigned and macOS builds are not notarized.
+On Android, Linux and macOS the installed command starts the Rust client directly. Windows keeps its npm launcher. You can check your Node target with `node -p 'process.platform + "-" + process.arch'`. Android builds require `android-arm64` or `android-x64`. No 32-bit, Windows ARM64 or general-purpose musl Linux package is included. Windows builds are unsigned and macOS builds are not notarized.
 
 ### Check your setup
 
 Run `agentxcode doctor` for a local report. Use `agentxcode doctor --json` for automation. Check the `status` and `warnings` fields. Findings alone leave the exit status at zero. The report checks settings, enabled programs and storage metadata without making model requests, printing credentials or changing permissions. It stops after 4,096 session entries. On Windows, review access control lists separately.
 
 The Rust service checks prompts, queued work, attachments and outgoing tool and model data for exact matches to known provider credentials of at least eight bytes. A match blocks the operation locally. Remove the sensitive text and retry, or start a clean session if it is in earlier messages. This check cannot identify every secret, transformed values or text in image pixels. Credentials are stored unencrypted on disk. Never paste a real key as a test.
+
+## Choose a model and variant
+
+1. Open `/connect`, then `/models`. When the model offers variants, the picker opens even if you’ve already saved a choice.
+2. Run `/variant` to reopen it, cycle with Ctrl+T, or enter a listed choice such as `/variant high`. Use `/variant default` to hand the choice back to the provider. `/variants`, `/thinking` and `/effort` also work.
+3. Run `/modelinfo` to check the selection locally, including the API model ID when an alias is used. No tokens are spent. A saved choice that's no longer available must be changed before sending.
+
+From a shell, run `agentxcode models --variants`. Copy an ID from your list, replacing the example in the following commands.
+
+```sh
+agentxcode --model 'provider/model#high'
+agentxcode run -m 'provider/model#high' 'Review the changes'
+```
+
+The service tells the model its requested ID and effort on each turn. **Provider default** means no explicit effort was sent. AgentXCode cannot verify a provider's internal routing, and a model can still describe itself incorrectly. Use `/modelinfo` as the local reference.
+
+Some models have no variants. If you see no choices, try a different entry in `/models`. ChatGPT uses your signed-in account's advertised levels. For API keys, live model capabilities take precedence when available. Otherwise the client uses supported catalog or configured metadata. A provider can still refuse a request. After switching or updating an account, allow up to two minutes for cached listings to expire and reopen `/models`.
+
+## Request limits
+
+The local service limits concurrent model streams to three, including workers. To run one at a time, stop your old service, then run `AGENTXCODE_MAX_PARALLEL_REQUESTS=1 agentxcode` in a POSIX shell. The setting accepts 1, 2 or 3. Check it in the same shell with `agentxcode doctor`. Workers may still incur separate charges.
+
+The service pauses the affected connection after HTTP 429 or a 503 with a retry delay. It reads `Retry-After` and `retry-after-ms`, with a 60-second fallback for 429. A pause lasts between one second and a day. There is no automatic resubmission. Model discovery and inference have separate pauses. This state lasts for the current service process. Follow your provider's terms and any longer wait it requests. These controls cannot guarantee account access, prevent suspension or enforce a spending cap.
 
 ## Connect and work
 
@@ -85,12 +110,12 @@ Run `agentxcode debug paths` to see the resolved directories. AgentXCode appends
 
 Use `agentxcode.json` or `agentxcode.jsonc` in the repository root or `.agentxcode/`. Use `AGENTXCODE_CONFIG_DIR` for a separate custom profile. AgentXCode ignores inherited OpenCode configuration and binary overrides. It skips project `opencode.json`, `opencode.jsonc` and `.opencode/`. Older global configuration names are read only inside AgentXCode's own settings folder. Review and copy desired settings manually. The old CLI could edit OpenCode project configuration with `mcp add`. This update leaves those existing files as it finds them.
 
-Before switching from 5.0, run `agentxcode session export SESSION_ID > conversation.json` using the old version. Then install 5.3, reconnect and run `agentxcode session import conversation.json` in the desired project. The new backend leaves the old SQLite store in place. Keep transcripts private. To export readable text, use `agentxcode session export SESSION_ID --markdown > conversation.md`. Add `--sanitize` for a redacted diagnostic export. Only JSON can be imported.
+Before switching from 5.0, run `agentxcode session export SESSION_ID > conversation.json` using the old version. Then install 5.4, reconnect and run `agentxcode session import conversation.json` in the desired project. The new backend leaves the old SQLite store in place. Keep transcripts private. To export readable text, use `agentxcode session export SESSION_ID --markdown > conversation.md`. Add `--sanitize` for a redacted diagnostic export. Only JSON can be imported.
 
 ## Limits and installation help
 
 The service supports four streaming protocols, approved file operations, Markdown skills and project commands. OpenCode Zen and Go remain excluded. Remote MCP, general third-party OAuth, JavaScript server hooks and Windows terminal panes remain unavailable. Shell and MCP changes are outside undo history. The optional model shell requires `AGENTXCODE_ALLOW_SHELL=1` and approval. Credential filtering cannot catch every secret. Keep keys out of prompts and project files. Never share authentication exports.
 
-The [installer](https://github.com/SohailKhan0525/agentxcode/blob/dev/release/npm/bin/install.js) downloads both executables from the [GitHub release](https://github.com/SohailKhan0525/agentxcode/releases/tag/v5.3.0) and verifies the SHA-256 hashes shipped in the npm tarball. It needs lifecycle scripts and GitHub access. If npm requires approval, allow this package's install script and reinstall. For offline installation, download the matching tarball and both platform `.br` files. Set `AGENTXCODE_ASSET_DIR` to their absolute directory and install the tarball with npm. No Rust toolchain or separate Bun installation is needed.
+The [installer](https://github.com/SohailKhan0525/agentxcode/blob/dev/release/npm/bin/install.js) downloads both executables from the [GitHub release](https://github.com/SohailKhan0525/agentxcode/releases/tag/v5.4.0) and verifies the SHA-256 hashes shipped in the npm tarball. It needs lifecycle scripts and GitHub access. If npm requires approval, allow this package's install script and reinstall. For offline installation, download the matching tarball and both platform `.br` files. Set `AGENTXCODE_ASSET_DIR` to their absolute directory and install the tarball with npm. No Rust toolchain or separate Bun installation is needed.
 
 [Source](https://github.com/SohailKhan0525/agentxcode) · [Removal report and measurements](https://github.com/SohailKhan0525/agentxcode/blob/dev/FORK.md) · [Report a problem](https://github.com/SohailKhan0525/agentxcode/issues)

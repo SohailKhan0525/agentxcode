@@ -11,15 +11,15 @@ concurrency:
   group: agentxcode-release
   cancel-in-progress: false
 env:
-  DESKTOP_CLIENT_SOURCE: "cbbe4cc195647811013634f41052369e0e174ec7"
-  NATIVE_RUN: "52005037694"
-  SERVER_RUN: "52006086152"
-  CHECK_RUN: "52006086164"
-  ANDROID_RUN: "52006086171"
-  ANDROID_SERVER_RUN: "52006086151"
-  SOURCE: "75a66e0b88bedf682c08541fe2c5242c458c6a14"
-  VERSION: "5.3.0"
-  BALL: agent-qofeno-agentx-cli-5.3.0.tgz
+  DESKTOP_CLIENT_SOURCE: "f7707b174e36c3633d90200267254261e2ce90c1"
+  NATIVE_RUN: "52066225120"
+  SERVER_RUN: "52066225093"
+  CHECK_RUN: "52066225083"
+  ANDROID_RUN: "52066225113"
+  ANDROID_SERVER_RUN: "52066225131"
+  SOURCE: "f7707b174e36c3633d90200267254261e2ce90c1"
+  VERSION: "5.4.0"
+  BALL: agent-qofeno-agentx-cli-5.4.0.tgz
   PKG: "@agent-qofeno/agentx-cli"
   GH_REPO: ${{ github.repository }}
 jobs:
@@ -257,7 +257,7 @@ jobs:
 
   github:
     if: >-
-      github.event_name == 'push' && github.event.head_commit.message == 'release: agentxcode 5.3.0'
+      github.event_name == 'push' && github.event.head_commit.message == 'release: agentxcode 5.4.0'
     needs: [checks, install, termux]
     runs-on: ubuntu-24.04
     permissions:
@@ -353,7 +353,7 @@ jobs:
           if existing=$(npm view "$PKG@$VERSION" dist.integrity 2>view.log); then
             test "$existing" = "$expected"
           elif grep -q E404 view.log; then
-            test "$(npm view "$PKG@latest" version)" = "5.2.0"
+            test "$(npm view "$PKG@latest" version)" = "5.3.0"
             npm publish "./$BALL" --access public --tag latest --provenance --ignore-scripts
           else
             echo "Could not check version availability on npm."

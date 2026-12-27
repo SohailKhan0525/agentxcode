@@ -1,6 +1,6 @@
 # AgentXCode
 
-AgentXCode is a terminal coding assistant based on [OpenCode v2.6.7](https://github.com/anomalyco/opencode/tree/e78283a2217c8c7501c5b45a4687ab1781f8e8c2). **Version 5.3.0** runs the terminal and backend locally in two native executables. It keeps the OpenTUI interface, responsive ASCII AGENTXCODE home screen, shortcuts and approval prompts.
+AgentXCode is a terminal coding assistant based on [OpenCode v2.6.7](https://github.com/anomalyco/opencode/tree/e78283a2217c8c7501c5b45a4687ab1781f8e8c2). **Version 5.4.0** runs the terminal and backend locally in two native executables. It keeps the OpenTUI interface, responsive ASCII AGENTXCODE home screen, shortcuts and approval prompts.
 
 ## Install or update
 
@@ -15,9 +15,17 @@ agentxcode --standalone
 
 The [npm package](https://www.npmjs.com/package/@agent-qofeno/agentx-cli) installs the matching Rust client and server. The installer checks both downloads against pinned SHA-256 hashes. Desktop builds target glibc Linux x64 and ARM64, macOS 13+ Intel and Apple silicon, and Windows x64. Android Termux builds target ARM64 and x86_64. See [setup, offline installation and upgrades](release/npm/README.md).
 
-**Upgrading from 5.0.0** brings a new local Rust service and session store. [Export important sessions first](#keep-opencode-and-agentxcode-separate). Versions 5.1 and 5.2 use the same native session format. If a previous service is running, stop it with the updated `agentxcode service stop` before starting a new session. Node.js handles npm installation and the desktop launcher. OpenTUI renders the interface. TypeScript tooling and optional plugin code remain in the source tree.
+**Upgrading from 5.0.0** brings a new local Rust service and session store. [Export important sessions first](#keep-opencode-and-agentxcode-separate). Versions 5.1 through 5.3 use the same native session format. If a previous service is running, stop it with the updated `agentxcode service stop` before starting a new session. Node.js handles npm installation and the Windows launcher. Linux, macOS and Termux installations launch Rust directly. OpenTUI renders the interface. TypeScript tooling and optional plugin code remain in the source tree.
 
-## New in 5.3
+## New in 5.4
+
+The terminal, backend, transitions and provider requests use Rust. [See the implementation breakdown and startup measurements](FORK.md#variants-startup-and-provider-limits-in-54).
+
+- The AGENTXCODE wordmark fits one row on wide screens or two on phones. A short color sweep runs once. Turn off animations in the command palette for a static display.
+- Select an effort from `/variant`, then check the exact local choice with `/modelinfo`. [See variant commands and limits](#choose-a-model-and-variant).
+- Limit concurrent requests and respect cooldowns when a provider is busy. [Configure request limits](#request-limits).
+
+## Upgrading from 5.2 or earlier
 
 - **Termux startup.** Both binaries target Android's system linker. For `unexpected e_type: 2` on 5.2.0, [update directly in Termux](release/npm/README.md#android). The old CLI can stay closed.
 - **Local security report.** `agentxcode doctor --json` reports warnings about storage, configuration and enabled local programs. It makes no network requests or repairs.
@@ -40,6 +48,29 @@ The bundled source catalog retains **334 providers and 11,667 model entries**, i
 - **Keys and endpoints.** API model lists are cached in memory for up to two minutes per credential, endpoint and request headers. Switching keys uses a different list. ChatGPT stores a short-lived list tied to the signed-in account. A model refusal invalidates the matching cached access. Discovery and inference reject HTTP redirects. A changed vendor destination needs its own explicit key.
 - **Empty list.** Confirm the account with `/connect`, check the model-list permission and retry `agentxcode --standalone models`. If the provider cannot be reached or rejects discovery, its authenticated list stays empty. No list can guarantee credits, quota or permission for every operation. For example, [OpenAI API discovery](https://developers.openai.com/api/reference/resources/models/methods/list) reports organization availability, while [ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) exposes account-specific choices.
 - **Manual entries.** A keyless local server can use [explicit IDs](#use-a-local-endpoint). For a custom gateway without a listing API, put the provider and explicit `models` in trusted user settings and set its `settings.discovery` to `false`. Those IDs are unverified. The built-in OpenAI, Anthropic, Google and OpenRouter connections require discovery. Never put a key in a project file.
+
+## Choose a model and variant
+
+1. Open `/connect`, then `/models`. When the model offers variants, the picker opens even if you’ve already saved a choice.
+2. Run `/variant` to reopen it, cycle with Ctrl+T, or enter a listed choice such as `/variant high`. Use `/variant default` to hand the choice back to the provider. `/variants`, `/thinking` and `/effort` also work.
+3. Run `/modelinfo` to check the selection locally, including the API model ID when an alias is used. No tokens are spent. A saved choice that's no longer available must be changed before sending.
+
+From a shell, run `agentxcode models --variants`. Copy an ID from your list, replacing the example in the following commands.
+
+```sh
+agentxcode --model 'provider/model#high'
+agentxcode run -m 'provider/model#high' 'Review the changes'
+```
+
+The service tells the model its requested ID and effort on each turn. **Provider default** means no explicit effort was sent. AgentXCode cannot verify a provider's internal routing, and a model can still describe itself incorrectly. Use `/modelinfo` as the local reference.
+
+Some models have no variants. If you see no choices, try a different entry in `/models`. ChatGPT uses your signed-in account's advertised levels. For API keys, live model capabilities take precedence when available. Otherwise the client uses supported catalog or configured metadata. A provider can still refuse a request. After switching or updating an account, allow up to two minutes for cached listings to expire and reopen `/models`.
+
+## Request limits
+
+The local service limits concurrent model streams to three, including workers. To run one at a time, stop your old service, then run `AGENTXCODE_MAX_PARALLEL_REQUESTS=1 agentxcode` in a POSIX shell. The setting accepts 1, 2 or 3. Check it in the same shell with `agentxcode doctor`. Workers may still incur separate charges.
+
+The service pauses the affected connection after HTTP 429 or a 503 with a retry delay. It reads `Retry-After` and `retry-after-ms`, with a 60-second fallback for 429. A pause lasts between one second and a day. There is no automatic resubmission. Model discovery and inference have separate pauses. This state lasts for the current service process. Follow your provider's terms and any longer wait it requests. These controls cannot guarantee account access, prevent suspension or enforce a spending cap.
 
 ## Commands for everyday work
 

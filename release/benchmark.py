@@ -3,6 +3,7 @@
 Usage: python3 release/benchmark.py /absolute/path/to/agentxcode
 Run both versions on the same idle host. No prompts or model credentials.
 """
+import errno
 import fcntl
 import os
 from pathlib import Path
@@ -75,11 +76,30 @@ def launch(binary, version, home, env):
                 banner = elapsed
             if banner and version in text:
                 break
-        time.sleep(0.4)
+        # Keep consuming frames like a terminal. A blocked PTY can stall the
+        # renderer and prevent it from handling Ctrl+C on animated screens.
+        def drain(seconds):
+            if select.select([master], [], [], seconds)[0]:
+                try:
+                    os.read(master, 65536)
+                except OSError as error:
+                    if error.errno != errno.EIO:
+                        raise
+
+        sample = time.monotonic() + 0.4
+        while (left := sample - time.monotonic()) > 0:
+            drain(left)
         memory = rss(pid) / 1024
         os.write(master, b"\x03")
-        status = os.waitpid(pid, 0)[1]
-        pid = None
+        end = time.monotonic() + 10
+        while True:
+            exited, status = os.waitpid(pid, os.WNOHANG)
+            if exited:
+                pid = None
+                break
+            if time.monotonic() >= end:
+                raise RuntimeError("Terminal did not exit after Ctrl+C")
+            drain(0.05)
         if status:
             raise RuntimeError("Terminal exited unsuccessfully")
         return banner, elapsed, memory

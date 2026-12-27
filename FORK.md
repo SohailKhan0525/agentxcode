@@ -118,6 +118,32 @@ The previous installation's settings, credentials and sessions remain on disk. N
 
 The preview supports local and direct provider configuration, ChatGPT browser registration, API keys, streaming, session history and transfers, approved project tools, Plan and Build, Markdown skills and commands, and the worker commands. It does not implement the full upstream service. MCP configuration edits are separate from server execution. Third-party server plugins, general OAuth and device login, persistent terminals, long-running jobs, voice, full compaction, file rollback and some delegated CLI commands remain incomplete. Worker results stay in the current transcript. Workers are text-only and cannot independently edit projects. The older service's source remains available for compatibility work.
 
+## Variants, startup and provider limits in 5.4
+
+### What changed
+
+- Replaced the hash-letter banner with a theme-colored ASCII wordmark. The full layout fits a 64×16 terminal and the stacked layout fits 32×21. Smaller terminals get a short name or more room for the prompt. The Rust painter shares one animation clock across the letters. It stops after 720 ms. Turning off animations skips the sweep. Reopening the home screen does not restart it.
+- Kept the 500 ms threshold for displaying a slow session lookup. Reduced the minimum visible time from three seconds to 125 ms. With motion disabled the indicator disappears as soon as the lookup finishes.
+- Removed the Node.js startup step from installed Linux and macOS commands. These now follow Termux and start the verified Rust binary directly. npm still runs a JavaScript installer. The Windows launcher and the fallback for linked development checkouts remain.
+- Restored the picker when a model already has a saved variant. The terminal and noninteractive commands accept `provider/model#variant`. Run `agentxcode models --variants` to see choices. In the terminal use `/variant`, Ctrl+T or `/variant default`. A removed selection blocks sending until you choose again. A startup prompt for an invalid selection stays in the editor.
+- Added `/modelinfo` for a local check without inference. Requests carry the API model ID and requested variant as sanitized metadata. Internal routing, subscription tier and the concrete effort chosen by a provider default are unknown. An answer about the model can still be inaccurate.
+- Retained the account model filter. The ChatGPT plan cache now keeps the signed-in account's advertised reasoning levels. API-key connections prefer advertised capabilities and may use the catalog or explicit configuration if a listing only provides IDs. They cannot verify every account restriction. Recognized variant IDs never inject arbitrary headers or request bodies.
+- Added local low, medium and high budget presets of 1,024, 2,048 and 4,096 tokens for supported direct Gemini 2.5 Pro, Flash, Flash-Lite and Claude Haiku 4.5 entries. The service checks capability limits and endpoint identity before using these presets.
+- Added a service-wide limit of three simultaneous model streams. `AGENTXCODE_MAX_PARALLEL_REQUESTS` can lower it to one or two. A provider's 429 or 503 with retry guidance pauses new attempts on the affected connection. A 429 without a delay pauses for 60 seconds. The service keeps discovery and inference pauses separately in memory and never resends a throttled prompt automatically. Provider rules and spending limits still apply.
+- Removed no providers, model IDs, sessions or settings in 5.4. Existing OpenCode files remain separate. The historical removals below still apply.
+
+### Rust scope
+
+The terminal, session service, animation, model selection and provider requests run in Rust with the OpenTUI renderer. The CLI workspace and npm directory together contain **14,598,923 Rust bytes out of 17,144,516 source bytes (85.15%)** at the [native build commit](https://github.com/SohailKhan0525/agentxcode/commit/f7707b174e36c3633d90200267254261e2ce90c1). This includes tests, generated source, build scripts and plugin examples. It measures source size, not CPU time, binary composition or the percentage of features ported. Reproduce from the release checkout with Git and awk.
+
+```sh
+git ls-tree -lr HEAD -- packages/cli-rs release/npm |
+  awk '$5 ~ /\.(rs|ts|tsx|js|mjs|sh|ps1|scm|luau)$/ {total+=$4; if ($5~/\.rs$/) rust+=$4}
+       END {print rust,total,100*rust/total}'
+```
+
+The [repository language totals](https://api.github.com/repos/SohailKhan0525/agentxcode/languages) have a different scope. They include the upstream site, MDX documentation, desktop app, SDKs and other packages. During this release GitHub reported about 46% Rust overall and about 57% after excluding MDX pages from the calculation. All those pages remain in the repository.
+
 ## Termux and credential protection in 5.3
 
 - Replaced the static Linux client on Android. The 5.2 ARM64 release had ELF type 2 and no interpreter. Termux installations that pass the executable to Android's linker could fail even on `--version`. The new Android NDK targets are PIE binaries with `/system/bin/linker64`. The Android client uses the pinned OpenTUI renderer with Android bindings. Desktop targets keep their existing renderer.
@@ -161,6 +187,29 @@ The native Linux x86-64 debug client from [the build at b2cec66](https://github.
 Model discovery with the placeholder key returned 81 OpenAI choices and no excluded provider IDs. A separate end-to-end test ran the Rust client against a temporary local OpenAI-compatible server without a key, listed its model, sent a prompt and read back the expected streamed answer. The server used a scripted reply. No paid model request was made. These checks exercise startup, discovery, layout and input. They do not establish paid account access, native Android support, Windows or macOS behavior, or the result of every upstream parity test.
 
 ## Linux startup measurements
+
+### AgentXCode 5.4.0 compared with 5.3.0
+
+I tested the installed commands on one Linux x64 host using the [standalone terminal benchmark](release/benchmark.py) with a 95×27 pseudo-terminal, clean profiles and no model calls. The harness drains the terminal during animation and shutdown for both releases. Each batch had one warm-up and 11 measured launches, in the order 5.4, 5.3, 5.3, 5.4. The [raw startup samples](fork/startup-5.4.0.tsv) include the warm-ups. The table excludes them.
+
+| Version | Median banner | p90 banner | Median version footer | Median combined RSS | p90 combined RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 5.3.0 | 71.57 ms | 86.14 ms | 71.57 ms | 48.91 MiB | 49.48 MiB |
+| 5.4.0 | 29.98 ms | 50.65 ms | 30.08 ms | 49.15 MiB | 49.70 MiB |
+
+The new command cut median time to the banner by 41.59 ms (58%). Combined terminal and backend resident memory rose by 0.24 MiB in this run. RSS is a sample 400 ms after the footer and can count shared pages twice. The figures describe this host. They do not measure inference speed, battery use or a phone's startup time.
+
+#### Short commands on the same host
+
+The [Rust benchmark](https://github.com/SohailKhan0525/agentxcode/blob/v4.2.0/scripts/bench.rs) rotated through five clients for 11 timed runs per flag after one warm-up. I used both installed AgentXCode commands and the Linux x64 binaries from the named third-party releases, bypassing their package launchers. See the [raw flag samples](fork/flags-5.4.0.tsv). A version or help flag exercises a different path from an interactive session. Peak RSS in this table refers to the short command only.
+
+| Client | Median version flag | Median help flag | Highest process RSS for either flag |
+| --- | ---: | ---: | ---: |
+| AgentXCode 5.4.0 | 5.96 ms | 5.52 ms | 10.54 MiB |
+| AgentXCode 5.3.0 | 55.92 ms | 62.41 ms | 28.07 MiB |
+| OpenCode 1.19.6 | 688.60 ms | 715.99 ms | 141.86 MiB |
+| Codex 0.180.0 | 17.87 ms | 9.39 ms | 18.71 MiB |
+| Kilo 7.11.3 | 1296.58 ms | 1296.26 ms | 187.28 MiB |
 
 ### AgentXCode 5.3.0 compared with 5.2.0
 
