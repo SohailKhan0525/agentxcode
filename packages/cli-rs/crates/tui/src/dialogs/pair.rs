@@ -130,7 +130,7 @@ fn content(cx: &DialogCx, value: &Pairing) -> View {
     if local_only {
         side.add(&Text::new(app, "This device").fg(theme.text.muted));
         side.add(&link(&value.links[0]));
-        side.add(&Text::new(app, "The browser shows a read-only status page. A compatible API client can control this service. Keep the link private.").fg(theme.text.muted).wrap(WrapMode::Word));
+        side.add(&Text::new(app, "The browser shows a read-only status page. A local API client can monitor and interrupt active sessions. Keep the link private.").fg(theme.text.muted).wrap(WrapMode::Word));
         return side;
     }
     if let Some(url) = &value.localhost {

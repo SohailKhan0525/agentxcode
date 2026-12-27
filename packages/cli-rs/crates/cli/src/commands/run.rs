@@ -30,7 +30,7 @@ pub fn run(context: &Context, args: &RunArgs) -> error::Result<()> {
         let server = match connect_without_autostart(context).await {
             Ok(server) => server,
             Err(error) => {
-                log::error!("run could not resolve its server: {error:#}");
+                log::error!("run could not resolve its server");
                 return report(json, &exit, &error.to_string(), None);
             }
         };

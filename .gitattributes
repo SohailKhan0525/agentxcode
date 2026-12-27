@@ -1,6 +1,9 @@
 # Windows core.autocrlf breaks byte-for-byte comparisons of generated files.
 * text=auto eol=lf
 
+# The site's MDX guides, translations and archived v1 manuals are documentation.
+services/site/src/docs/**/*.mdx linguist-documentation
+
 packages/core/migration/**/snapshot.json linguist-generated
 packages/core/src/database/migration.gen.ts linguist-generated
 packages/core/src/models-dev/snapshot.txt linguist-generated

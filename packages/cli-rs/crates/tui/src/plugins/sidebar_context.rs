@@ -6,6 +6,7 @@ use opencode_api::generated::{ModelInfo, SessionMessageCompaction, SessionMessag
 use opencode_plugin::abi::v2::{Node, Place, Surface};
 use opencode_plugin::abi::{self, Changed, Placement, Span};
 use opencode_plugin::slot;
+use opencode_store::messages::unclassified_tokens;
 use opencode_tui_ui::locale::{cache_hit_percent, format_percent};
 
 use super::{hidden, kept, recent};
@@ -235,6 +236,10 @@ pub struct Usage {
     pub cold_start: bool,
 }
 
+pub(crate) fn total_tokens(tokens: &opencode_api::generated::TokenUsageInfo, unclassified: u64) -> f64 {
+    tokens.input + tokens.output + tokens.reasoning + tokens.cache.read + tokens.cache.write + unclassified as f64
+}
+
 /// `contextUsage`: the last assistant message with tokens after the last completed compaction and before
 /// `boundary`, and the index of the first message a change in place could change it from.
 pub fn usage(
@@ -254,11 +259,12 @@ pub fn usage(
         .rposition(|message| matches!(message, SessionMessageInfo::Compaction(SessionMessageCompaction::Completed(_))))
         .map_or(0, |index| index + 1);
     let found = messages[start..end].iter().enumerate().rev().find_map(|(index, message)| match message {
-        SessionMessageInfo::Assistant(message) => Some((start + index, &message.model, message.tokens.as_ref()?)),
+        SessionMessageInfo::Assistant(message) => Some((start + index, message, message.tokens.as_ref()?)),
         _ => None,
     });
-    let Some((index, model, tokens)) = found else { return (None, start) };
-    let total = tokens.input + tokens.output + tokens.reasoning + tokens.cache.read + tokens.cache.write;
+    let Some((index, message, tokens)) = found else { return (None, start) };
+    let model = &message.model;
+    let total = total_tokens(tokens, unclassified_tokens(message.metadata.as_ref()));
     if !total.is_finite() || total <= 0.0 {
         return (None, index);
     }
@@ -295,6 +301,7 @@ fn mark(message: &SessionMessageInfo) -> u64 {
         SessionMessageInfo::Assistant(message) => {
             2.hash(&mut hasher);
             (&message.model.provider_id, &message.model.id).hash(&mut hasher);
+            unclassified_tokens(message.metadata.as_ref()).hash(&mut hasher);
             if let Some(tokens) = &message.tokens {
                 let counts = [tokens.input, tokens.output, tokens.reasoning, tokens.cache.read, tokens.cache.write];
                 counts.map(f64::to_bits).hash(&mut hasher);
@@ -328,6 +335,18 @@ pub fn grouped(value: f64) -> String {
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn total_only_usage_is_visible_and_updates_the_cached_sidebar() {
+        let mut message = SessionMessageInfo::Assistant(Default::default());
+        let previous = mark(&message);
+        if let SessionMessageInfo::Assistant(value) = &mut message {
+            value.tokens = Some(Default::default());
+            value.metadata = Some([("agentxcodeUnclassifiedTokens".to_owned(), serde_json::json!(742))].into());
+        }
+        assert_ne!(previous, mark(&message));
+        assert_eq!(usage(&[message], None, None).0.unwrap().tokens, 742.0);
+    }
 
     #[test]
     fn formats_like_intl() {

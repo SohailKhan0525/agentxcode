@@ -12,6 +12,23 @@ use crate::driver::Window;
 use crate::sessions::{Anchor, SessionKey};
 use crate::state::{Error, OVERLAY_LIMIT, State};
 
+// Some providers only supply a total. Preserve the unclassified remainder
+// without guessing which category it belongs to or replacing other metadata.
+const UNCLASSIFIED: &str = "agentxcodeUnclassifiedTokens";
+
+pub fn unclassified_tokens(metadata: Option<&SessionMetadata>) -> u64 {
+    metadata.and_then(|fields| fields.get(UNCLASSIFIED)).and_then(Value::as_u64).unwrap_or_default()
+}
+
+fn finish_usage(message: &mut SessionMessageAssistant, metadata: Option<&SessionMetadata>) {
+    let count = unclassified_tokens(metadata);
+    if count != 0 {
+        message.metadata.get_or_insert_with(Default::default).insert(UNCLASSIFIED.to_owned(), Value::from(count));
+    } else if let Some(fields) = &mut message.metadata {
+        fields.shift_remove(UNCLASSIFIED);
+    }
+}
+
 /// Sizes of the older pages that a new read of the newest page may read to reach the loaded history
 /// (`bridgePageLimits`). They grow: a short gap costs one small page, and the longest gap closed costs three requests.
 pub(crate) const BRIDGE_PAGE_LIMITS: [i64; 3] = [20, 40, 140];
@@ -1065,6 +1082,7 @@ impl State {
         let data = &event.data;
         self.edit_assistant(&data.session_id, &data.assistant_message_id, |assistant| {
             assistant.time.completed = Some(event.created);
+            finish_usage(assistant, event.metadata.as_ref());
             assistant.finish = Some(data.finish.clone());
             assistant.cost = Some(data.cost);
             assistant.tokens = Some(data.tokens.clone());
@@ -1075,6 +1093,7 @@ impl State {
         let data = &event.data;
         self.edit_assistant(&data.session_id, &data.assistant_message_id, |assistant| {
             assistant.time.completed = Some(event.created);
+            finish_usage(assistant, event.metadata.as_ref());
             assistant.finish = Some(SessionMessageAssistantFinish::from(data.finish.as_deref().unwrap_or("error")));
             assistant.error = Some(data.error.clone());
             assistant.retry = None;

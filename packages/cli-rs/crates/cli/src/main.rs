@@ -82,8 +82,9 @@ fn main() -> ExitCode {
         log::info!(path = server.display().to_string().as_str(); "bundled server");
     }
     let result = commands::run(&context, cli);
-    if let Some(error) = result.as_ref().err().filter(|error| error.downcast_ref::<output::Exit>().is_none()) {
-        log::error!(cause = format!("{error:#}").as_str(), command = logged; "cli process failed");
+    if result.as_ref().is_err_and(|error| error.downcast_ref::<output::Exit>().is_none()) {
+        // Error chains can contain URLs, credentials or a provider response.
+        log::error!(command = logged; "cli process failed");
     }
     exit(result)
 }

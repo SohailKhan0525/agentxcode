@@ -87,7 +87,7 @@ fn stats(context: &Context, args: &StatsArgs) -> error::Result<()> {
         width: columns().unwrap_or(80),
     };
     let palette = Palette::from_colorfgbg(std::env::var("COLORFGBG").ok().as_deref());
-    print(&(render_stats(&info, &options, &palette, Zone::Local) + "\n"))
+    print(&(render_usage(&info, &options, &palette, Zone::Local, data) + "\n"))
 }
 
 // `request`: each call gets 30 seconds, and a call that cannot reach the server names it.
@@ -200,14 +200,32 @@ pub struct RenderOptions {
 
 /// `renderStats`: the summary card, or the detail sections that `--models`, `--tools`, and
 /// `--cost` ask for. Lines are joined with `\n`, without a final one.
-pub fn render_stats(stats: &SessionStatsInfo, options: &RenderOptions, palette: &Palette, zone: Zone) -> String {
+#[cfg(test)]
+fn render_stats(stats: &SessionStatsInfo, options: &RenderOptions, palette: &Palette, zone: Zone) -> String {
+    render_usage(stats, options, palette, zone, &Value::Null)
+}
+
+// Native providers can report only a total. Keep that amount separate from
+// the five categories in the shared client schema, including in model rows.
+fn unclassified(raw: &Value) -> f64 {
+    raw["tokens"]["unclassified"].as_u64().unwrap_or_default() as f64
+}
+
+fn render_usage(
+    stats: &SessionStatsInfo,
+    options: &RenderOptions,
+    palette: &Palette,
+    zone: Zone,
+    raw: &Value,
+) -> String {
     let color = options.color;
     let style = |value: &str, code: &str| style(value, code, color);
     let primary = format!("1;{}", palette.primary);
     let count = |value: f64, noun: &str| {
         format!("{} {noun}{}", style(&format_number(value), &primary), if value == 1.0 { "" } else { "s" })
     };
-    let total_tokens = total(&stats.tokens);
+    let extra = unclassified(raw);
+    let total_tokens = total(&stats.tokens) + extra;
     let totals = match &stats.tools {
         SessionStatsTools::Summary(tools) => Some(&tools.totals),
         SessionStatsTools::Detail(tools) => Some(&tools.totals),
@@ -263,9 +281,13 @@ pub fn render_stats(stats: &SessionStatsInfo, options: &RenderOptions, palette: 
         ]);
         lines
     };
+    let mut cost = render_cost(stats);
+    if extra > 0.0 {
+        cost.push(row("unclassified", &format_number(extra)));
+    }
     let sections = [
-        (options.cost, render_cost(stats)),
-        (options.models, render_models(stats, options.limit, options.width)),
+        (options.cost, cost),
+        (options.models, render_models(stats, options.limit, options.width, &raw["models"])),
         (options.tools, render_tools(stats, options.limit, options.width)),
     ];
     for (_, section) in sections.into_iter().filter(|(show, _)| *show) {
@@ -342,7 +364,7 @@ fn render_cost(stats: &SessionStatsInfo) -> Vec<String> {
     ]
 }
 
-fn render_models(stats: &SessionStatsInfo, limit: usize, width: usize) -> Vec<String> {
+fn render_models(stats: &SessionStatsInfo, limit: usize, width: usize, raw: &Value) -> Vec<String> {
     let title = "MODELS".to_owned();
     if stats.models.is_empty() {
         return vec![title, "  no model usage".to_owned()];
@@ -361,12 +383,12 @@ fn render_models(stats: &SessionStatsInfo, limit: usize, width: usize) -> Vec<St
     };
     let mut lines = vec![title];
     if width < 68 {
-        lines.extend(models.iter().flat_map(|item| {
+        lines.extend(models.iter().enumerate().flat_map(|(index, item)| {
             [
                 truncate(&name(item), width),
                 format!(
                     "  {} tokens · {} steps · ${}",
-                    format_number(total(&item.tokens)),
+                    format_number(total(&item.tokens) + unclassified(&raw[index])),
                     format_number(item.steps as f64),
                     to_fixed(item.cost, 2)
                 ),
@@ -374,10 +396,10 @@ fn render_models(stats: &SessionStatsInfo, limit: usize, width: usize) -> Vec<St
         }));
     } else {
         lines.push(table_row("model", "tokens", "steps", "cost"));
-        lines.extend(models.iter().map(|item| {
+        lines.extend(models.iter().enumerate().map(|(index, item)| {
             table_row(
                 &name(item),
-                &format_number(total(&item.tokens)),
+                &format_number(total(&item.tokens) + unclassified(&raw[index])),
                 &format_number(item.steps as f64),
                 &format!("${}", to_fixed(item.cost, 2)),
             )
@@ -632,6 +654,28 @@ mod tests {
             }
         }
         assert!(checked > 150);
+    }
+
+    #[test]
+    fn stats_keep_unclassified_totals_out_of_the_category_breakdown() {
+        let mut raw = fixture()["stats"]["full"].clone();
+        let mut stats: SessionStatsInfo = serde_json::from_value(raw.clone()).unwrap();
+        stats.tokens = Default::default();
+        stats.models[0].tokens = Default::default();
+        raw["tokens"]["unclassified"] = 871_u64.into();
+        raw["models"][0]["tokens"]["unclassified"] = 659_u64.into();
+        let options = RenderOptions {
+            label: "today".to_owned(),
+            scope: "all projects".to_owned(),
+            models: true,
+            tools: false,
+            cost: true,
+            limit: 1,
+            color: false,
+            width: 80,
+        };
+        let text = render_usage(&stats, &options, &Palette::from_colorfgbg(None), time::UTC, &raw);
+        assert!(text.contains("871 tokens") && text.contains("unclassified") && text.contains("659"), "{text}");
     }
 
     #[test]

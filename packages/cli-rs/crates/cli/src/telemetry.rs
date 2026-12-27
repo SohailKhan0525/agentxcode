@@ -144,13 +144,51 @@ struct Logger {
     otlp: Option<io::Result<SyncSender<Message>>>,
 }
 
+// Diagnostics may include provider names and local paths. Keep logs private
+// and never append to or compact a credential file via a link.
+fn log_file(path: &Path, options: &mut OpenOptions) -> io::Result<File> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+    let file = options.open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        if metadata.nlink() != 1 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        if metadata.mode() & 0o077 != 0 {
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if metadata.file_attributes() & 0x400 != 0 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+    }
+    Ok(file)
+}
+
 impl Logger {
     fn new(options: Options) -> Self {
         let path = options
             .dir
             .as_ref()
             .and_then(|dir| std::fs::create_dir_all(dir).ok().map(|()| dir.join(file_name(&options.channel))));
-        let file = path.as_ref().and_then(|path| OpenOptions::new().create(true).append(true).open(path).ok());
+        let file = path.as_ref().and_then(|path| log_file(path, OpenOptions::new().create(true).append(true)).ok());
         let otlp = options
             .endpoint
             .and_then(|endpoint| opencode_api::js::parse_url(&format!("{endpoint}/v1/logs")).ok())
@@ -308,9 +346,9 @@ fn compact(target: &Path, max: u64, keep: u64) -> io::Result<()> {
     if size <= max {
         return Ok(());
     }
-    let mut reader = File::open(target)?;
+    let mut reader = log_file(target, OpenOptions::new().read(true))?;
     let start = line_start(&mut reader, size.saturating_sub(keep))?;
-    let mut writer = OpenOptions::new().write(true).open(target)?;
+    let mut writer = log_file(target, OpenOptions::new().write(true))?;
     reader.seek(SeekFrom::Start(start))?;
     // Reads run to the current end, so lines appended since the size was taken survive; the write
     // position always trails the read position.
@@ -648,6 +686,31 @@ mod tests {
         assert!(enabled(Level::Trace, "opencode_service::connect"));
         assert!(!enabled(Level::Debug, "reqwest::connect"));
         assert!(enabled(Level::Info, "reqwest::connect"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn log_files_are_private_and_links_are_rejected() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = opencode_util::temp::tempdir().unwrap();
+        let log = dir.path().join("agentxcode.log");
+        let open = || log_file(&log, OpenOptions::new().create(true).append(true));
+        drop(open().unwrap());
+        assert_eq!(log.metadata().unwrap().permissions().mode() & 0o077, 0);
+        std::fs::set_permissions(&log, std::fs::Permissions::from_mode(0o644)).unwrap();
+        drop(open().unwrap());
+        assert_eq!(log.metadata().unwrap().permissions().mode() & 0o077, 0);
+        let private = dir.path().join("profile.json");
+        std::fs::write(&private, "private data").unwrap();
+        std::fs::remove_file(&log).unwrap();
+        symlink(&private, &log).unwrap();
+        assert!(open().is_err());
+        assert!(trim(&log, 1, 1).is_err());
+        std::fs::remove_file(&log).unwrap();
+        std::fs::hard_link(&private, &log).unwrap();
+        assert!(open().is_err());
+        assert!(trim(&log, 1, 1).is_err());
+        assert_eq!(std::fs::read_to_string(private).unwrap(), "private data");
     }
 
     #[test]

@@ -430,6 +430,7 @@ impl Run {
             }
             if kind == "session.inbox.delivered" && text(&data["inboxID"]) == self.message_id {
                 self.promoted.set(true);
+                self.failure.borrow_mut().take();
             }
             if let Some(terminal) = terminal {
                 // A busy period that ends before this prompt is delivered leaves the prompt queued for good.
@@ -707,11 +708,10 @@ impl Run {
 
 /// The run's exit code comes from here alone: the first stored idle marker after this run's prompt.
 fn final_error(run: &Settled, failure: Option<Value>, outcomes: &[Outcome]) -> Option<Value> {
-    if let Some(failure) = failure {
-        return Some(failure);
-    }
+    // A previous execution can fail while this prompt is queued. Once the
+    // prompt is in the transcript, its own recorded result takes precedence.
     if !run.found {
-        return Some(json!({ "type": "unknown", "message": "Prompt was not promoted" }));
+        return failure.or_else(|| Some(json!({ "type": "unknown", "message": "Prompt was not promoted" })));
     }
     let idles: Vec<Outcome> = run
         .messages
@@ -728,7 +728,8 @@ fn final_error(run: &Settled, failure: Option<Value>, outcomes: &[Outcome]) -> O
     // background jobs; otherwise they belong to other prompts, possibly from another client.
     let turns = if run.background { &recorded[..] } else { &recorded[..recorded.len().min(1)] };
     let Some(last) = turns.iter().find(|turn| turn.outcome != "succeeded").or(turns.first()) else {
-        return Some(json!({ "type": "unknown", "message": "Session ended without a recorded outcome" }));
+        return failure
+            .or_else(|| Some(json!({ "type": "unknown", "message": "Session ended without a recorded outcome" })));
     };
     if last.outcome == "succeeded" {
         return None;
@@ -1229,6 +1230,16 @@ mod tests {
         let live = [outcome("msg_1", "failed", Some(error.clone()))];
         assert_eq!(final_error(&settled(vec![idle("msg_1", "failed", None)], false), None, &live), Some(error.clone()));
         assert_eq!(final_error(&settled(Vec::new(), false), None, &live), Some(error));
+    }
+
+    #[test]
+    fn a_delivered_prompt_does_not_inherit_an_earlier_execution_failure() {
+        let prior = json!({"message":"previous request failed"});
+        let current = json!({"message":"current request failed"});
+        let success = settled(vec![idle("msg_ok", "succeeded", None)], false);
+        assert_eq!(final_error(&success, Some(prior.clone()), &[]), None);
+        let failure = settled(vec![idle("msg_err", "failed", Some(current.clone()))], false);
+        assert_eq!(final_error(&failure, Some(prior), &[]), Some(current));
     }
 
     #[test]

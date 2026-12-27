@@ -273,7 +273,7 @@ impl Inner {
     }
 
     fn context(&self, tui: &Tui, _: Option<&str>) {
-        use crate::plugins::sidebar_context::{grouped, usage};
+        use crate::plugins::sidebar_context::usage;
         use opencode_tui_ui::alert::{AlertProps, show};
         let message = tui.local.models(|models| {
             tui.data.read(|state| {
@@ -288,11 +288,7 @@ impl Inner {
                 } else {
                     "Scroll to the latest message to see context use.".to_owned()
                 };
-                format!(
-                    "{summary}\n\nSession totals\n{} input · {} output tokens",
-                    grouped(info.tokens.input),
-                    grouped(info.tokens.output)
-                )
+                format!("{summary}\n\n{}", session_totals(info))
             })
         });
         show(&tui.dialogs, AlertProps { title: "Context usage".into(), message, ..Default::default() });
@@ -937,6 +933,47 @@ fn toast(tui: &Tui, message: Result<&str, &str>) {
         Err(message) => (Variant::Error, message),
     };
     tui.toasts.show(ToastOptions::new(variant, message));
+}
+
+fn session_totals(info: &SessionInfo) -> String {
+    use crate::plugins::sidebar_context::{grouped, total_tokens};
+    let tokens = &info.tokens;
+    let other = opencode_store::messages::unclassified_tokens(info.metadata.as_ref());
+    let total = total_tokens(tokens, other);
+    if total <= 0.0 || !total.is_finite() {
+        return "Session totals\nNo usage reported.".to_owned();
+    }
+    let mut lines = vec![format!("Session totals · {} tokens", grouped(total))];
+    if tokens.input + tokens.output > 0.0 {
+        lines.push(format!("{} input · {} output", grouped(tokens.input), grouped(tokens.output)));
+    }
+    if tokens.reasoning > 0.0 {
+        lines.push(format!("{} reasoning", grouped(tokens.reasoning)));
+    }
+    if tokens.cache.read + tokens.cache.write > 0.0 {
+        lines.push(format!("{} cache read · {} cache write", grouped(tokens.cache.read), grouped(tokens.cache.write)));
+    }
+    if other > 0 {
+        lines.push(format!("{} unclassified", grouped(other as f64)));
+    }
+    lines.join("\n")
+}
+
+#[test]
+fn session_totals_include_every_reported_token_once() {
+    let mut session = SessionInfo::default();
+    assert!(session_totals(&session).contains("No usage reported"));
+    session.metadata = Some([("agentxcodeUnclassifiedTokens".to_owned(), serde_json::json!(50))].into());
+    assert_eq!(session_totals(&session), "Session totals · 50 tokens\n50 unclassified");
+    session.tokens.input = 1000.0;
+    session.tokens.output = 110.0;
+    session.tokens.reasoning = 20.0;
+    session.tokens.cache.read = 30.0;
+    session.tokens.cache.write = 40.0;
+    assert_eq!(
+        session_totals(&session),
+        "Session totals · 1,250 tokens\n1,000 input · 110 output\n20 reasoning\n30 cache read · 40 cache write\n50 unclassified"
+    );
 }
 
 fn context_summary(tokens: f64, window: Option<i64>) -> String {
