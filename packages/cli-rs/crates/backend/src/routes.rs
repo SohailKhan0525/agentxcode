@@ -11,7 +11,7 @@ pub fn project(dir: &Path) -> Value {
     let canonical = opencode_util::path::realpath(dir);
     let dir = canonical.as_deref().unwrap_or(dir);
     let root = dir.ancestors().find(|p| p.join(".git").exists()).unwrap_or(dir);
-    json!({"id":opencode_local::lock::hash(&root.to_string_lossy()),"canonical":root,"directory":root})
+    crate::worktree::project(root)
 }
 
 fn agents() -> Vec<Value> {
@@ -107,29 +107,30 @@ pub async fn dispatch(app: &Arc<App>, method: &str, path: &str, q: &Query, body:
             let mut entries = vec![
                 json!({"name":"init","description":"Create a project guide in AGENTS.md"}),
                 json!({"name":"review","description":"Review project changes"}),
+                json!({"name":"automation","description":"Draft a billed session prompt, then enable in /automations. /automation every 1h | prompt"}),
                 json!({"name":"subagent","description":"2 separately billed requests to plan and review your text only"}),
                 json!({"name":"swarm","description":"3 separately billed requests to compare plans, risks and tests for your text only"}),
             ];
             entries.extend(crate::plugins::commands(&app.paths.config));
             entries.extend(
-                crate::skills::commands(dir)?
-                    .into_iter()
-                    .filter(|c| !c["name"].as_str().is_some_and(|name| name.starts_with("ext-"))),
+                crate::skills::commands(dir)?.into_iter().filter(|c| {
+                    !c["name"].as_str().is_some_and(|name| name.starts_with("ext-") || name == "automation")
+                }),
             );
             located(Value::Array(entries))
         }
         ("GET", ["api", "fs", op @ ("list" | "find")]) => located(files(dir, q, *op == "find")?),
-        ("GET", ["api", "vcs"]) => {
-            let root = project(dir);
-            let head = Path::new(root["directory"].as_str().unwrap()).join(".git/HEAD");
-            let mut branch = json!({});
-            if head.is_file()
-                && let Ok(text) = fs::read_to_string(head)
-                && let Some(name) = text.trim().strip_prefix("ref: refs/heads/")
-            {
-                branch["current"] = json!(name)
-            }
-            located(json!({"branch":branch}))
+        ("GET", ["api", "vcs"]) => located(crate::worktree::vcs(dir).await?),
+        ("GET", ["api", "vcs", op @ ("base" | "branch" | "diff")]) => located(crate::vcs::read(dir, op, q).await?),
+        (_, ["api", "worktree", ..]) | ("GET", ["api", "vcs", "status"]) => {
+            crate::worktree::route(app, method, &parts, q, &body, dir).await
+        }
+        ("GET", ["api", "experimental", "flag"]) => located(json!({})),
+        (_, ["api", "experimental", "automation", rest @ ..]) => {
+            crate::automation::route(app, method, rest, q, body).await
+        }
+        ("POST", ["api", "session", sid, "command"]) if body["name"] == "automation" => {
+            crate::automation::command(app, sid, &body).await
         }
         #[cfg(unix)]
         (_, ["api", "experimental", "session", _, "terminal", ..] | ["api", "experimental", "persistent-pty", ..]) => {

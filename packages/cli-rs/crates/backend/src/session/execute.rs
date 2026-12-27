@@ -144,7 +144,8 @@ pub(super) async fn run(
     s.emit(app, "inbox.delivered", json!({"inboxID":item["id"]}));
     let mid = id("msg");
     let worker = item["payload"]["metadata"]["worker"].as_str();
-    let agent = if worker.is_some() || item["payload"]["metadata"]["review"] == true {
+    let automated = item["payload"]["metadata"]["automation"] == true;
+    let agent = if automated || worker.is_some() || item["payload"]["metadata"]["review"] == true {
         "plan"
     } else {
         s.info["agent"].as_str().unwrap_or("build")
@@ -155,7 +156,10 @@ pub(super) async fn run(
     s.emit(app, "step.started", json!({"assistantMessageID":mid,"agent":agent,"model":model,"started":started}));
     let (tx, mut rx) = mpsc::channel(16);
     let mut output = Output { mid: mid.clone(), partial: None, content: vec![], input: 0, output: 0 };
-    let mut task = if let Some(command) = worker {
+    let mut task = if automated {
+        // Scheduled turns have no interactive user to authorize a tool.
+        tokio::spawn(inference::run(endpoint, input::history(s), Default::default(), "worker".into(), tx))
+    } else if let Some(command) = worker {
         let prompt = item["payload"]["text"].as_str().unwrap_or_default().to_owned();
         tokio::spawn(worker::run(endpoint, command.to_owned(), prompt, tx))
     } else {

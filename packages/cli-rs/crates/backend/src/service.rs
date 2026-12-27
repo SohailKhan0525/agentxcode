@@ -34,6 +34,7 @@ pub struct App {
     pub url: String,
     pub sessions: Sessions,
     pub signin: crate::signin::Attempts,
+    pub pairing: crate::pair::Pairing,
     pub events: broadcast::Sender<Bytes>,
     auth: String,
 }
@@ -117,7 +118,12 @@ impl App {
         {
             return crate::terminal::connect(req);
         }
-        if req.headers().get("authorization").map(|v| v.as_bytes()) != Some(self.auth.as_bytes()) {
+        if let Some(response) = self.pairing.handle(&req, &self.url, &self.auth, || self.sessions.active_count()) {
+            return response;
+        }
+        if req.headers().get("authorization").map(|v| v.as_bytes()) != Some(self.auth.as_bytes())
+            && !self.pairing.authorized(&req, &self.url)
+        {
             return reply(401, json!({"message":"Authentication required"}));
         }
         let (parts, body) = req.into_parts();
@@ -129,6 +135,19 @@ impl App {
         let query = url::form_urlencoded::parse(parts.uri.query().unwrap_or_default().as_bytes())
             .into_owned()
             .collect::<Query>();
+        if method == "GET"
+            && let Some(encoded) = path.strip_prefix("/api/fs/read/")
+        {
+            let Some(bytes) = crate::vcs::preview(&self.cwd, &query, encoded).await else {
+                return reply(404, json!({"message":"Image preview unavailable."}));
+            };
+            return Response::builder()
+                .header("content-type", "application/octet-stream")
+                .header("cache-control", "no-store")
+                .header("x-content-type-options", "nosniff")
+                .body(Full::new(Bytes::from(bytes)).boxed_unsync())
+                .unwrap();
+        }
         let Ok(Ok(raw)) =
             tokio::time::timeout(Duration::from_secs(15), Limited::new(body, 4 * 1024 * 1024).collect()).await
         else {
@@ -142,11 +161,17 @@ impl App {
         } else {
             return reply(400, json!({"message":"Expected JSON"}));
         };
+        if body.get("_automation").is_some() {
+            return reply(400, json!({"message":"Reserved internal request field"}));
+        }
         if std::env::var_os("AGENTXCODE_TRACE_ROUTES").is_some() {
             eprintln!("{method} {path}")
         }
         match routes::dispatch(&self, method, path, &query, body).await {
             Ok(v) => reply(if v.is_null() { 204 } else { 200 }, v),
+            Err(e) if method == "DELETE" && path == "/api/worktree" && e == crate::worktree::DIRTY => {
+                reply(400, json!({"name":"WorktreeError","message":e,"data":{"message":e,"forceRequired":true}}))
+            }
             Err(e) => reply(
                 if e.starts_with("Unknown ") {
                     404
@@ -206,12 +231,14 @@ pub async fn serve() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let app = Arc::new(App {
         sessions: Sessions::new(dir),
         signin: Default::default(),
+        pairing: Default::default(),
         paths,
         cwd: std::env::current_dir()?,
         url: url.clone(),
         auth,
         events: broadcast::channel(256).0,
     });
+    crate::automation::start(&app);
     let registration = id("srv");
     let shutdown = CancellationToken::new();
     if managed {

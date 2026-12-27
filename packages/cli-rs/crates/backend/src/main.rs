@@ -1,8 +1,10 @@
+mod automation;
 mod chatgpt;
 mod doctor;
 mod inference;
 mod jobs;
 mod mcp;
+mod pair;
 mod plan;
 mod plugins;
 mod providers;
@@ -34,6 +36,8 @@ mod service;
 mod session;
 mod skills;
 mod terminal;
+mod vcs;
+mod worktree;
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn run_service() -> Result<(), Box<dyn std::error::Error>> {
     service::serve().await

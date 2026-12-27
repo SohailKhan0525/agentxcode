@@ -115,7 +115,8 @@ def check_terminal(command, env, project, *, via_linker=False):
             text = re.sub(rb"\x1b\[[0-9;?]*[a-zA-Z]", b"", buf)
             if all(word in text for word in words):
                 return
-        raise RuntimeError(f"Expected {words!r}, received {bytes(buf[-2000:])!r}")
+        # Terminal output may contain a live, one-time pairing link.
+        raise RuntimeError(f"Terminal did not show {words!r}")
 
     try:
         with subprocess.Popen(command(["--standalone"], tty=True, via_linker=via_linker), cwd=project, env=env,
@@ -123,18 +124,19 @@ def check_terminal(command, env, project, *, via_linker=False):
             try:
                 receive(b"____ _____ _   _", b"____ ___  ____", b"Ask anything")
                 time.sleep(1)
-                os.write(master, b"/models")
-                time.sleep(0.5)
-                os.write(master, b"\r")
-                receive(b"Search models", b"sample")
-                os.write(master, b"\x1b")
-                time.sleep(0.5)
-                os.write(master, b"/variant")
-                time.sleep(0.5)
-                os.write(master, b"\r")
-                receive(b"Select variant", b"low", b"high")
-                os.write(master, b"\x1b")
-                time.sleep(0.5)
+                for command, markers in (
+                    (b"/models", (b"Search models", b"sample")),
+                    (b"/variant", (b"Select variant", b"low", b"high")),
+                    (b"/automations", (b"this project",)),
+                    (b"/worktrees", (b"available",)),
+                    (b"/pair", (b"This device", b"127.0.0.1")),
+                ):
+                    os.write(master, command)
+                    time.sleep(0.5)
+                    os.write(master, b"\r")
+                    receive(*markers)
+                    os.write(master, b"\x1b")
+                    time.sleep(0.5)
                 os.write(master, b"\x03")
                 if child.wait(timeout=20):
                     raise RuntimeError(f"Terminal exited with status {child.returncode}")
@@ -144,7 +146,7 @@ def check_terminal(command, env, project, *, via_linker=False):
     finally:
         os.close(master)
         os.close(slave)
-    print("40-column AGENTXCODE banner, /models and variant picker passed", flush=True)
+    print("40-column AGENTXCODE banner, models, variants, automations, worktrees and pairing passed", flush=True)
 
 
 def check(assets, project, model):

@@ -78,6 +78,10 @@ fn tokens(input: u64, output: u64) -> Value {
 }
 
 impl Sessions {
+    pub(crate) fn active_count(&self) -> usize {
+        self.active.lock().unwrap().len()
+    }
+
     pub fn new(dir: PathBuf) -> Self {
         Self { dir, admission: Default::default(), active: Mutex::default(), approvals: Mutex::default() }
     }
@@ -330,6 +334,9 @@ pub async fn route(
         None
     };
     let running = sessions.active.lock().unwrap().get(sid).cloned();
+    if body.get("_automation").is_some() && running.is_some() {
+        return Err("Session busy. Wait for completion before running the automation.".into());
+    }
     match (method, rest) {
         // Accept the client environment update, but never persist a terminal environment
         // or forward inherited credentials into untrusted model-requested subprocesses.
@@ -446,6 +453,27 @@ pub async fn route(
                 s.info["metadata"] = body["metadata"].clone()
             }
         }
+        ("POST", ["move"]) => {
+            if running.is_some() || !s.inbox.is_empty() || !s.info["revert"].is_null() || !s.history.empty() {
+                return Err("Finish pending work first. Fork a session with edit history before moving it.".into());
+            }
+            let target = crate::worktree::move_session(s.dir(), &s.info["projectID"], &body).await?;
+            let project = project(&target);
+            let location = json!({"directory":target});
+            s.info["location"] = location.clone();
+            s.info["projectID"] = project["id"].clone();
+            let mut payload = json!({"location":location,"projectID":project["id"]});
+            s.info.as_object_mut().unwrap().remove("subpath");
+            if let Some(base) = project["directory"].as_str()
+                && let Ok(sub) = target.strip_prefix(base)
+                && !sub.as_os_str().is_empty()
+            {
+                let relative = json!(sub.to_string_lossy().replace('\\', "/"));
+                s.info["subpath"] = relative.clone();
+                payload["subpath"] = relative;
+            }
+            s.emit(app, "moved", payload);
+        }
         ("POST", ["agent"]) => {
             if !matches!(body["agent"].as_str(), Some("plan" | "build")) {
                 return Err("Unknown agent".into());
@@ -474,7 +502,8 @@ pub async fn route(
                 return Err("Review and remove orphaned queued messages before submitting new work.".into());
             }
             let command = rest == ["command"];
-            let input = input::admit(&s, body, command)?;
+            let automation = body.get("_automation").cloned();
+            let mut input = input::admit(&s, body, command)?;
             let mid = input["id"].as_str().unwrap();
             if s.messages.iter().any(|m| m["id"] == mid) || s.inbox.iter().any(|m| m["id"] == mid) {
                 return if command { Ok(Value::Null) } else { data(input) };
@@ -486,6 +515,10 @@ pub async fn route(
                     .ok_or("Connect a provider with /connect and choose a model with /models.")?
             }
             let mut endpoint = providers.resolve(&s.info["model"])?;
+            if let Some(pin) = automation {
+                crate::automation::validate(&pin, &s.info, &endpoint)?;
+                input["payload"]["metadata"]["automation"] = json!(true);
+            }
             // Avoid creating a user turn for a request known to be cooling down.
             crate::inference::limits::Scope::inference(&endpoint)?.check()?;
             endpoint.guard.check(&input)?;
